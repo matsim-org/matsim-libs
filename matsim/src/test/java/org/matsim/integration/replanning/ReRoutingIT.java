@@ -52,6 +52,8 @@ public class ReRoutingIT {
 
 	private Scenario loadScenario() {
 		Config config = utils.loadConfig(utils.getClassInputDirectory() +"config.xml");
+		//This is needed because the plans don't contain access/egress legs. The test would otherwise fail. paul, jul'26
+		config.routing().setAccessEgressConsistencyCheck(RoutingConfigGroup.AccessEgressConsistencyCheck.disable);
 		// (this is a local config!  It then recruits some files from the test scenarios.)
 		config.network().setInputFile(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("berlin"), "network.xml.gz").toString());
 		config.plans().setInputFile(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("berlin"), "plans_hwh_1pct.xml.gz").toString());
@@ -119,6 +121,19 @@ public class ReRoutingIT {
 		controler.getConfig().controller().setDumpDataAtEnd(false);
 		controler.run();
 		this.evaluate("plans_speedyALT.xml.gz");
+	}
+
+	@Test
+	void testReRoutingCH() throws MalformedURLException {
+		Scenario scenario = this.loadScenario();
+		scenario.getConfig().controller().setRoutingAlgorithmType(RoutingAlgorithmType.CHRouter);
+		scenario.getConfig().routing().setAccessEgressType(RoutingConfigGroup.AccessEgressType.none);
+		scenario.getConfig().global().setNumberOfThreads(2);
+		Controler controler = new Controler(scenario);
+		controler.getConfig().controller().setCreateGraphs(false);
+		controler.getConfig().controller().setDumpDataAtEnd(false);
+		controler.run();
+		this.evaluate("plans_CH.xml.gz");
 	}
 
 	private void evaluate() throws MalformedURLException {

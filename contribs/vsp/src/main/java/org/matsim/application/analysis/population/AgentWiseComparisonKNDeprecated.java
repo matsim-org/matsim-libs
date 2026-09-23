@@ -71,7 +71,7 @@ class AgentWiseComparisonKNDeprecated extends AgentWiseComparisonKN{
 				table.stringColumn( PERSON_ID ).append( person.getId().toString() );
 				table.doubleColumn( SCORE).append( person.getSelectedPlan().getScore() );
 
-				AgentWiseComparisonKNUtils.processMUoM( isBaseTable, person, table );
+				AgentWiseComparisonKNUtils.processMUoM( person, table );
 
 				// per trip:
 				table.intColumn( TRIP_IDX ).append( trips.indexOf( trip ) );
@@ -97,8 +97,8 @@ class AgentWiseComparisonKNDeprecated extends AgentWiseComparisonKN{
 				double addtlTravelScore = 0.;
 				boolean haveAddedFirstPtAscOfTrip = false;
 				for( Leg leg : trip.getLegsOnly() ){
-					final ScoringConfigGroup.ScoringParameterSet subpopScoringParams = config.scoring().getScoringParameters( PopulationUtils.getSubpopulation( person ) );
-					final ScoringConfigGroup.ModeParams modeParams = subpopScoringParams.getModes().get( leg.getMode() );
+					final ScoringConfigGroup.ScoringParameterSet subpopScoringParams = config.scoring().getScoringParametersOrDefault( PopulationUtils.getSubpopulation( person ) );
+					final ScoringConfigGroup.ModeParams modeParams = subpopScoringParams.getModeParams().get( leg.getMode() );
 
 					// ttime:
 					tripTtime += leg.getTravelTime().seconds();
