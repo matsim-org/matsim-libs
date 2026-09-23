@@ -20,6 +20,8 @@
 package org.matsim.contrib.accessibility;
 
 import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.google.inject.Key;
 import com.google.inject.multibindings.MapBinder;
 import com.google.inject.multibindings.OptionalBinder;
 import org.apache.logging.log4j.LogManager;
@@ -36,6 +38,7 @@ import org.matsim.contrib.accessibility.utils.GeoserverUpdater;
 import org.matsim.contrib.drt.estimator.DrtEstimator;
 import org.matsim.contrib.dvrp.router.DvrpRoutingModule;
 import org.matsim.contrib.matrixbasedptrouter.utils.BoundingBox;
+import org.matsim.contrib.vsp.pt.fare.ChainedPtFareCalculator;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
@@ -130,6 +133,7 @@ public final class AccessibilityModule extends AbstractModule {
 		@Inject Map<String, DvrpRoutingModule.AccessEgressFacilityFinder> map;
 
 		@Inject Optional<DrtEstimator> drtEstimator;
+		@Inject Injector injector;
 
 		@Override
 			public ControllerListener get() {
@@ -207,7 +211,12 @@ public final class AccessibilityModule extends AbstractModule {
 					Gbl.assertNotNull( nwModeTravelDisutility );
 					calculator = new NetworkModeAccessibilityExpContributionCalculator(mode, nwModeTravelTime, nwModeTravelDisutility, scenario);
 				} else if ( TransportMode.pt.equals( mode ) ){
-					calculator = new SwissRailRaptorAccessibilityContributionCalculator(mode, config.scoring(), scenario, tripRouter);
+					ChainedPtFareCalculator ptFareCalculator = null;
+					var fareBinding = injector.getExistingBinding(Key.get(ChainedPtFareCalculator.class));
+					if (fareBinding != null) {
+						ptFareCalculator = fareBinding.getProvider().get();
+					}
+					calculator = new SwissRailRaptorAccessibilityContributionCalculator(mode, config.scoring(), scenario, tripRouter, ptFareCalculator);
 				} else if ( Modes4Accessibility.estimatedDrt.name().equals( mode )) {
 					if (this.drtEstimator.isEmpty()) {
 						throw new RuntimeException("DrtEstimator is not present. Please check your configuration.");

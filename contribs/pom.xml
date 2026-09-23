@@ -90,6 +90,7 @@
 		<module>otfvis</module>
 		<module>parking</module>
 		<module>perceived-safety</module>
+		<module>pt-fare</module>
 		<module>protobuf</module>
 		<module>pseudosimulation</module>
 		<module>railsim</module>

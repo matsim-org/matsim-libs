@@ -25,6 +25,11 @@
 	<dependencies>
 		<dependency>
 			<groupId>org.matsim.contrib</groupId>
+			<artifactId>pt-fare</artifactId>
+			<version>${project.parent.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.matsim.contrib</groupId>
 			<artifactId>multimodal</artifactId>
 			<version>${project.parent.version}</version>
 			<scope>compile</scope>

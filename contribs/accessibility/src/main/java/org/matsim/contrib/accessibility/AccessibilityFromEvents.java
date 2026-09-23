@@ -9,6 +9,8 @@ import org.matsim.contrib.drt.run.*;
 import org.matsim.contrib.dvrp.router.DvrpRoutingModule;
 import org.matsim.contrib.dvrp.run.AbstractDvrpModeModule;
 import org.matsim.contrib.dvrp.run.DvrpModule;
+import org.matsim.contrib.vsp.pt.fare.PtFareConfigGroup;
+import org.matsim.contrib.vsp.pt.fare.PtFareModule;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.*;
@@ -134,6 +136,12 @@ public final class AccessibilityFromEvents{
 
 
 				install(new EventsManagerModule()); // is this needed?
+				if (ConfigUtils.hasModule(scenario.getConfig(), PtFareConfigGroup.class)) {
+					PtFareConfigGroup ptFareConfig = ConfigUtils.addOrGetModule(scenario.getConfig(), PtFareConfigGroup.class);
+					if (!ptFareConfig.getDistanceBasedPtFareParams().isEmpty() || !ptFareConfig.getFareZoneBasedPtFareParams().isEmpty()) {
+						install(new PtFareModule());
+					}
+				}
 				if ( accessibilityConfig.getIsComputingMode().contains( Modes4Accessibility.estimatedDrt ) ){
 
 

@@ -26,6 +26,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.contrib.accessibility.utils.AggregationObject;
+import org.matsim.contrib.vsp.pt.fare.PtFareCalculator;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ScoringConfigGroup;
 import org.matsim.core.gbl.Gbl;
@@ -55,6 +56,7 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 	private final TripRouter tripRouter;
 	private final double betaWalkTT_h;
 	private final double betaWalkDist_m;
+	private final PtFareCalculator ptFareCalculator;
 
 	Map<Id<? extends BasicLocation>, ArrayList<ActivityFacility>> aggregatedMeasurePoints;
     Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities;
@@ -64,7 +66,12 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
     Map<Id<ActivityFacility>, Collection<TransitStopFacility>> stopsPerAggregatedOpportunity = new LinkedHashMap<>();
 
 
-    public SwissRailRaptorAccessibilityContributionCalculator(String mode, ScoringConfigGroup scoringConfigGroup, Scenario scenario, TripRouter tripRouter) {
+	public SwissRailRaptorAccessibilityContributionCalculator(String mode, ScoringConfigGroup scoringConfigGroup, Scenario scenario, TripRouter tripRouter) {
+		this(mode, scoringConfigGroup, scenario, tripRouter, null);
+	}
+
+	SwissRailRaptorAccessibilityContributionCalculator(String mode, ScoringConfigGroup scoringConfigGroup, Scenario scenario,
+			TripRouter tripRouter, PtFareCalculator ptFareCalculator) {
 		this.mode = mode;
 
 		TransitSchedule schedule = scenario.getTransitSchedule();
@@ -78,6 +85,7 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 		this.scoringConfigGroup = scoringConfigGroup;
 		this.scenario = scenario;
 		this.tripRouter = tripRouter;
+		this.ptFareCalculator = ptFareCalculator;
 
 		this.betaWalkTT_h = scoringConfigGroup.getModes().get(TransportMode.walk).getMarginalUtilityOfTraveling() - scoringConfigGroup.getPerforming_utils_hr();
 		this.betaWalkDist_m = scoringConfigGroup.getModes().get(TransportMode.walk).getMarginalUtilityOfDistance();
@@ -174,7 +182,8 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 					double egressWalkTime_h = egressWalkLeg.getTravelTime().seconds() / 3600;
 					double egressWalkDist_m = egressWalkLeg.getRoute().getDistance();
 					double utilityEgressWalk = egressWalkTime_h * betaWalkTT_h + egressWalkDist_m * betaWalkDist_m;
-					double utility = -travelInfo.accessCost - travelInfo.travelCost  - travelInfo.waitingCost + utilityEgressWalk + ascPt;
+					double fareUtility = calculateFareUtility(travelInfo);
+					double utility = -travelInfo.accessCost - travelInfo.travelCost  - travelInfo.waitingCost + fareUtility + utilityEgressWalk + ascPt;
 					travelUtility = Math.max(travelUtility, utility);
                 }
             }
@@ -185,14 +194,42 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * travelUtility);
 
         }
-        return expSum;
+		return expSum;
+	}
+
+	private double calculateFareUtility(SwissRailRaptorCore.TravelInfo travelInfo) {
+		if (ptFareCalculator == null || travelInfo.isWalkOnly) {
+			return 0.;
+		}
+
+		TransitStopFacility firstBoardingStop = null;
+		TransitStopFacility lastAlightingStop = null;
+		for (RaptorRoute.RoutePart routePart : travelInfo.getRaptorRoute().getParts()) {
+			for (RaptorRoute.RoutePart part = routePart; part != null; part = part.chainedPart) {
+				if (part.line != null) {
+					if (firstBoardingStop == null) {
+						firstBoardingStop = part.fromStop;
+					}
+					lastAlightingStop = part.toStop;
+				}
+			}
+		}
+
+		if (firstBoardingStop == null || lastAlightingStop == null) {
+			return 0.;
+		}
+
+		return ptFareCalculator
+			.calculateFare(firstBoardingStop.getCoord(), lastAlightingStop.getCoord())
+			.map(fare -> -scoringConfigGroup.getMarginalUtilityOfMoney() * fare.fare())
+			.orElse(0.);
 	}
 
 
 	@Override
 	public SwissRailRaptorAccessibilityContributionCalculator duplicate() {
 		SwissRailRaptorAccessibilityContributionCalculator swissRailRaptorAccessibilityContributionCalculator =
-				new SwissRailRaptorAccessibilityContributionCalculator(this.mode, this.scoringConfigGroup, this.scenario, this.tripRouter);
+				new SwissRailRaptorAccessibilityContributionCalculator(this.mode, this.scoringConfigGroup, this.scenario, this.tripRouter, this.ptFareCalculator);
         swissRailRaptorAccessibilityContributionCalculator.aggregatedMeasurePoints = this.aggregatedMeasurePoints;
         swissRailRaptorAccessibilityContributionCalculator.aggregatedOpportunities = this.aggregatedOpportunities;
         swissRailRaptorAccessibilityContributionCalculator.stopsPerAggregatedOpportunity = this.stopsPerAggregatedOpportunity;

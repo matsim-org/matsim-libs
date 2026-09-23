@@ -64,6 +64,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 	private final DrtEstimator drtEstimator;
 	private final Person dummyPerson;
+	private double betaDrtWaitTime_h;
 
 
 	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
@@ -103,6 +104,10 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 		// drt params
 		this.betaDrtTT_h = scoringConfigGroup.getModes().get(TransportMode.drt).getMarginalUtilityOfTraveling() - scoringConfigGroup.getPerforming_utils_hr();
+
+		this.betaDrtWaitTime_h = scoringConfigGroup.getMarginalUtlOfWaitingPt_utils_hr() - scoringConfigGroup.getPerforming_utils_hr();
+
+//		this.betaDrtDist_m = scoringConfigGroup.getModes().get(TransportMode.drt).getMarginalUtilityOfDistance() + scoringConfigGroup.getModes().get(TransportMode.drt).getMonetaryDistanceRate() * scoringConfigGroup.getMarginalUtilityOfMoney();
 		this.betaDrtDist_m = scoringConfigGroup.getModes().get(TransportMode.drt).getMarginalUtilityOfDistance();
 
 		// walk params
@@ -199,9 +204,14 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			double waitTime_s = estimate.waitingTime();
 			double rideTime_s = estimate.rideTime();
 
-			// calculate time-based utility of DRT leg, based on the estimated wait and ride time
-			double totalTime_h = (waitTime_s + rideTime_s) / 3600;
-			double utilityDrtTime = betaDrtTT_h * totalTime_h;
+
+			// calculate time-based utility of wait for DRT vehicle, based on the wait time
+			double utilityDrtWait = betaDrtWaitTime_h * waitTime_s / 3600;
+
+
+			// calculate time-based utility of DRT leg, based ride time
+			double utilityDrtTime = betaDrtTT_h * rideTime_s / 3600;
+
 
 			// Calculate distance-based utility from the estimator's ride distance. Probe-backed estimates include detours.
 			double utilityDrtDistance = betaDrtDist_m * estimate.rideDistance();
@@ -219,7 +229,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			// TOTAL UTILITY OF DRT TRIP (including access/egress/etc)
 			double drtUtility =
-					utilityAccess +
+				utilityAccess +
+					utilityDrtWait +
 					utilityDrtTime +
 					utilityDrtDistance +
 					utilityEgress +

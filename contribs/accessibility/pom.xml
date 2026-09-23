@@ -126,5 +126,11 @@
             <artifactId>tablesaw-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.matsim.contrib</groupId>
+            <artifactId>pt-fare</artifactId>
+            <version>${project.parent.version}</version>
+            <scope>compile</scope>
+        </dependency>
     </dependencies>
 </project>
