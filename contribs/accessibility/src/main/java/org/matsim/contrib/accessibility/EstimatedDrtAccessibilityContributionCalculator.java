@@ -13,6 +13,7 @@ import org.matsim.contrib.drt.estimator.DrtEstimator;
 import org.matsim.contrib.drt.routing.DrtRoute;
 import org.matsim.contrib.drt.routing.DrtStopFacility;
 import org.matsim.contrib.dvrp.router.ClosestAccessEgressFacilityFinder;
+import org.matsim.contrib.dvrp.router.DecideOnLinkAccessEgressFacilityFinder;
 import org.matsim.contrib.dvrp.router.DvrpRoutingModule;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -158,8 +159,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		double expSum = 0.;
 
 		// find the closest stop to measuring point.
-		Assert.isTrue(stopFinder instanceof ClosestAccessEgressFacilityFinder, "So far, findClosestStop() is only implemented in ClosestAccessEgressFacilityFinder");
-		Facility nearestStopAccess = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(origin);
+//		Assert.isTrue(stopFinder instanceof ClosestAccessEgressFacilityFinder || stopFinder instanceof DecideOnLinkAccessEgressFacilityFinder, "So far, findClosestStop() is only implemented in ClosestAccessEgressFacilityFinder");
+		Facility nearestStopAccess = stopFinder.findClosestStop(origin);
 
 
 		// UTILITY OF ACCESS WALK LEG
@@ -178,7 +179,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			// find closest DRT stop to opportunity
 			Facility opportunity = (Facility) destination.getNearestBasicLocation();
-			Facility nearestStopEgress = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(opportunity);
+			Facility nearestStopEgress = stopFinder.findClosestStop(opportunity);
 
 			// DRT Estimator needs a route with stop links. CSV-backed estimates do not require car routing.
 			DrtRoute drtRoute = new DrtRoute(nearestStopAccess.getLinkId(), nearestStopEgress.getLinkId());

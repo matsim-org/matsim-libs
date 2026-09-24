@@ -37,6 +37,7 @@ import org.locationtech.jts.geom.Geometry;
  * @author thomas, nagel, dziemke
  */
 public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
+	public static final String GROUP_NAME = "accessibility";
 	// yyyy todo: change in similar way as with other modes ("_mode")
 
 	private static final String COMPUTING_MODES = "computingModes";
@@ -45,13 +46,13 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	private static final String BOUNDING_BOX_BOTTOM = "boundingBoxBottom";
 	private static final String BOUNDING_BOX_LEFT = "boundingBoxLeft";
 	private static final String BOUNDING_BOX_RIGHT = "boundingBoxRight";
+	private static final String ACCESSIBILITY_MEASURE_TYPE = "accessibilityMeasureType";
+	private static final String PERSON_BASED = "personBased";
 
 	@SuppressWarnings("unused")
 	private static final Logger LOG = LogManager.getLogger(AccessibilityConfigGroup.class);
 
-	public static final String GROUP_NAME = "accessibility";
 
-	private static final String ACCESSIBILITY_MEASURE_TYPE = "accessibilityMeasureType";
 	public enum AccessibilityMeasureType{logSum, rawSum, gravity}
 	private AccessibilityMeasureType accessibilityMeasureType = AccessibilityMeasureType.logSum;
 
@@ -69,7 +70,7 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 //	private Double accessibilityDestinationSamplingRate;
 
 	private static final String MEASURE_POINT_GEOMETRY_PROVISION = "measurePointGeometryProvision";
-	public enum MeasurePointGeometryProvision{autoCreate, fromShapeFile}
+	public static enum MeasurePointGeometryProvision{autoCreate, fromShapeFile}
 	private MeasurePointGeometryProvision measurePointGeometryProvision = MeasurePointGeometryProvision.autoCreate;
 
 	private double boundingBoxTop;
@@ -77,11 +78,24 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
     private double boundingBoxRight;
     private double boundingBoxBottom;
 
+	private boolean personBased = false;
+	@StringGetter(PERSON_BASED)
+	public boolean isPersonBased(){
+		return this.personBased;
+	}
+
+	@StringSetter(PERSON_BASED)
+	public void setPersonBased(boolean personBased){
+		this.personBased = personBased;
+	}
+
+
+
 	private Integer tileSize_m;
 	private String shapeFileCellBasedAccessibility;
 
 	private static final String AREA_OF_ACC_COMP = "areaOfAccessibilityComputation";
-	public enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject}
+	public static enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject, fromPopulation}
 	private AreaOfAccesssibilityComputation areaOfAccessibilityComputation = AreaOfAccesssibilityComputation.fromNetwork;
 	private Set<Modes4Accessibility> isComputingMode = EnumSet.noneOf(Modes4Accessibility.class);
 
@@ -99,11 +113,11 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	}
 
 	@StringGetter(OUTPUT_CRS)
-	public String getOutputCrs() {
+	public final String getOutputCrs() {
 		return this.outputCrs;
 	}
 	@StringSetter(OUTPUT_CRS)
-	public void setOutputCrs(String outputCrs) {
+	public final void setOutputCrs(String outputCrs) {
 		this.outputCrs = outputCrs;
 	}
 

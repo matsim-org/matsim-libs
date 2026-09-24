@@ -56,6 +56,8 @@ public class DvrpRoutingModule implements RoutingModule {
 		 * and the trip attributes into account.
 		 */
 		Optional<Pair<Facility, Facility>> findFacilities(RoutingRequest request);
+
+		Facility findClosestStop(Facility facility);
 	}
 
 	private final AccessEgressFacilityFinder stopFinder;

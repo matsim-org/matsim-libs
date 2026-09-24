@@ -63,4 +63,9 @@ public class TimeDependentAccessEgressFacilityFinder implements AccessEgressFaci
 				.findFirst()
 				.flatMap(timeWindow -> timeWindow.delegate().findFacilities(request));
 	}
+
+	@Override
+	public Facility findClosestStop(Facility facility) {
+		throw new UnsupportedOperationException("Not implemented yet");
+	}
 }
