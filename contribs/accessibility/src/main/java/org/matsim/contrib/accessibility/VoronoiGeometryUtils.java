@@ -60,10 +60,6 @@ class VoronoiGeometryUtils {
 		
 		Collection<Geometry> geometries = determineVoronoiShapes(measuringPoints, boundingBox);
 		
-		if (geometries.size() != measuringPoints.getFacilities().size()) {
-			throw new RuntimeException("Number of Voronoi polygons and measure points must be equal.");
-		}
-		
 		for (ActivityFacility measurePoint : measuringPoints.getFacilities().values()) {
 			Id<ActivityFacility> measurePointId = measurePoint.getId();
 			Coord coord = measurePoint.getCoord();

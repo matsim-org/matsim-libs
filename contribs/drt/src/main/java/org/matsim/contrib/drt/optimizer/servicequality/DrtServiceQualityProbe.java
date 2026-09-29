@@ -85,6 +85,7 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private final String mode;
 	private final List<DrtStopFacility> stops;
 	private final List<StopPair> stopPairs;
+	private final List<LinkPair> linkPairs;
 	private final List<ProbeLocation> zoneLocations;
 	private final Network network;
 	private final TravelTime travelTime;
@@ -108,9 +109,12 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private record ProbeLocation(String id, Link link, Coord coord) {
 	}
 
-	record StopServiceQualityRecord(double time, Id<DrtStopFacility> originStop, Id<DrtStopFacility> destinationStop,
+	record PairServiceQualityRecord(double time, Id<?> origin, Id<?> destination,
 								double waitTime, double directRideTime, double rideTimeWithDetour, double detourFactor,
 								double directRideDistance, double rideDistanceWithDetour, double distanceDetourFactor) {
+	}
+
+	private record LinkPair(Link origin, Link destination) {
 	}
 
 	private record StopPair(DrtStopFacility origin, DrtStopFacility destination) {
@@ -144,8 +148,10 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			? createStopPairs(params.getServiceQualityProbeStopPairInputFiles()) : List.of();
 		if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE
 			&& !params.getServiceQualityProbeStopPairInputFiles().isBlank()) {
-			throw new IllegalArgumentException("serviceQualityProbeStopPairInputFiles can only be used with STOP_TO_STOP probing");
+			throw new IllegalArgumentException("serviceQualityProbeStopPairInputFiles can only be used with STOP_TO_STOP or LINK_TO_LINK probing");
 		}
+		this.linkPairs = spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.LINK_TO_LINK
+			? createLinkPairs(params.getServiceQualityProbeStopPairInputFiles(), params.isServiceQualityProbeSkipInvalidLinkPairs()) : List.of();
 		this.zoneCellSize = params.getServiceQualityProbeZoneCellSize();
 		this.zoneLocations = spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE
 			? createZoneLocations()
@@ -228,6 +234,8 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			ensureOutputWriter();
 			if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE) {
 				probeZones(time, vehicleEntries);
+			} else if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.LINK_TO_LINK) {
+				probeLinks(time, vehicleEntries);
 			} else {
 				probeStops(time, vehicleEntries);
 			}
@@ -246,7 +254,19 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		for (StopPair pair : stopPairs) {
 			Estimate estimate = estimate(time, pair.origin.getId().toString(), getLink(pair.origin),
 				pair.destination.getId().toString(), getLink(pair.destination), vehicleEntries, insertionSearch);
-			writeStopRecord(new StopServiceQualityRecord(time, pair.origin.getId(), pair.destination.getId(),
+			writePairRecord(new PairServiceQualityRecord(time, pair.origin.getId(), pair.destination.getId(),
+				estimate.waitTime, estimate.directRideTime, estimate.rideTimeWithDetour, estimate.detourFactor,
+				estimate.directRideDistance, estimate.rideDistanceWithDetour, estimate.distanceDetourFactor));
+		}
+	}
+
+	private void probeLinks(double time, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries) throws IOException {
+		LOG.info("Estimating DRT service quality for {} link-to-link pairs at time {}", linkPairs.size(), time);
+		DrtInsertionSearch insertionSearch = insertionSearchProvider.get();
+		for (LinkPair pair : linkPairs) {
+			Estimate estimate = estimate(time, pair.origin.getId().toString(), pair.origin,
+				pair.destination.getId().toString(), pair.destination, vehicleEntries, insertionSearch);
+			writePairRecord(new PairServiceQualityRecord(time, pair.origin.getId(), pair.destination.getId(),
 				estimate.waitTime, estimate.directRideTime, estimate.rideTimeWithDetour, estimate.detourFactor,
 				estimate.directRideDistance, estimate.rideDistanceWithDetour, estimate.distanceDetourFactor));
 		}
@@ -380,6 +400,65 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			.toList();
 	}
 
+	private List<LinkPair> createLinkPairs(String inputFiles, boolean skipInvalidLinkPairs) {
+		if (inputFiles == null || inputFiles.isBlank()) {
+			throw new IllegalArgumentException("LINK_TO_LINK probing requires serviceQualityProbeStopPairInputFiles");
+		}
+		Map<String, LinkPair> uniquePairs = new TreeMap<>();
+		Set<String> missingLinks = new java.util.HashSet<>();
+		long skippedRows = 0;
+		CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true).build();
+		for (String inputFile : inputFiles.split(",")) {
+			if (inputFile.isBlank()) {
+				continue;
+			}
+			try (CSVParser parser = new CSVParser(IOUtils.getBufferedReader(inputFile.trim()), format)) {
+				if (!parser.getHeaderMap().containsKey("accessLinkId") || !parser.getHeaderMap().containsKey("egressLinkId")) {
+					throw new IllegalArgumentException("Missing accessLinkId or egressLinkId column in " + inputFile);
+				}
+				for (CSVRecord record : parser) {
+					if (!record.isConsistent() || record.get("accessLinkId").isBlank() || record.get("egressLinkId").isBlank()) {
+						throw new IllegalArgumentException("Malformed link pair or blank link ID in " + inputFile
+							+ " at CSV record " + record.getRecordNumber());
+					}
+					Link origin = getValidatedLink(record, "accessLinkId", inputFile, skipInvalidLinkPairs, missingLinks);
+					Link destination = getValidatedLink(record, "egressLinkId", inputFile, skipInvalidLinkPairs, missingLinks);
+					if (origin == null || destination == null) {
+						skippedRows++;
+						continue;
+					}
+					if (!origin.getId().equals(destination.getId())) {
+						uniquePairs.put(origin.getId() + "\u0000" + destination.getId(), new LinkPair(origin, destination));
+					}
+				}
+			} catch (IOException e) {
+				throw new RuntimeException("Failed to read service-quality link pairs from " + inputFile, e);
+			}
+		}
+		LOG.info("DRT link-pair input for mode {}: {} unique valid pairs, {} skipped input rows, {} unique missing links",
+			mode, uniquePairs.size(), skippedRows, missingLinks.size());
+		if (uniquePairs.isEmpty()) {
+			throw new IllegalArgumentException("No non-identical link pairs found in serviceQualityProbeStopPairInputFiles");
+		}
+		return List.copyOf(uniquePairs.values());
+	}
+
+	private Link getValidatedLink(CSVRecord record, String column, String inputFile,
+			boolean skipInvalidLinkPairs, Set<String> missingLinks) {
+		String id = record.get(column);
+		Link link = network.getLinks().get(Id.createLinkId(id));
+		if (link == null) {
+			if (!skipInvalidLinkPairs) {
+				throw new IllegalArgumentException("Unknown DRT network link '" + id + "' in " + inputFile);
+			}
+			if (missingLinks.add(id)) {
+				LOG.warn("Link '{}' is absent from the DRT network for mode '{}'; skipping affected pairs. First pair: {} -> {}, file: {}, CSV record: {}",
+					id, mode, record.get("accessLinkId"), record.get("egressLinkId"), inputFile.trim(), record.getRecordNumber());
+			}
+		}
+		return link;
+	}
+
 	private List<StopPair> createStopPairs(String inputFiles) {
 		if (inputFiles == null || inputFiles.isBlank()) {
 			return stops.stream().flatMap(origin -> stops.stream()
@@ -492,17 +571,19 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			outputWriter.write(String.join(delimiter, "time", "originZone", "originX", "originY", "destinationZone",
 				"destinationX", "destinationY", "waitTime", "directRideTime", "rideTimeWithDetour", "detourFactor"));
 		} else {
-			outputWriter.write(String.join(delimiter, "time", "originStop", "destinationStop", "waitTime", "directRideTime",
+			boolean linkResolution = spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.LINK_TO_LINK;
+			outputWriter.write(String.join(delimiter, "time", linkResolution ? "originLink" : "originStop",
+				linkResolution ? "destinationLink" : "destinationStop", "waitTime", "directRideTime",
 			"rideTimeWithDetour", "detourFactor", "directRideDistance", "rideDistanceWithDetour", "distanceDetourFactor"));
 		}
 		outputWriter.newLine();
 	}
 
-	private void writeStopRecord(StopServiceQualityRecord record) throws IOException {
+	private void writePairRecord(PairServiceQualityRecord record) throws IOException {
 		outputWriter.write(String.join(delimiter,
 				Double.toString(record.time),
-				record.originStop.toString(),
-				record.destinationStop.toString(),
+				record.origin.toString(),
+				record.destination.toString(),
 				Double.toString(record.waitTime),
 				Double.toString(record.directRideTime),
 				Double.toString(record.rideTimeWithDetour),

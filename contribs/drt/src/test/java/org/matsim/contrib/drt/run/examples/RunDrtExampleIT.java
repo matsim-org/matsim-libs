@@ -50,6 +50,11 @@ import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.prebooking.PrebookingParams;
 import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
+import org.matsim.contrib.drt.estimator.impl.CsvServiceQualityDrtEstimator;
+import org.matsim.contrib.drt.routing.DrtRoute;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.misc.OptionalTime;
+import com.google.common.collect.ImmutableMap;
 import org.matsim.contrib.drt.run.DrtControlerCreator;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
 import org.matsim.contrib.drt.stops.CorrectedStopTimeCalculator;
@@ -130,6 +135,58 @@ public class RunDrtExampleIT {
 			.build();
 
 		verifyDrtCustomerStatsCloseToExpectedStats(utils.getOutputDirectory(), expectedStats);
+	}
+
+	@Test
+	void testDoorToDoorLinkProbeRoundTrip() throws IOException {
+		URL configUrl = IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("mielec"), "mielec_drt_config.xml");
+		Config config = ConfigUtils.loadConfig(configUrl, new MultiModeDrtConfigGroup(), new DvrpConfigGroup(), new OTFVisConfigGroup());
+		var drt = MultiModeDrtConfigGroup.get(config).getModalElements().iterator().next();
+		assertEquals(DrtConfigGroup.OperationalScheme.door2door, drt.getOperationalScheme());
+		drt.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()
+			.setRejectRequestIfMaxWaitOrTravelTimeViolated(false);
+		config.controller().setLastIteration(0);
+		config.qsim().setEndTime(28801);
+		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
+		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		var scenario = ScenarioUtils.loadScenario(config);
+		var links = scenario.getNetwork().getLinks().values().stream()
+			.filter(link -> link.getAllowedModes().contains("car") && link.getLength() > 0)
+			.sorted(Comparator.comparing(link -> link.getId().toString())).limit(2).toList();
+		String from = links.get(0).getId().toString();
+		String to = links.get(1).getId().toString();
+		Path inputDirectory = Path.of(utils.getOutputDirectory()).resolveSibling("link-probe-input");
+		Files.createDirectories(inputDirectory);
+		Path first = inputDirectory.resolve("first.csv");
+		Path second = inputDirectory.resolve("second.csv");
+		String header = "accessStopId;accessLinkId;egressStopId;egressLinkId;queryCount\n";
+		Files.writeString(first, header + ";" + from + ";;" + to + ";2\n;" + from + ";;" + from + ";1\n");
+		Files.writeString(second, header + ";" + from + ";;" + to + ";1\n;" + to + ";;" + from + ";1\n");
+		var probe = new DrtServiceQualityProbeParams();
+		probe.setWriteServiceQualityProbes(true);
+		probe.setServiceQualityProbeTimes("28800");
+		probe.setServiceQualityProbeSpatialResolution(DrtServiceQualityProbeParams.SpatialResolution.LINK_TO_LINK);
+		Files.writeString(second, ";unknown-link;;" + from + ";1\n", java.nio.file.StandardOpenOption.APPEND);
+		probe.setServiceQualityProbeSkipInvalidLinkPairs(true);
+		probe.setServiceQualityProbeStopPairInputFiles(first + ", " + second);
+		probe.setServiceQualityProbeOutputFile("link-probes.csv");
+		drt.addParameterSet(probe);
+		DrtControlerCreator.createControler(config, false).run();
+		Path output = Path.of(utils.getOutputDirectory(), "link-probes.csv");
+		List<String> rows = Files.readAllLines(output);
+		assertThat(rows).hasSize(3);
+		assertThat(rows.getFirst()).isEqualTo("time;originLink;destinationLink;waitTime;directRideTime;rideTimeWithDetour;detourFactor;directRideDistance;rideDistanceWithDetour;distanceDetourFactor");
+		assertThat(rows.stream().skip(1).map(row -> row.split(";")[1] + ";" + row.split(";")[2]))
+			.containsExactlyInAnyOrder(from + ";" + to, to + ";" + from);
+		var estimator = new CsvServiceQualityDrtEstimator(output.toString(), ImmutableMap::of);
+		for (String row : rows.subList(1, rows.size())) {
+			String[] fields = row.split(";");
+			var estimate = estimator.estimate(new DrtRoute(Id.createLinkId(fields[1]), Id.createLinkId(fields[2])),
+				OptionalTime.defined(28800));
+			assertThat(estimate.waitingTime()).isFinite().isEqualTo(Double.parseDouble(fields[3]));
+			assertThat(estimate.rideTime()).isFinite().isEqualTo(Double.parseDouble(fields[5]));
+			assertThat(estimate.rideDistance()).isFinite().isEqualTo(Double.parseDouble(fields[8]));
+		}
 	}
 
 	@Test

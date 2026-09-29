@@ -10,7 +10,7 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	public static final String SET_NAME = "serviceQualityProbe";
 
-	public enum SpatialResolution {STOP_TO_STOP, ZONE_TO_ZONE}
+	public enum SpatialResolution {STOP_TO_STOP, ZONE_TO_ZONE, LINK_TO_LINK}
 
 	public DrtServiceQualityProbeParams() {
 		super(SET_NAME);
@@ -20,6 +20,7 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 	private String serviceQualityProbeTimes = "";
 	private String serviceQualityProbeOutputFile = "drt_service_quality_probes.csv.gz";
 	private String serviceQualityProbeStopPairInputFiles = "";
+	private boolean serviceQualityProbeSkipInvalidLinkPairs = false;
 	private SpatialResolution serviceQualityProbeSpatialResolution = SpatialResolution.STOP_TO_STOP;
 	private double serviceQualityProbeZoneCellSize = Double.NaN;
 
@@ -46,6 +47,13 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	@StringSetter("serviceQualityProbeStopPairInputFiles")
 	public void setServiceQualityProbeStopPairInputFiles(String value) { serviceQualityProbeStopPairInputFiles = value; }
+
+	/** Skip pairs with unknown network links in LINK_TO_LINK input, logging warnings. */
+	@StringGetter("serviceQualityProbeSkipInvalidLinkPairs")
+	public boolean isServiceQualityProbeSkipInvalidLinkPairs() { return serviceQualityProbeSkipInvalidLinkPairs; }
+
+	@StringSetter("serviceQualityProbeSkipInvalidLinkPairs")
+	public void setServiceQualityProbeSkipInvalidLinkPairs(boolean value) { serviceQualityProbeSkipInvalidLinkPairs = value; }
 
 	@StringGetter("serviceQualityProbeSpatialResolution")
 	public SpatialResolution getServiceQualityProbeSpatialResolution() { return serviceQualityProbeSpatialResolution; }

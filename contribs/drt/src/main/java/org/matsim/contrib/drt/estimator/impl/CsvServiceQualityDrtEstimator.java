@@ -38,7 +38,7 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 /**
- * Looks up DRT wait and ride-time estimates from stop-to-stop service quality probe output.
+ * Looks up DRT wait and ride-time estimates from stop-to-stop or link-to-link service quality probe output.
  */
 public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 	private static final char DEFAULT_DELIMITER = ';';
@@ -94,15 +94,30 @@ public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 			.setSkipHeaderRecord(true)
 			.build();
 		try (CSVParser parser = new CSVParser(IOUtils.getBufferedReader(csvFile), format)) {
+			boolean hasOriginLink = parser.getHeaderMap().containsKey("originLink");
+			boolean hasDestinationLink = parser.getHeaderMap().containsKey("destinationLink");
+			if (hasOriginLink != hasDestinationLink) {
+				throw new IllegalArgumentException("Probe CSV must contain both originLink and destinationLink columns");
+			}
 			for (CSVRecord record : parser) {
 				double time = Double.parseDouble(record.get("time"));
-				Id<DrtStopFacility> originStop = Id.create(record.get("originStop"), DrtStopFacility.class);
-				Id<DrtStopFacility> destinationStop = Id.create(record.get("destinationStop"), DrtStopFacility.class);
-				Id<Link> originLink = linkByStopId.get(originStop);
-				Id<Link> destinationLink = linkByStopId.get(destinationStop);
-				if (originLink == null || destinationLink == null) {
-					throw new IllegalArgumentException("Cannot map probe stop ids to DRT stop links: originStop=" + originStop
-						+ ", destinationStop=" + destinationStop);
+				Id<Link> originLink;
+				Id<Link> destinationLink;
+				if (hasOriginLink) {
+					if (record.get("originLink").isBlank() || record.get("destinationLink").isBlank()) {
+						throw new IllegalArgumentException("Probe CSV link IDs must not be blank");
+					}
+					originLink = Id.createLinkId(record.get("originLink"));
+					destinationLink = Id.createLinkId(record.get("destinationLink"));
+				} else {
+					Id<DrtStopFacility> originStop = Id.create(record.get("originStop"), DrtStopFacility.class);
+					Id<DrtStopFacility> destinationStop = Id.create(record.get("destinationStop"), DrtStopFacility.class);
+					originLink = linkByStopId.get(originStop);
+					destinationLink = linkByStopId.get(destinationStop);
+					if (originLink == null || destinationLink == null) {
+						throw new IllegalArgumentException("Cannot map probe stop ids to DRT stop links: originStop=" + originStop
+							+ ", destinationStop=" + destinationStop);
+					}
 				}
 				ServiceQuality serviceQuality = new ServiceQuality(
 					Double.parseDouble(record.get("waitTime")),

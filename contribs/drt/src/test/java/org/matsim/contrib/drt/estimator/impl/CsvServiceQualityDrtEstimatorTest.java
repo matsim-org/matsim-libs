@@ -107,6 +107,32 @@ class CsvServiceQualityDrtEstimatorTest {
 		assertThat(estimate.rideTime()).isEqualTo(780);
 	}
 
+	@Test
+	void readsLinkPairsWithoutStops() throws IOException {
+		Path csv = Path.of(utils.getOutputDirectory(), "links.csv");
+		Files.writeString(csv, "time;originLink;destinationLink;waitTime;directRideTime;rideTimeWithDetour;rideDistanceWithDetour\n"
+			+ "100;from;to;20;60;80;1000\n200;from;to;30;60;90;1100\n100;to;from;NaN;60;NaN;NaN\n");
+		var estimator = new CsvServiceQualityDrtEstimator(csv.toString(), ImmutableMap::of);
+		var estimate = estimator.estimate(new DrtRoute(Id.createLinkId("from"), Id.createLinkId("to")), OptionalTime.defined(180));
+		assertThat(estimate.waitingTime()).isEqualTo(30);
+		assertThat(estimate.rideTime()).isEqualTo(90);
+		assertThat(estimate.rideDistance()).isEqualTo(1100);
+		assertThatThrownBy(() -> estimator.estimate(new DrtRoute(Id.createLinkId("to"), Id.createLinkId("from")), OptionalTime.defined(100)))
+			.isInstanceOf(IllegalStateException.class).hasMessageContaining("not finite");
+		assertThatThrownBy(() -> estimator.estimate(new DrtRoute(Id.createLinkId("missing"), Id.createLinkId("to")), OptionalTime.defined(100)))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("No DRT service quality estimate");
+	}
+
+	@Test
+	void rejectsIncompleteLinkHeaders() throws IOException {
+		Path csv = Path.of(utils.getOutputDirectory(), "links.csv");
+		for (String column : new String[]{"originLink", "destinationLink"}) {
+			Files.writeString(csv, "time;" + column + "\n");
+			assertThatThrownBy(() -> new CsvServiceQualityDrtEstimator(csv.toString(), ImmutableMap::of))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("both originLink and destinationLink");
+		}
+	}
+
 	private static DrtStopNetwork stopNetwork() {
 		DrtStopFacility origin = new DrtStopFacilityImpl(Id.create("o", DrtStopFacility.class), Id.createLinkId("from"),
 			new Coord(0, 0), new AttributesImpl());

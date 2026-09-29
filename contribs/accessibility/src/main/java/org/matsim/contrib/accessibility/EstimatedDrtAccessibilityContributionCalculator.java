@@ -342,11 +342,11 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 	private void recordQueriedStopPair(Facility nearestStopAccess, Facility nearestStopEgress) {
 		if (queriedStopPairRecorder != null) {
-			if (!(nearestStopAccess instanceof DrtStopFacility accessStop) || !(nearestStopEgress instanceof DrtStopFacility egressStop)) {
-				throw new IllegalStateException("DRT accessibility stop finder must return DrtStopFacility instances");
-			}
-			queriedStopPairRecorder.record(new StopPair(accessStop.getId().toString(), accessStop.getLinkId().toString(),
-				egressStop.getId().toString(), egressStop.getLinkId().toString()));
+			queriedStopPairRecorder.record(new StopPair(
+				nearestStopAccess instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopAccess.getLinkId().toString(),
+				nearestStopEgress instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopEgress.getLinkId().toString()));
 		}
 	}
 
@@ -400,7 +400,12 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			if (accessStopComparison != 0) {
 				return accessStopComparison;
 			}
-			return egressStopId.compareTo(other.egressStopId);
+			int egressStopComparison = egressStopId.compareTo(other.egressStopId);
+			if (egressStopComparison != 0) {
+				return egressStopComparison;
+			}
+			int accessLinkComparison = accessLinkId.compareTo(other.accessLinkId);
+			return accessLinkComparison != 0 ? accessLinkComparison : egressLinkId.compareTo(other.egressLinkId);
 		}
 
 		private String toCsvRow(long queryCount) {

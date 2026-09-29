@@ -299,6 +299,7 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 		return writeDrtStopPairs;
 	}
 
+	/** Export queried stop/link pairs; door-to-door services leave stop-ID columns empty. */
 	@StringSetter(WRITE_DRT_STOP_PAIRS)
 	public AccessibilityConfigGroup setWriteDrtStopPairs(boolean writeDrtStopPairs) {
 		this.writeDrtStopPairs = writeDrtStopPairs;
