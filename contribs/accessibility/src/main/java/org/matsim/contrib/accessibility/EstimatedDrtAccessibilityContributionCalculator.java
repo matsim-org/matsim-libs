@@ -31,6 +31,8 @@ import org.matsim.vehicles.VehicleUtils;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.LongAdder;
@@ -43,12 +45,16 @@ import static org.matsim.contrib.accessibility.AccessibilityUtils.extractLeg;
  * @author jakobrehmann
  */
 final class EstimatedDrtAccessibilityContributionCalculator implements AccessibilityContributionCalculator {
+	// Set false to disable the per-origin/destination utility component CSV.
+	private static final boolean WRITE_UTILITY_COMPONENTS = true;
+
 	private static final Logger LOG = LogManager.getLogger(EstimatedDrtAccessibilityContributionCalculator.class);
 
 	private final String mode;
 	private final Scenario scenario;
 	private final ScoringConfigGroup scoringConfigGroup;
 	private final QueriedStopPairRecorder queriedStopPairRecorder;
+	private final UtilityComponentRecorder utilityComponentRecorder;
 	private Network subNetwork;
 	private final double betaDrtTT_h;
 	private final double betaDrtDist_m;
@@ -68,19 +74,22 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 
 	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
-			TripRouter tripRouter, DrtEstimator drtEstimator, Path queriedStopPairsOutputFile) {
+			TripRouter tripRouter, DrtEstimator drtEstimator, Path queriedStopPairsOutputFile, Path accessibilityOutputDirectory) {
 		this(mode, scenario, stopFinder, tripRouter, drtEstimator,
-			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile));
+			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile),
+			WRITE_UTILITY_COMPONENTS ? new UtilityComponentRecorder(
+				accessibilityOutputDirectory.resolve("drt_utility_components.csv")) : null);
 	}
 
 	private EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
-			TripRouter tripRouter, DrtEstimator drtEstimator, QueriedStopPairRecorder queriedStopPairRecorder) {
+			TripRouter tripRouter, DrtEstimator drtEstimator, QueriedStopPairRecorder queriedStopPairRecorder, UtilityComponentRecorder utilityComponentRecorder) {
 
 		this.mode = mode;
 
 		this.scenario = scenario;
 		this.scoringConfigGroup = scenario.getConfig().scoring();
 		this.queriedStopPairRecorder = queriedStopPairRecorder;
+		this.utilityComponentRecorder = utilityComponentRecorder;
 		this.tripRouter = tripRouter;
 		this.stopFinder = stopFinder;
 		this.drtEstimator = drtEstimator;
@@ -161,6 +170,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 		// initialize sum of utilities
 		double expSum = 0.;
+		List<DestinationUtilities> components = utilityComponentRecorder == null ? null : new ArrayList<>();
 
 		// find the closest stop to measuring point.
 		Assert.isTrue(stopFinder instanceof ClosestAccessEgressFacilityFinder, "So far, findClosestStop() is only implemented in ClosestAccessEgressFacilityFinder");
@@ -178,7 +188,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		Attributes routingAttributes = new AttributesImpl();
 
 		// now we iterate through opportunities, to calculate the combined econometric accessibility from a single measuring point to all opportunities
-		for (AggregationObject destination : aggregatedOpportunities.values()) {
+		for (var destinationEntry : aggregatedOpportunities.entrySet()) {
+			AggregationObject destination = destinationEntry.getValue();
 
 
 			// find closest DRT stop to opportunity
@@ -258,7 +269,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			double travelUtility;
 
-			if (nearestStopAccess.equals(nearestStopEgress) || directWalkUtility > drtUtility) {
+			boolean selectedWalk = nearestStopAccess.equals(nearestStopEgress) || directWalkUtility > drtUtility;
+			if (selectedWalk) {
 				travelUtility = directWalkUtility;
 			} else {
 				travelUtility = drtUtility;
@@ -266,8 +278,17 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			// utility from measuring point to specific opportunity is added into the total utility from that measuring point.
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * travelUtility);
+			if (components != null) {
+				components.add(new DestinationUtilities(destinationEntry.getKey().toString(), travelUtility,
+					drtUtility, directWalkUtility, selectedWalk,
+					new double[] {utilityDrtWait, utilityDrtTime, utilityDrtDistance, utilityAccess,
+						utilityEgress, utilityDrtConstant, directWalkTime_h * betaWalkTT_h,
+						directWalkDist_m * betaWalkDist_m,
+						AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup)}));
+			}
 
 		}
+		if (components != null) utilityComponentRecorder.record(origin, departureTime, scoringConfigGroup.getBrainExpBeta(), components);
 		return expSum;
 	}
 
@@ -278,7 +299,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		LOG.info("Creating another EstimatedDrtAccessibilityContributionCalculator object.");
 		EstimatedDrtAccessibilityContributionCalculator estimatedDrtAccessibilityContributionCalculator =
 			new EstimatedDrtAccessibilityContributionCalculator(this.mode, this.scenario, this.stopFinder, this.tripRouter,
-				this.drtEstimator, this.queriedStopPairRecorder);
+				this.drtEstimator, this.queriedStopPairRecorder, this.utilityComponentRecorder);
 		estimatedDrtAccessibilityContributionCalculator.subNetwork = this.subNetwork;
 //		estimatedDrtAccessibilityContributionCalculator.aggregatedMeasurePoints = this.aggregatedMeasurePoints;
 		estimatedDrtAccessibilityContributionCalculator.aggregatedOpportunities = this.aggregatedOpportunities;
@@ -364,6 +385,63 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	public void finish() {
 		if (queriedStopPairRecorder != null) {
 			queriedStopPairRecorder.write();
+		}
+	}
+
+	/** Raw components for both alternatives; never zeroed because an alternative was rejected. */
+	private record DestinationUtilities(String destinationId, double selectedUtility, double drtUtility,
+			double directWalkUtility, boolean directWalkChosen, double[] components) {}
+
+	private static final class UtilityComponentRecorder {
+		private final Path outputFile;
+		private boolean initialized;
+
+		private UtilityComponentRecorder(Path outputFile) {
+			this.outputFile = outputFile;
+		}
+
+		// Shared by duplicates. Buffer one origin's destinations and close after each batch.
+		private synchronized void record(ActivityFacility origin, double time, double beta, List<DestinationUtilities> destinations) {
+			try {
+				if (!initialized) {
+					Files.createDirectories(outputFile.toAbsolutePath().getParent());
+					try (BufferedWriter writer = Files.newBufferedWriter(outputFile)) {
+						writer.write("id,xcoord,ycoord,time,destination_id,brain_exp_beta,destination_probability,selected_travel_utility,drt_utility,direct_walk_utility,wait_utility,ride_time_utility,ride_distance_utility,access_walk_utility,egress_walk_utility,drt_constant_utility,direct_walk_time_utility,direct_walk_distance_utility,walk_constant_utility,direct_walk_chosen");
+						writer.newLine();
+					}
+					initialized = true;
+					LOG.info("Writing DRT destination utility components to {}", outputFile);
+				}
+				// Stable destination probabilities allow later reconstruction of the selected logsum.
+				boolean valid = Double.isFinite(beta) && beta > 0;
+				double max = Double.NEGATIVE_INFINITY;
+				for (DestinationUtilities destination : destinations) {
+					double exponent = beta * destination.selectedUtility();
+					valid &= Double.isFinite(exponent);
+					max = Math.max(max, exponent);
+				}
+				double sum = 0;
+				if (valid) for (DestinationUtilities destination : destinations) {
+					sum += Math.exp(beta * destination.selectedUtility() - max);
+				}
+				try (BufferedWriter writer = Files.newBufferedWriter(outputFile, StandardOpenOption.APPEND)) {
+					for (DestinationUtilities destination : destinations) {
+						double probability = valid ? Math.exp(beta * destination.selectedUtility() - max) / sum : Double.NaN;
+						StringJoiner row = new StringJoiner(",");
+						for (Object value : new Object[] {origin.getId(), origin.getCoord().getX(), origin.getCoord().getY(),
+							time, destination.destinationId(), beta, probability, destination.selectedUtility(),
+							destination.drtUtility(), destination.directWalkUtility()}) {
+							row.add("\"" + value.toString().replace("\"", "\"\"") + "\"");
+						}
+						for (double component : destination.components()) row.add(Double.toString(component));
+						row.add(Boolean.toString(destination.directWalkChosen()));
+						writer.write(row.toString());
+						writer.newLine();
+					}
+				}
+			} catch (IOException e) {
+				throw new UncheckedIOException("Could not write DRT utility components", e);
+			}
 		}
 	}
 
