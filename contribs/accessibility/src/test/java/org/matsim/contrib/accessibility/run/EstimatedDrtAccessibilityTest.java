@@ -105,6 +105,25 @@ public class EstimatedDrtAccessibilityTest {
 
 	}
 
+	@Test
+	void unavailableDrtFallsBackToDirectWalk() {
+		Network network = createLineNetwork();
+		Config config = createTestConfig(network);
+		Scenario scenario = createTestScenario(config, network);
+		AccessibilityFromEvents.Builder builder = new AccessibilityFromEvents.Builder(scenario, emptyEventsFileName);
+		TinyAccessibilityTest.ResultsComparator listener = new TinyAccessibilityTest.ResultsComparator();
+		builder.addDataListener(listener);
+		builder.setDrtEstimator((route, time) -> new DrtEstimator.Estimate(Double.NaN, Double.NaN, Double.NaN, 0));
+		builder.build().run();
+		Assertions.assertFalse(listener.getAccessibilitiesMap().isEmpty());
+		for (var modes : listener.getAccessibilitiesMap().values()) {
+			double walk = modes.get(Modes4Accessibility.teleportedWalk.name());
+			double drt = modes.get(Modes4Accessibility.estimatedDrt.name());
+			Assertions.assertTrue(Double.isFinite(drt));
+			Assertions.assertEquals(walk, drt, MatsimTestUtils.EPSILON);
+		}
+	}
+
 	/**
 	 * Tests walk and drt calculations; also tests that walk is used if walk provides higher accessibility. Finally, tests that output files are generated.
 	 */

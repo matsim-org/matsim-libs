@@ -160,10 +160,14 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 						for (Future<Void> future : futures) {
 							future.get();
 						}
-					} catch (InterruptedException | ExecutionException e) {
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
 						throw new RuntimeException(e);
+					} catch (ExecutionException e) {
+						throw new RuntimeException(e);
+					} finally {
+						service.shutdownNow();
 					}
-					service.shutdown();
 				} else {
 					LOG.info("Performing the computation without parallelization.");
 					ProgressBar progressBar = new ProgressBar(aggregatedOrigins.size());

@@ -79,10 +79,8 @@ public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 
 		double time = departureTime.isDefined() ? departureTime.seconds() : byTime.firstKey();
 		ServiceQuality serviceQuality = nearest(byTime, time);
-		if (!Double.isFinite(serviceQuality.waitTime) || !Double.isFinite(serviceQuality.rideTimeWithDetour)) {
-			throw new IllegalStateException("DRT service quality estimate is not finite for link pair "
-				+ route.getStartLinkId() + " -> " + route.getEndLinkId() + " around time " + time);
-		}
+		// Preserve non-finite probe values: they denote an infeasible insertion at this snapshot.
+		// Accessibility callers can then remove the DRT alternative and use direct walking.
 
 		return new Estimate(serviceQuality.rideDistanceWithDetour, serviceQuality.rideTimeWithDetour, serviceQuality.waitTime, 0);
 	}

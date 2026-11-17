@@ -214,6 +214,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 				: drtEstimator.estimate(drtRoute, OptionalTime.defined(departureTime));
 			double waitTime_s = estimate.waitingTime();
 			double rideTime_s = estimate.rideTime();
+			boolean drtAvailable = Double.isFinite(waitTime_s) && Double.isFinite(rideTime_s)
+				&& Double.isFinite(estimate.rideDistance());
 
 
 			// calculate time-based utility of wait for DRT vehicle, based on the wait time
@@ -239,13 +241,13 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			double utilityDrtConstant = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.drt, scoringConfigGroup);
 
 			// TOTAL UTILITY OF DRT TRIP (including access/egress/etc)
-			double drtUtility =
+			double drtUtility = drtAvailable ?
 				utilityAccess +
 					utilityDrtWait +
 					utilityDrtTime +
 					utilityDrtDistance +
 					utilityEgress +
-					utilityDrtConstant;
+					utilityDrtConstant : Double.NEGATIVE_INFINITY;
 
 
 
@@ -269,7 +271,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			double travelUtility;
 
-			boolean selectedWalk = nearestStopAccess.equals(nearestStopEgress) || directWalkUtility > drtUtility;
+			boolean selectedWalk = !drtAvailable || sameStop || directWalkUtility > drtUtility;
 			if (selectedWalk) {
 				travelUtility = directWalkUtility;
 			} else {
@@ -280,7 +282,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * travelUtility);
 			if (components != null) {
 				components.add(new DestinationUtilities(destinationEntry.getKey().toString(), travelUtility,
-					drtUtility, directWalkUtility, selectedWalk,
+					drtUtility, directWalkUtility, selectedWalk, drtAvailable,
 					new double[] {utilityDrtWait, utilityDrtTime, utilityDrtDistance, utilityAccess,
 						utilityEgress, utilityDrtConstant, directWalkTime_h * betaWalkTT_h,
 						directWalkDist_m * betaWalkDist_m,
@@ -390,7 +392,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 	/** Raw components for both alternatives; never zeroed because an alternative was rejected. */
 	private record DestinationUtilities(String destinationId, double selectedUtility, double drtUtility,
-			double directWalkUtility, boolean directWalkChosen, double[] components) {}
+			double directWalkUtility, boolean directWalkChosen, boolean drtAvailable, double[] components) {}
 
 	private static final class UtilityComponentRecorder {
 		private final Path outputFile;
@@ -406,7 +408,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 				if (!initialized) {
 					Files.createDirectories(outputFile.toAbsolutePath().getParent());
 					try (BufferedWriter writer = Files.newBufferedWriter(outputFile)) {
-						writer.write("id,xcoord,ycoord,time,destination_id,brain_exp_beta,destination_probability,selected_travel_utility,drt_utility,direct_walk_utility,wait_utility,ride_time_utility,ride_distance_utility,access_walk_utility,egress_walk_utility,drt_constant_utility,direct_walk_time_utility,direct_walk_distance_utility,walk_constant_utility,direct_walk_chosen");
+						writer.write("id,xcoord,ycoord,time,destination_id,brain_exp_beta,destination_probability,selected_travel_utility,drt_utility,direct_walk_utility,wait_utility,ride_time_utility,ride_distance_utility,access_walk_utility,egress_walk_utility,drt_constant_utility,direct_walk_time_utility,direct_walk_distance_utility,walk_constant_utility,direct_walk_chosen,drt_available");
 						writer.newLine();
 					}
 					initialized = true;
@@ -435,6 +437,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 						}
 						for (double component : destination.components()) row.add(Double.toString(component));
 						row.add(Boolean.toString(destination.directWalkChosen()));
+						row.add(Boolean.toString(destination.drtAvailable()));
 						writer.write(row.toString());
 						writer.newLine();
 					}

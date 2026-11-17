@@ -107,6 +107,23 @@ class CsvServiceQualityDrtEstimatorTest {
 		assertThat(estimate.rideTime()).isEqualTo(780);
 	}
 
+	@Test
+	void preservesUnavailableSnapshotInsteadOfUsingAnotherHour() throws IOException {
+		Path csv = Path.of(utils.getOutputDirectory()).resolve("service-quality.csv");
+		Files.createDirectories(csv.getParent());
+		Files.writeString(csv, String.join("\n",
+			"time;originStop;destinationStop;waitTime;directRideTime;rideTimeWithDetour;rideDistanceWithDetour",
+			"28800;o;d;NaN;600;NaN;NaN",
+			"32400;o;d;120;600;780;1300"));
+		var estimator = new CsvServiceQualityDrtEstimator(csv.toString(), stopNetwork());
+		var route = new DrtRoute(Id.createLinkId("from"), Id.createLinkId("to"));
+		var unavailable = estimator.estimate(route, OptionalTime.defined(28800));
+		assertThat(unavailable.waitingTime()).isNaN();
+		assertThat(unavailable.rideTime()).isNaN();
+		assertThat(unavailable.rideDistance()).isNaN();
+		assertThat(estimator.estimate(route, OptionalTime.defined(32400)).waitingTime()).isEqualTo(120);
+	}
+
 	private static DrtStopNetwork stopNetwork() {
 		DrtStopFacility origin = new DrtStopFacilityImpl(Id.create("o", DrtStopFacility.class), Id.createLinkId("from"),
 			new Coord(0, 0), new AttributesImpl());
