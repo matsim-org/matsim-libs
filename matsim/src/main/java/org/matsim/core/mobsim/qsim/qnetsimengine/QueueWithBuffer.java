@@ -52,6 +52,7 @@ import org.matsim.core.mobsim.qsim.qnetsimengine.flow_efficiency.FlowEfficiencyC
 import org.matsim.core.mobsim.qsim.qnetsimengine.linkspeedcalculator.LinkSpeedCalculator;
 import org.matsim.core.mobsim.qsim.qnetsimengine.vehicleq.FIFOVehicleQ;
 import org.matsim.core.mobsim.qsim.qnetsimengine.vehicleq.PassingVehicleQ;
+import org.matsim.core.mobsim.qsim.qnetsimengine.vehicleq.SeepageVehicleQ;
 import org.matsim.core.mobsim.qsim.qnetsimengine.vehicleq.VehicleQ;
 import org.matsim.lanes.Lane;
 import org.matsim.vehicles.Vehicle;
@@ -1118,30 +1119,47 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 
 	private int noOfSeepModeBringFwd = 0;
 
+	private static final int MAX_SEEP_MODE_ALLOWED = 4;
+
 	private QVehicle peekFromVehQueue() {
+		if (context.qsimConfig.getLinkDynamics() != LinkDynamics.SeepageQ) {
+			return vehQueue.peek();
+		}
 
+		if (context.qsimConfig.isRestrictingSeepage() && noOfSeepModeBringFwd == MAX_SEEP_MODE_ALLOWED) {
+			noOfSeepModeBringFwd = 0;
+			return vehQueue.peek();
+		}
+
+		if (vehQueue instanceof SeepageVehicleQ seepageVehicleQ) {
+			// The first seep vehicle that may already leave, otherwise the first vehicle of all. This is what the full scan below
+			// returns, without copying the queue on every call.
+			QVehicle seepVehicle = seepageVehicleQ.peekSeepVehicle(context.getSimTimer().getTimeOfDay());
+			return seepVehicle != null ? seepVehicle : vehQueue.peek();
+		}
+
+		// other vehicle queues, e.g. the FIFOVehicleQ of lanes or a queue set via ConfigurableQNetworkFactory
+		return peekFromVehQueueByFullScan();
+	}
+
+	/**
+	 * Copies the vehicle queue and drains the copy in exit-time order until the first seep vehicle that may leave. Only used for vehicle
+	 * queues other than {@link SeepageVehicleQ}.
+	 */
+	private QVehicle peekFromVehQueueByFullScan() {
 		QVehicle returnVeh = vehQueue.peek();
+		double now = context.getSimTimer().getTimeOfDay();
 
-		if (context.qsimConfig.getLinkDynamics() == LinkDynamics.SeepageQ) {
-			double now = context.getSimTimer().getTimeOfDay();
+		VehicleQ<QVehicle> newVehQueue = new PassingVehicleQ();
+		newVehQueue.addAll(vehQueue);
 
-			int maxSeepModeAllowed = 4;
-			if (context.qsimConfig.isRestrictingSeepage() && noOfSeepModeBringFwd == maxSeepModeAllowed) {
-				noOfSeepModeBringFwd = 0;
-				return returnVeh;
-			}
+		Iterator<QVehicle> it = newVehQueue.iterator();
 
-			VehicleQ<QVehicle> newVehQueue = new PassingVehicleQ();
-			newVehQueue.addAll(vehQueue);
-
-			Iterator<QVehicle> it = newVehQueue.iterator();
-
-			while (it.hasNext()) {
-				QVehicle veh = newVehQueue.poll();
-				if (veh.getEarliestLinkExitTime() <= now && context.qsimConfig.getSeepModes().contains(veh.getDriver().getMode())) {
-					returnVeh = veh;
-					break;
-				}
+		while (it.hasNext()) {
+			QVehicle veh = newVehQueue.poll();
+			if (veh.getEarliestLinkExitTime() <= now && context.qsimConfig.getSeepModes().contains(veh.getDriver().getMode())) {
+				returnVeh = veh;
+				break;
 			}
 		}
 		return returnVeh;
@@ -1171,9 +1189,10 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 
 		Builder(final NetsimEngineContext context) {
 			this.context = context;
-			if (context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.PassingQ ||
-				context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.SeepageQ) {
+			if (context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.PassingQ) {
 				this.vehicleQueue = new PassingVehicleQ();
+			} else if (context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.SeepageQ) {
+				this.vehicleQueue = new SeepageVehicleQ(context.qsimConfig.getSeepModes());
 			}
 		}
 
