@@ -198,7 +198,7 @@ read_person_data <- function(path) {
     matches[1L]
   }, integer(1))]
   people$within <- if_else(lengths(st_intersects(homes, ring_sf)) > 0,
-                           "Within Ring", "Outside Ring")
+                           "Within LEZ", "Outside LEZ")
   if (berlin_only) {
     people <- people[lengths(districts) > 0, ]
   }
@@ -1433,6 +1433,8 @@ source("~/git/matsim-libs/contribs/accessibility/src/main/R/THESIS/debug_tmap.R"
 steglitz_x <- 793544
 steglitz_y <- 5820541
 half_width <- 1000
+steglitz <- in_area(mm_persons, c(steglitz_x, steglitz_y), half_width)
+
 
 # 1. Steglitz detail map, now with a black outline of the study area
 save_persons_map(

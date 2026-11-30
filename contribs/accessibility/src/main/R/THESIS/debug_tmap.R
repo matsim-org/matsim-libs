@@ -96,6 +96,35 @@ add_income_level <- function(persons) {
     left_join(lookup, by = "personId")
 }
 
+# High / Low by income decile: the 100 % decile (top tenth by raw income) is
+# "High", the 10 % decile "Low"; everyone else is left out of the map.
+# Uses the deciles from combined_accessibility_analysis.Rmd (income_deciles)
+# if they are in the session, so the map matches the bar plots; otherwise
+# computes them from raw income in twalk_df (analysis.R, Berlin persons).
+add_income_decile_level <- function(persons) {
+  deciles <- if (exists("income_deciles")) {
+    income_deciles
+  } else if (exists("twalk_df")) {
+    twalk_df %>%
+      transmute(personId = as.character(personId), income_raw,
+                income_decile = ntile(income_raw, 10))
+  } else {
+    stop("No income deciles: run analysis.R (or the Rmd) first.")
+  }
+  lookup <- deciles %>%
+    transmute(
+      personId = as.character(personId),
+      income_decile_level = factor(
+        case_when(income_decile == 10 ~ "High", income_decile == 1 ~ "Low"),
+        levels = c("High", "Low")
+      )
+    )
+  persons %>%
+    mutate(personId = as.character(personId)) %>%
+    select(-any_of("income_decile_level")) %>%
+    left_join(lookup, by = "personId")
+}
+
 view_persons <- function(persons = mm_persons,
                          measure = "delta",
                          sample_n = NULL,
@@ -110,7 +139,9 @@ view_persons <- function(persons = mm_persons,
   # optional: one symbol shape per group of a person attribute.
   # "income_level" comes from df_acc (Low/Medium/High); any other name is read
   # from persons_attr_file.
-  if (identical(shape_by, "income_level")) {
+  if (identical(shape_by, "income_decile_level")) {
+    persons <- add_income_decile_level(persons)
+  } else if (identical(shape_by, "income_level")) {
     persons <- add_income_level(persons)
   } else if (!is.null(shape_by)) {
     attrs <- read_persons_attr(shape_by)
