@@ -32,8 +32,8 @@ import com.google.common.base.Preconditions;
 /**
  * Routed access and egress stop candidates of a trip, as computed by {@link DvrpRoutingModule}: for each candidate the
  * stop and the walk between the passenger's origin/destination and the stop. The first entry of each list is the
- * preferred stop, i.e. the stop of the routed trip; the other entries are alternatives. (Unlike
- * {@code DrtStopCandidates} in the drt contrib, which holds only the alternatives.)
+ * preferred stop, i.e. the stop of the routed trip; the other entries are alternatives. The drt contrib wraps these
+ * candidates with their resolved links ({@code DrtStopCandidates}) and reports them in the submitted event.
  * <p>
  * The walk durations and distances are those of the access/egress routing modules, so that a trip rebuilt for another
  * candidate (e.g. after a booking) can use exactly the same values.

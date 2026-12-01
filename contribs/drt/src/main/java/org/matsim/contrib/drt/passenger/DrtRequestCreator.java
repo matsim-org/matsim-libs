@@ -117,7 +117,7 @@ public class DrtRequestCreator implements PassengerRequestCreator {
 						departureTime, departureTime + maxWaitDuration,
 						departureTime + maxTravelDuration, maxRideDuration,
 						load, serializedLoad,
-						stopCandidates == null ? null : DrtRequestSubmittedEvent.StopCandidates.of(stopCandidates))
+						stopCandidates == null ? null : stopCandidates.toRouted())
 		);
 
 		DrtRequest request = DrtRequest.newBuilder()

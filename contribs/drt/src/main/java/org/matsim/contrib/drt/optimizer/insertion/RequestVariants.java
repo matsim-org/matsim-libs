@@ -12,6 +12,8 @@ import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.passenger.DrtStopCandidate;
 import org.matsim.contrib.drt.passenger.DrtStopCandidates;
 
+import com.google.common.base.Preconditions;
+
 /**
  * Turns the stop candidates of a request into the request variants evaluated by the insertion search.
  */
@@ -47,10 +49,11 @@ public final class RequestVariants {
 		}
 		DrtStopCandidates c = candidates.get();
 
-		List<DrtStopCandidate> access = firstPerLink(
-				new DrtStopCandidate(request.getFromLink(), c.accessWalkDuration()), c.alternativeAccess());
-		List<DrtStopCandidate> egress = firstPerLink(
-				new DrtStopCandidate(request.getToLink(), c.egressWalkDuration()), c.alternativeEgress());
+		Preconditions.checkArgument(c.preferredAccess().link().getId().equals(request.getFromLink().getId())
+						&& c.preferredEgress().link().getId().equals(request.getToLink().getId()),
+				"The preferred stop candidates must be the request's own from/to links");
+		List<DrtStopCandidate> access = firstPerLink(c.preferredAccess(), c.alternativeAccess());
+		List<DrtStopCandidate> egress = firstPerLink(c.preferredEgress(), c.alternativeEgress());
 
 		double departureAtOrigin = request.getEarliestStartTime() - c.accessWalkDuration();
 		double latestArrivalAtDestination = request.getLatestArrivalTime() + c.egressWalkDuration();

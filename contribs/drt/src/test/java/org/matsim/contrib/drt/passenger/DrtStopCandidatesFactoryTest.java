@@ -58,6 +58,15 @@ public class DrtStopCandidatesFactoryTest {
 	}
 
 	@Test
+	void testRoutedFormKeepsCoordinatesAndWalkDistances() {
+		// for one passenger, the candidates of the request are those of the route, with the links resolved
+		DrtStopCandidates c = DrtStopCandidatesFactory.fromRoute(drtLeg(routedPlan()).getRoute(), network, true)
+				.orElseThrow();
+
+		assertThat(c.toRouted()).isEqualTo(CANDIDATES);
+	}
+
+	@Test
 	void testNoAlternativePickupsIfAccessMayNotChange() {
 		Plan plan = routedPlan();
 

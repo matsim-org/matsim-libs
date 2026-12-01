@@ -86,17 +86,18 @@ public final class DrtStopCandidatesFactory {
 			return Optional.empty(); // the group does not share its routed stops
 		}
 
-		List<DrtStopCandidate> access = allowAlternativePickups ?
-				alternatives(sharedByAll(all.stream().map(RoutedStopCandidates::access).toList()), network) :
-				List.of();
-		List<DrtStopCandidate> egress = alternatives(
-				sharedByAll(all.stream().map(RoutedStopCandidates::egress).toList()), network);
-		if (access.isEmpty() && egress.isEmpty()) {
+		// the preferred stop is shared by all (checked above), so it comes first, with the longest walk of the group
+		List<DrtStopCandidate> access = resolve(sharedByAll(all.stream().map(RoutedStopCandidates::access).toList()),
+				network);
+		List<DrtStopCandidate> egress = resolve(sharedByAll(all.stream().map(RoutedStopCandidates::egress).toList()),
+				network);
+		List<DrtStopCandidate> alternativeAccess = allowAlternativePickups ? access.subList(1, access.size()) : List.of();
+		List<DrtStopCandidate> alternativeEgress = egress.subList(1, egress.size());
+		if (alternativeAccess.isEmpty() && alternativeEgress.isEmpty()) {
 			return Optional.empty();
 		}
-		double accessWalk = all.stream().mapToDouble(c -> c.preferredAccess().walkDuration()).max().orElseThrow();
-		double egressWalk = all.stream().mapToDouble(c -> c.preferredEgress().walkDuration()).max().orElseThrow();
-		return Optional.of(new DrtStopCandidates(accessWalk, egressWalk, access, egress));
+		return Optional.of(new DrtStopCandidates(access.getFirst(), egress.getFirst(), alternativeAccess,
+				alternativeEgress));
 	}
 
 	/**
@@ -148,15 +149,13 @@ public final class DrtStopCandidatesFactory {
 	}
 
 	/**
-	 * @return the candidates without the first (preferred) one
+	 * @return the candidates with their links resolved in the network
 	 */
-	private static List<DrtStopCandidate> alternatives(List<Candidate> candidates, Network network) {
-		return candidates.subList(1, candidates.size())
-				.stream()
-				.map(candidate -> new DrtStopCandidate(
+	private static List<DrtStopCandidate> resolve(List<Candidate> candidates, Network network) {
+		return candidates.stream()
+				.map(candidate -> new DrtStopCandidate(candidate,
 						Preconditions.checkNotNull(network.getLinks().get(candidate.linkId()),
-								"Stop candidate link %s not in network", candidate.linkId()),
-						candidate.walkDuration()))
+								"Stop candidate link %s not in network", candidate.linkId())))
 				.toList();
 	}
 }

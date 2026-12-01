@@ -1,6 +1,7 @@
 package org.matsim.contrib.drt.passenger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent;
-import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent.StopCandidate;
+import org.matsim.contrib.dvrp.router.RoutedStopCandidates;
 import org.matsim.contrib.drt.routing.DrtRoute;
 import org.matsim.contrib.dvrp.load.IntegerLoadType;
 import org.matsim.contrib.dvrp.optimizer.Request;
@@ -45,19 +46,18 @@ public class DrtRequestCreatorTest {
 
 	@Test
 	void stopCandidatesArePartOfTheRequestAndItsSubmittedEvent() {
-		DrtStopCandidates candidates = new DrtStopCandidates(10, 20,
-				List.of(new DrtStopCandidate(alternativePickup, 140)), List.of());
+		DrtStopCandidates candidates = StopCandidatesTestUtils.candidates(from, 10, to, 20,
+				List.of(StopCandidatesTestUtils.candidate(alternativePickup, 140)), List.of());
 
 		DrtRequest request = creator.createRequest(Id.create("r", Request.class), List.of(Id.createPersonId("p")),
 				List.of(route()), from, to, 100, 50, candidates);
 
 		assertThat(request.getStopCandidates()).contains(candidates);
-		assertThat(submittedEvent().getStopCandidates()).hasValueSatisfying(reported -> {
-			assertThat(reported.accessWalkDuration()).isEqualTo(10);
-			assertThat(reported.egressWalkDuration()).isEqualTo(20);
-			assertThat(reported.alternativeAccess()).containsExactly(new StopCandidate(alternativePickup.getId(), 140));
-			assertThat(reported.alternativeEgress()).isEmpty();
-		});
+		// the event reports the same candidates in their network-independent form, preferred stop first
+		assertThat(submittedEvent().getStopCandidates()).contains(candidates.toRouted());
+		assertThat(submittedEvent().getStopCandidates().orElseThrow().access())
+				.extracting(RoutedStopCandidates.Candidate::linkId, RoutedStopCandidates.Candidate::walkDuration)
+				.containsExactly(tuple(from.getId(), 10.0), tuple(alternativePickup.getId(), 140.0));
 	}
 
 	private DrtRoute route() {

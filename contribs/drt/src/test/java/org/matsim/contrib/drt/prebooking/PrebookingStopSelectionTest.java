@@ -40,7 +40,7 @@ import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent;
-import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent.StopCandidate;
+import org.matsim.contrib.dvrp.router.RoutedStopCandidates;
 import org.matsim.contrib.drt.routing.DrtRoute;
 import org.matsim.core.config.groups.PlansConfigGroup;
 import org.matsim.core.controler.AbstractModule;
@@ -93,9 +93,10 @@ public class PrebookingStopSelectionTest {
 		// the submitted event reports the routed stops and the alternatives that were offered to the optimizer
 		assertThat(result.submitted.getFromLinkId()).isEqualTo(STOP_A);
 		assertThat(result.submitted.getStopCandidates()).hasValueSatisfying(candidates -> {
-			assertThat(candidates.accessWalkDuration()).isEqualTo(0, offset(1.0));
-			assertThat(candidates.alternativeAccess()).extracting(StopCandidate::linkId).containsExactly(STOP_B);
-			assertThat(candidates.alternativeAccess().getFirst().walkDuration()).isEqualTo(312, offset(1.0));
+			assertThat(candidates.access()).extracting(RoutedStopCandidates.Candidate::linkId)
+					.containsExactly(STOP_A, STOP_B);
+			assertThat(candidates.access().get(0).walkDuration()).isEqualTo(0, offset(1.0));
+			assertThat(candidates.access().get(1).walkDuration()).isEqualTo(312, offset(1.0));
 		});
 
 		assertThat(result.drtDepartures).extracting(e -> e.getLinkId()).containsExactly(STOP_B);
