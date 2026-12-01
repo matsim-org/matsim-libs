@@ -525,6 +525,13 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
             Id<OperationFacility> existingFacilityId,
             double now) {
 
+        // Requests merged into the break (see DefaultRequestInsertionScheduler) are served at the break's current link.
+        // Replacing the break task would drop them, leaving the matching pickup or dropoff stop orphaned.
+        ShiftBreakTask currentBreak = context.shiftBreakTask();
+        if (!currentBreak.getPickupRequests().isEmpty() || !currentBreak.getDropoffRequests().isEmpty()) {
+            return false;
+        }
+
         // 1. First validate all timing constraints without modifying the schedule
         if (!isTimingValid(context)) {
             return false;
