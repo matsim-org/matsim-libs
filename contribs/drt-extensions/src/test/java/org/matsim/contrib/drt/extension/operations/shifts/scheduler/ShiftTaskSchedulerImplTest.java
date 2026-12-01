@@ -28,11 +28,13 @@ import org.matsim.contrib.drt.extension.operations.shifts.shift.DrtShiftBreak;
 import org.matsim.contrib.drt.optimizer.StopWaypoint;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.Waypoint;
+import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.schedule.DrtDriveTask;
 import org.matsim.contrib.drt.schedule.DrtStayTask;
 import org.matsim.contrib.drt.schedule.DrtStopTask;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.load.IntegerLoad;
+import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.contrib.dvrp.path.VrpPathWithTravelData;
 import org.matsim.contrib.dvrp.path.VrpPaths;
 import org.matsim.contrib.dvrp.schedule.Schedule;
@@ -53,14 +55,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-import org.matsim.contrib.drt.extension.operations.shifts.schedule.ShiftBreakTaskImpl;
-import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
-import org.matsim.contrib.dvrp.optimizer.Request;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -286,96 +284,46 @@ public class ShiftTaskSchedulerImplTest {
         verify(mockSchedule, atLeast(1)).addTask(anyInt(), any(Task.class));
     }
 
-    private static final double NOW = 28800;
-
-    private ShiftBreakTaskImpl breakTaskAt(DrtShiftBreak shiftBreak, String facility) {
-        ShiftBreakTaskImpl task = spy(new ShiftBreakTaskImpl(NOW + 3600, NOW + 5400, links.get(1), shiftBreak,
-                Id.create(facility, OperationFacility.class), null));
-        lenient().doReturn(Task.TaskStatus.PLANNED).when(task).getStatus(); // a task outside a schedule has no status
-        return task;
-    }
-
-    private AcceptedDrtRequest request(String id) {
-        AcceptedDrtRequest request = mock(AcceptedDrtRequest.class);
-        lenient().when(request.getId()).thenReturn(Id.create(id, Request.class));
-        return request;
-    }
-
     /**
-     * Runs updateShiftBreak on [stay, oldBreak, pickup, dropoff] where the facility changes from facility1 to facility2.
-     * The factory hands out {@code newBreak}. Returns the result of updateShiftBreak.
+     * A pickup can be merged into the break task (DefaultRequestInsertionScheduler.canMergePickup). Replacing such a break
+     * would drop the pickup and leave the dropoff stop after it without one, so the break must stay.
      */
-    private boolean moveBreak(ShiftBreakTaskImpl oldBreak, ShiftBreakTaskImpl newBreak, DrtStopTask pickupTask,
-                              DrtStopTask dropoffTask, DrtShiftBreak shiftBreak) {
+    @Test
+    public void testUpdateShiftBreak_keepsBreakHoldingARequest() {
+        double now = 28800;
+        DrtShiftBreak shiftBreak = createTestShiftBreak(now + 3600, now + 7200, 1800);
         lenient().when(mockShiftEntry.vehicle()).thenReturn(mockVehicle);
         lenient().when(mockVehicle.getSchedule()).thenReturn(mockSchedule);
-        DrtStayTask currentTask = mock(DrtStayTask.class);
-        lenient().when(currentTask.getTaskType()).thenReturn(DrtStayTask.TYPE);
-        lenient().when(mockSchedule.getCurrentTask()).thenReturn(currentTask);
 
-        StopWaypoint pickupWaypoint = mock(StopWaypoint.class);
-        lenient().when(pickupWaypoint.getTask()).thenReturn(pickupTask);
-        lenient().when(pickupWaypoint.getLink()).thenReturn(links.get(4));
-        lenient().when(pickupWaypoint.getLatestArrivalTime()).thenReturn(NOW + 10800);
-        StopWaypoint dropoffWaypoint = mock(StopWaypoint.class);
+        ShiftBreakTask oldBreak = mock(ShiftBreakTask.class);
+        when(oldBreak.getShiftBreak()).thenReturn(shiftBreak);
+        when(oldBreak.getFacilityId()).thenReturn(Id.create("facility1", OperationFacility.class));
+        when(oldBreak.getStatus()).thenReturn(Task.TaskStatus.PLANNED);
+        when(oldBreak.getPickupRequests()).thenReturn(Map.of(Id.create("r1", Request.class), mock(AcceptedDrtRequest.class)));
         ShiftBreakStopWaypoint breakWaypoint = mock(ShiftBreakStopWaypoint.class);
         when(breakWaypoint.getTask()).thenReturn(oldBreak);
-        ImmutableList<StopWaypoint> stops = ImmutableList.of(breakWaypoint, pickupWaypoint, dropoffWaypoint);
-        when(vEntryFactory.create(eq(mockVehicle), eq(NOW))).thenReturn(new VehicleEntry(mockVehicle,
-                new Waypoint.Start(currentTask, links.get(0), NOW, IntegerLoad.fromValue(0)), stops,
-                new double[stops.size() + 2], Arrays.asList(0.0, 0.0, 0.0), NOW));
-        lenient().doReturn(new ArrayList<Task>(List.of(currentTask, oldBreak, pickupTask, dropoffTask))).when(mockSchedule).getTasks();
+        DrtStopTask dropoffTask = mock(DrtStopTask.class);
+        StopWaypoint dropoffWaypoint = mock(StopWaypoint.class);
+        lenient().when(dropoffWaypoint.getTask()).thenReturn(dropoffTask);
+        lenient().when(dropoffTask.getTaskIdx()).thenReturn(2);
+        DrtStayTask currentTask = mock(DrtStayTask.class);
+        lenient().when(mockSchedule.getCurrentTask()).thenReturn(currentTask);
+        lenient().doReturn(List.of(currentTask, oldBreak, dropoffTask)).when(mockSchedule).getTasks();
+        Waypoint.Start start = new Waypoint.Start(currentTask, links.get(0), now, IntegerLoad.fromValue(0));
+        when(vEntryFactory.create(mockVehicle, now)).thenReturn(new VehicleEntry(mockVehicle, start,
+                ImmutableList.of(breakWaypoint, dropoffWaypoint), new double[4], List.of(0.0, 0.0), now));
 
         OperationFacility newFacility = mock(OperationFacility.class);
         when(newFacility.getId()).thenReturn(Id.create("facility2", OperationFacility.class));
-        lenient().when(newFacility.getLinkId()).thenReturn(links.get(2).getId());
-        VrpPathWithTravelData pathToFacility = mock(VrpPathWithTravelData.class);
-        lenient().when(pathToFacility.getFromLink()).thenReturn(links.get(0));
-        lenient().when(pathToFacility.getToLink()).thenReturn(links.get(2));
-        lenient().when(pathToFacility.getArrivalTime()).thenReturn(NOW + 1200);
-        lenient().when(pathToFacility.getTravelTime()).thenReturn(600.0);
-        lenient().when(pathToFacility.withDepartureTime(anyDouble())).thenReturn(pathToFacility);
+        VrpPathWithTravelData path = mock(VrpPathWithTravelData.class);
+        lenient().when(path.getArrivalTime()).thenReturn(now + 1200);
         when(operationFacilityFinder.findFacilityForTime(any(), eq(mockVehicle), anyDouble(), anyDouble(), anyDouble(), any()))
-                .thenReturn(Optional.of(new OperationFacilityFinder.FacilityWithPath(newFacility, pathToFacility)));
-        @SuppressWarnings("unchecked")
-        ReservationManager.ReservationInfo<OperationFacility, DvrpVehicle> reservation = mock(ReservationManager.ReservationInfo.class);
+                .thenReturn(Optional.of(new OperationFacilityFinder.FacilityWithPath(newFacility, path)));
         lenient().when(facilityReservationManager.addReservation(eq(newFacility), eq(mockVehicle), anyDouble(), anyDouble()))
-                .thenReturn(Optional.of(reservation));
-        lenient().when(taskFactory.createDriveTask(eq(mockVehicle), any(VrpPathWithTravelData.class), any()))
-                .thenReturn(mock(DrtDriveTask.class));
-        lenient().when(taskFactory.createShiftBreakTask(eq(mockVehicle), anyDouble(), anyDouble(), any(Link.class),
-                eq(shiftBreak), any(), any())).thenReturn(newBreak);
-        VrpPathWithTravelData continuationPath = mock(VrpPathWithTravelData.class);
-        lenient().when(continuationPath.getArrivalTime()).thenReturn(NOW + 6000);
+                .thenReturn(Optional.of(mock(ReservationManager.ReservationInfo.class)));
+        lenient().doThrow(new AssertionError("the break holding a request was removed")).when(mockSchedule).removeTask(oldBreak);
 
-        try (MockedStatic<VrpPaths> vrpPaths = mockStatic(VrpPaths.class)) {
-            vrpPaths.when(() -> VrpPaths.calcAndCreatePath(any(), any(), anyDouble(), any(), any())).thenReturn(continuationPath);
-            return shiftTaskScheduler.updateShiftBreak(mockShiftEntry, NOW);
-        }
-    }
-
-    private DrtStopTask stopTaskAt(int idx) {
-        DrtStopTask task = mock(DrtStopTask.class);
-        lenient().when(task.getTaskIdx()).thenReturn(idx);
-        return task;
-    }
-
-    /**
-     * A pickup merged into the break task (same link, see DefaultRequestInsertionScheduler.canMergePickup) lives in the
-     * break. Moving the break must not drop it: the dropoff stop after the break would be left without its pickup.
-     */
-    @Test
-    public void testMovingBreak_doesNotLoseAPickupMergedIntoTheBreak() {
-        DrtShiftBreak shiftBreak = createTestShiftBreak(NOW + 3600, NOW + 7200, 1800);
-        ShiftBreakTaskImpl oldBreak = breakTaskAt(shiftBreak, "facility1");
-        ShiftBreakTaskImpl newBreak = breakTaskAt(shiftBreak, "facility2");
-        AcceptedDrtRequest pickup = request("r1");
-        oldBreak.addPickupRequest(pickup);
-
-        boolean moved = moveBreak(oldBreak, newBreak, stopTaskAt(2), stopTaskAt(3), shiftBreak);
-
-        assertTrue(!moved || newBreak.getPickupRequests().containsKey(pickup.getId()),
-                "break was moved but its pickup of r1 was not carried over");
+        assertFalse(shiftTaskScheduler.updateShiftBreak(mockShiftEntry, now));
     }
 
     @Test
