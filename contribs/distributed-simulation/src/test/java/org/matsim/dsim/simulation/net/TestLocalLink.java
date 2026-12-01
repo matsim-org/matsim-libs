@@ -5,10 +5,12 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.dsim.DSimConfigGroup;
 import org.matsim.dsim.TestUtils;
+import org.matsim.dsim.simulation.PartitionTransfer;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 public class TestLocalLink {
 
@@ -32,8 +34,7 @@ public class TestLocalLink {
 		var config = ConfigUtils.addOrGetModule(ConfigUtils.createConfig(), DSimConfigGroup.class);
 		config.setLinkDynamics(QSimConfigGroup.LinkDynamics.FIFO);
 		config.setTrafficDynamics(QSimConfigGroup.TrafficDynamics.queue);
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {
-		});
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {}, mock(PartitionTransfer.class));
 		var vehicle1 = TestUtils.createVehicle("vehicle-1", 10, 1);
 		var vehicle2 = TestUtils.createVehicle("vehicle-2", 10, 10);
 
@@ -63,8 +64,7 @@ public class TestLocalLink {
 		var node = new SimNode(link.getToNode().getId());
 		var activated = new AtomicInteger(0);
 
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {
-		});
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {}, mock(PartitionTransfer.class));
 		var vehicle1 = TestUtils.createVehicle("vehicle-1", 10, 1);
 		var vehicle2 = TestUtils.createVehicle("vehicle-2", 10, 10);
 
@@ -92,8 +92,7 @@ public class TestLocalLink {
 		config.setTrafficDynamics(QSimConfigGroup.TrafficDynamics.kinematicWaves);
 		var activated = new AtomicInteger(0);
 		var node = new SimNode(link.getToNode().getId());
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {
-		});
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> activated.incrementAndGet(), _ -> {}, mock(PartitionTransfer.class));
 		var vehicle1 = TestUtils.createVehicle("vehicle-1", 10., 1);
 
 		// push one vehicle. This consumes the entire inflow, but only some storage
@@ -116,7 +115,8 @@ public class TestLocalLink {
 		var node = new SimNode(link.getToNode().getId());
 		var config = ConfigUtils.addOrGetModule(ConfigUtils.createConfig(), DSimConfigGroup.class);
 		config.setTrafficDynamics(QSimConfigGroup.TrafficDynamics.queue);
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> linkActivated.incrementAndGet(), _ -> nodeActivated.incrementAndGet());
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> linkActivated.incrementAndGet(),
+			_ -> nodeActivated.incrementAndGet(), mock(PartitionTransfer.class));
 		var vehicle1 = TestUtils.createVehicle("vehicle-1", 10, 10);
 		var vehicle2 = TestUtils.createVehicle("vehicle-2", 10, 10);
 
@@ -153,7 +153,8 @@ public class TestLocalLink {
 		var nodeActivated = new AtomicInteger(0);
 		var node = new SimNode(link.getToNode().getId());
 		var config = ConfigUtils.addOrGetModule(ConfigUtils.createConfig(), DSimConfigGroup.class);
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> linkActivated.incrementAndGet(), _ -> nodeActivated.incrementAndGet());
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> linkActivated.incrementAndGet(),
+			_ -> nodeActivated.incrementAndGet(), mock(PartitionTransfer.class));
 		var vehicle1 = TestUtils.createVehicle("vehicle-1", 10, 10);
 		var vehicle2 = TestUtils.createVehicle("vehicle-2", 10, 10);
 		var vehicle3 = TestUtils.createVehicle("vehicle-3", 10, 10);
@@ -186,18 +187,19 @@ public class TestLocalLink {
 		simLink.pushVehicle(vehicle1, SimLink.LinkPosition.QStart, 0);
 
 		var now = vehicle1.getEarliestLinkExitTime() - 1;
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertTrue(simLink.isAccepting(SimLink.LinkPosition.Buffer, 0));
 		assertFalse(simLink.isOffering());
 
 		now = vehicle1.getEarliestLinkExitTime();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.Buffer, 0));
 		assertTrue(simLink.isOffering());
 		assertFalse(simLink.isStuck(now));
 
 		now = vehicle1.getEarliestLinkExitTime() + stuckThreshold;
-		assertTrue(simLink.isStuck(now));
+		assertFalse(simLink.isStuck(now));
+		assertTrue(simLink.isStuck(now + 1));
 	}
 
 	@Test
@@ -220,20 +222,21 @@ public class TestLocalLink {
 
 		// move vehicles 1 and 2 to the buffer
 		var now = vehicle1.getEarliestLinkExitTime();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
+		// the node moves them in the next time step at the earliest
 		assertTrue(simLink.isOffering());
-		assertEquals(vehicle1.getId(), simLink.popVehicle().getId());
+		assertEquals(vehicle1.getId(), simLink.popVehicle(now + 1).getId());
 		assertTrue(simLink.isOffering());
-		assertEquals(vehicle2.getId(), simLink.popVehicle().getId());
+		assertEquals(vehicle2.getId(), simLink.popVehicle(now + 1).getId());
 
 		now = now + (vehicle1.getSizeInEquivalents() + vehicle2.getSizeInEquivalents()) / simLink.getMaxFlowCapacity() - 1;
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertFalse(simLink.isOffering());
 
 		now = now + 1;
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertTrue(simLink.isOffering());
-		assertEquals(vehicle3.getId(), simLink.popVehicle().getId());
+		assertEquals(vehicle3.getId(), simLink.popVehicle(now).getId());
 	}
 
 	@Test
@@ -244,9 +247,7 @@ public class TestLocalLink {
 		var config = ConfigUtils.addOrGetModule(ConfigUtils.createConfig(), DSimConfigGroup.class);
 		config.setTrafficDynamics(QSimConfigGroup.TrafficDynamics.kinematicWaves);
 		var node = new SimNode(link.getToNode().getId());
-		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> {
-		}, _ -> {
-		});
+		var simLink = SimLink.create(link, node, config, 7.5, 0, _ -> {}, _ -> {}, mock(PartitionTransfer.class));
 		var vehicle = TestUtils.createVehicle("vehicle-3", 42, 10);
 
 		simLink.pushVehicle(vehicle, SimLink.LinkPosition.QEnd, 0);
@@ -254,14 +255,14 @@ public class TestLocalLink {
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.QStart, 0));
 
 		// move the vehicle into the buffer, which starts a backwards travelling hole.
-		assertFalse(simLink.doSimStep(null, 0));
+		assertFalse(simLink.doSimStep(0));
 		assertTrue(simLink.isOffering());
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.Buffer, 0));
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.QStart, 0));
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.QEnd, 0));
 
 		// remove the vehicle from the buffer - not strictly necessary
-		assertEquals(vehicle.getId(), simLink.popVehicle().getId());
+		assertEquals(vehicle.getId(), simLink.popVehicle(0).getId());
 		assertFalse(simLink.isOffering());
 
 		// the backward travelling hole arrives after 24 seconds
@@ -302,7 +303,7 @@ public class TestLocalLink {
 
 		// remove the first vehicle
 		var now = vehicle1.getEarliestLinkExitTime();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 
 		// vehicle2 should be at the head of the queue
 		assertEquals(vehicle2.getId(), simLink.peekFirstVehicle().getId());
@@ -310,9 +311,9 @@ public class TestLocalLink {
 
 		// move second vehicle into the buffer
 		now = vehicle2.getEarliestLinkExitTime();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertTrue(simLink.isOffering());
-		assertEquals(vehicle2.getId(), simLink.popVehicle().getId());
+		assertEquals(vehicle2.getId(), simLink.popVehicle(now).getId());
 	}
 
 	@Test
@@ -344,24 +345,24 @@ public class TestLocalLink {
 
 		// first vehicle blocks the queue
 		var now = vehicle1.getEarliestLinkExitTime();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertEquals(vehicle1.getId(), simLink.peekFirstVehicle().getId());
 		assertFalse(simLink.isAccepting(SimLink.LinkPosition.QStart, 0));
 		assertFalse(simLink.isOffering());
 
 		// move the blocking vehicle
 		now = now + blockTime;
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertTrue(simLink.isOffering());
-		var pop1 = simLink.popVehicle();
+		var pop1 = simLink.popVehicle(now);
 		assertEquals(vehicle1.getId(), pop1.getId());
 		assertEquals(now, pop1.getEarliestLinkExitTime());
 
 		// move the blocked vehicle, after flow capacity is restored
 		now = now + pop1.getSizeInEquivalents() / simLink.getMaxFlowCapacity();
-		simLink.doSimStep(null, now);
+		simLink.doSimStep(now);
 		assertTrue(simLink.isOffering());
-		var pop2 = simLink.popVehicle();
+		var pop2 = simLink.popVehicle(now);
 		assertEquals(vehicle2.getId(), pop2.getId());
 		assertEquals(link.getLength() / link.getFreespeed(), pop2.getEarliestLinkExitTime());
 	}
@@ -371,7 +372,7 @@ public class TestLocalLink {
 
 		var link = TestUtils.createSingleLink(0, 0);
 		var simLink = TestUtils.createLink(link, 0);
-		assertThrows(RuntimeException.class, simLink::popVehicle);
+		assertThrows(RuntimeException.class, () -> simLink.popVehicle(0));
 	}
 
 	@Test

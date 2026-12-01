@@ -20,11 +20,20 @@
 
 package org.matsim.contrib.drt.run;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.google.inject.Singleton;
 import org.matsim.contrib.drt.optimizer.DrtModeOptimizerQSimModule;
+import org.matsim.contrib.drt.passenger.DrtMinimumTripDistanceRequestValidator;
+import org.matsim.contrib.drt.passenger.DrtPickupDropoffRestrictionRequestValidator;
+import org.matsim.contrib.drt.routing.DrtPickupDropoffRestriction;
 import org.matsim.contrib.drt.passenger.DrtRequestCreator;
+import org.matsim.contrib.drt.passenger.DrtServiceRegimeRequestValidator;
 import org.matsim.contrib.drt.prebooking.PrebookingManager;
 import org.matsim.contrib.drt.prebooking.PrebookingModeQSimModule;
+import org.matsim.contrib.drt.prebooking.logic.AttributeBasedPrebookingLogic;
+import org.matsim.contrib.drt.prebooking.logic.ProbabilityBasedPrebookingLogic;
 import org.matsim.contrib.drt.speedup.DrtSpeedUp;
 import org.matsim.contrib.drt.vrpagent.DrtActionCreator;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
@@ -101,11 +110,46 @@ public class DrtModeQSimModule extends AbstractDvrpModeQSimModule {
 		if (drtCfg.getPrebookingParams().isPresent()) {
 			install(new PrebookingModeQSimModule(getMode(), drtCfg.getPrebookingParams().get()));
 			bindModal(AdvanceRequestProvider.class).to(modalKey(PrebookingManager.class));
+
+			// Auto-install prebooking logic if configured
+			drtCfg.getPrebookingParams().get().getProbabilityBasedLogicParams().ifPresent(logicParams -> {
+				install(ProbabilityBasedPrebookingLogic.createModule(drtCfg, logicParams.getProbability(),
+						logicParams.getSubmissionSlack()));
+			});
+			drtCfg.getPrebookingParams().get().getAttributeBasedLogicParams().ifPresent(logicParams -> {
+				install(AttributeBasedPrebookingLogic.createModule(drtCfg, logicParams));
+			});
 		} else {
 			bindModal(AdvanceRequestProvider.class).toInstance(AdvanceRequestProvider.NONE);
 		}
 
-		bindModal(PassengerRequestValidator.class).to(DefaultPassengerRequestValidator.class).asEagerSingleton();
+		// the service regime, the minimum trip distance and the pickup/dropoff restriction are hard constraints, also for
+		// requests which have not been routed in this run (prebooking, within-day replanning, input plans carrying
+		// finished DRT routes)
+		DrtMinimumTripDistanceRequestValidator minimumTripDistanceValidator = DrtMinimumTripDistanceRequestValidator
+				.forConstraintsSets(drtCfg.addOrGetDrtOptimizationConstraintsParams().getDrtOptimizationConstraintsSets());
+		boolean validateMinimumTripDistance = minimumTripDistanceValidator.getMinimumTripDistance() > 0;
+		boolean validatePickupDropoffRestriction = drtCfg.getPickupDropoffRestrictionParams().isPresent();
+		if (drtCfg.getServiceRegimesParams().isPresent() || validateMinimumTripDistance
+				|| validatePickupDropoffRestriction) {
+			bindModal(PassengerRequestValidator.class).toProvider(modalProvider(getter -> {
+				List<PassengerRequestValidator> validators = new ArrayList<>();
+				validators.add(new DefaultPassengerRequestValidator());
+				if (drtCfg.getServiceRegimesParams().isPresent()) {
+					validators.add(new DrtServiceRegimeRequestValidator(getter.getModal(DrtServiceRegimes.class)));
+				}
+				if (validateMinimumTripDistance) {
+					validators.add(minimumTripDistanceValidator);
+				}
+				if (validatePickupDropoffRestriction) {
+					validators.add(new DrtPickupDropoffRestrictionRequestValidator(
+							getter.getModal(DrtPickupDropoffRestriction.class)));
+				}
+				return new CompositePassengerRequestValidator(validators);
+			})).asEagerSingleton();
+		} else {
+			bindModal(PassengerRequestValidator.class).to(DefaultPassengerRequestValidator.class).asEagerSingleton();
+		}
 
 		bindModal(PassengerRequestCreator.class).toProvider(modalProvider(getter -> {
 			EventsManager eventsManager = getter.get(EventsManager.class);

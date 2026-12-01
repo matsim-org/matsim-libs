@@ -60,8 +60,10 @@ public class RoutingTimeStructureTest {
 		when(accessFacility.getLinkId()).thenReturn(Id.createLinkId("access"));
 		when(egressFacility.getLinkId()).thenReturn(Id.createLinkId("egress"));
 
-		AccessEgressFacilityFinder stopFinder = mock(AccessEgressFacilityFinder.class);
-		when(stopFinder.findFacilities(eq(fromFacility), eq(toFacility), any())).thenReturn(
+		// real default methods: findCandidates falls back to findFacilities
+		AccessEgressFacilityFinder stopFinder = mock(AccessEgressFacilityFinder.class, CALLS_REAL_METHODS);
+		when(stopFinder.findFacilities(argThat(
+				(RoutingRequest r) -> r.getFromFacility() == fromFacility && r.getToFacility() == toFacility))).thenReturn(
 				Optional.of(Pair.of(accessFacility, egressFacility)));
 
 		RoutingModule accessRouter = mock(RoutingModule.class);
@@ -120,8 +122,9 @@ public class RoutingTimeStructureTest {
 		when(accessFacility.getLinkId()).thenReturn(Id.createLinkId("access"));
 		when(egressFacility.getLinkId()).thenReturn(Id.createLinkId("egress"));
 
-		AccessEgressFacilityFinder stopFinder = mock(AccessEgressFacilityFinder.class);
-		when(stopFinder.findFacilities(eq(fromFacility), eq(toFacility), any())).thenReturn(
+		AccessEgressFacilityFinder stopFinder = mock(AccessEgressFacilityFinder.class, CALLS_REAL_METHODS);
+		when(stopFinder.findFacilities(argThat(
+				(RoutingRequest r) -> r.getFromFacility() == fromFacility && r.getToFacility() == toFacility))).thenReturn(
 				Optional.of(Pair.of(accessFacility, egressFacility)));
 
 		RoutingModule accessRouter = mock(RoutingModule.class);

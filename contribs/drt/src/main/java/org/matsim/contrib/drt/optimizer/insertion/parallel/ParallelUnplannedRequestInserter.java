@@ -49,6 +49,7 @@ import org.matsim.core.mobsim.dsim.NodeSingleton;
 import org.matsim.core.mobsim.framework.events.MobsimBeforeCleanupEvent;
 import org.matsim.core.mobsim.framework.listeners.MobsimBeforeCleanupListener;
 import org.matsim.core.mobsim.qsim.InternalInterface;
+
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
@@ -236,10 +237,12 @@ public class ParallelUnplannedRequestInserter implements UnplannedRequestInserte
 		var insertion = requestData.getSolution().insertion().get();
 
 		var vehicle = insertion.insertion.vehicleEntry.vehicle;
-		double pickupDuration = stopDurationProvider.calcPickupDuration(vehicle, req);
-		double dropoffDuration = stopDurationProvider.calcDropoffDuration(vehicle, req);
+		// the request variant of the chosen insertion (same id as req, links and time windows of the chosen stops)
+		var stopRequest = insertion.insertion.getRequest();
+		double pickupDuration = stopDurationProvider.calcPickupDuration(vehicle, stopRequest);
+		double dropoffDuration = stopDurationProvider.calcDropoffDuration(vehicle, stopRequest);
 
-		var acceptedRequest = drtOfferAcceptor.acceptDrtOffer(req,
+		var acceptedRequest = drtOfferAcceptor.acceptDrtOffer(stopRequest,
 			insertion.detourTimeInfo.pickupDetourInfo.requestPickupTime,
 			insertion.detourTimeInfo.dropoffDetourInfo.requestDropoffTime,
 			pickupDuration, dropoffDuration);
@@ -256,7 +259,9 @@ public class ParallelUnplannedRequestInserter implements UnplannedRequestInserte
 
 			eventsManager.processEvent(
 				new PassengerRequestScheduledEvent(now, mode, req.getId(), req.getPassengerIds(), vehicle.getId(),
-					expectedPickupTime, expectedDropoffTime));
+					expectedPickupTime, expectedDropoffTime,
+					// the scheduled stops (may differ from the submitted request with stop selection)
+					stopRequest.getFromLink().getId(), stopRequest.getToLink().getId()));
 			return Optional.of(vehicle);
 		} else {
 			retryOrReject(req, now, OFFER_REJECTED_CAUSE);
@@ -271,16 +276,6 @@ public class ParallelUnplannedRequestInserter implements UnplannedRequestInserte
 					cause));
 			LOG.debug("No insertion found for drt request {} with passenger ids={} fromLinkId={}", req, req.getPassengerIds().stream().map(Object::toString).collect(Collectors.joining(",")), req.getFromLink().getId());
 		}
-	}
-
-	@Override
-	public void onPrepareSim() {
-
-	}
-
-	@Override
-	public void afterSim() {
-
 	}
 
 	@Override
@@ -356,7 +351,7 @@ public class ParallelUnplannedRequestInserter implements UnplannedRequestInserte
 	}
 
 	private InsertionRoundResult runInsertionRounds(double time, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries,
-												   PerformanceLogger.CycleRecordBuilder cycleBuilder) {
+													PerformanceLogger.CycleRecordBuilder cycleBuilder) {
 		SortedSet<DrtRequest> finalRejections = new TreeSet<>(ConflictResolver.DRT_REQUEST_COMPARATOR);
 		Integer lastUnsolvedConflicts = null;
 		int scheduled = 0;
@@ -466,7 +461,6 @@ public class ParallelUnplannedRequestInserter implements UnplannedRequestInserte
 		inserterExecutorService.shutdown();
 		LOG.info("Avg. conflict share {} ", conflictResolver.getAverageConflictShare());
 	}
-
 
 
 }

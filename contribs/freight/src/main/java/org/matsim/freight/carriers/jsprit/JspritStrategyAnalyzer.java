@@ -10,7 +10,6 @@ import com.graphhopper.jsprit.core.problem.solution.VehicleRoutingProblemSolutio
 import com.graphhopper.jsprit.core.problem.solution.route.VehicleRoute;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.matsim.freight.carriers.Carrier;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -28,10 +27,8 @@ public class JspritStrategyAnalyzer implements StrategySelectedListener, Iterati
 	private double algorithmStartTime;
 	private int removedJobsWhileRuin;
 	private int routesAfterRuin;
-	private final Carrier carrier;
 
-	public JspritStrategyAnalyzer(Carrier carrier) {
-		this.carrier = carrier;
+	public JspritStrategyAnalyzer() {
 		iterationSolutionCosts = new LinkedHashMap<>();
 		foundNewBestSolutions = new TreeMap<>();
 
@@ -59,6 +56,7 @@ public class JspritStrategyAnalyzer implements StrategySelectedListener, Iterati
 	@Override
 	public void informIterationStarts(int i, VehicleRoutingProblem problem, Collection<VehicleRoutingProblemSolution> solutions) {
 		iterationsCounter = i;
+		iterationStartTime = System.currentTimeMillis();
 		// before the first iteration starts, take the initial solution costs and time
 		if (i == 1) {
 			double initialSolutionComputationTime = (System.currentTimeMillis() - algorithmStartTime) / 1000.0;
@@ -66,7 +64,6 @@ public class JspritStrategyAnalyzer implements StrategySelectedListener, Iterati
 			VehicleRoutingProblemSolution initialSolution = solutions.iterator().next();
 			iterationSolutionCosts.put(0, new IterationResult(initialSolutionCosts, "initialSolution", initialSolutionComputationTime,
 				initialSolution.getRoutes().size(), 0, 0));
-			iterationStartTime = System.currentTimeMillis();
 			foundNewBestSolutions.put(0, initialSolution);
 		}
 	}

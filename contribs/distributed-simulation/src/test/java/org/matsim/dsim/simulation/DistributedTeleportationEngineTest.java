@@ -7,8 +7,6 @@ import org.matsim.api.core.v01.population.Leg;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.TeleportationArrivalEvent;
 import org.matsim.core.config.ConfigUtils;
-import org.matsim.core.mobsim.dsim.SimStepMessage;
-import org.matsim.core.mobsim.dsim.Teleportation;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.framework.MobsimTimer;
 import org.matsim.core.mobsim.qsim.InternalInterface;
@@ -17,9 +15,10 @@ import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.population.routes.GenericRouteImpl;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.timing.TimeInterpretation;
-import org.matsim.dsim.scoring.BackpackDataCollector;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -53,10 +52,9 @@ class DistributedTeleportationEngineTest {
 
 		var em = mock(EventsManager.class);
 		var simPerson = createPerson("some", em);
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(true);
-		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class),
-			mock(BackpackDataCollector.class));
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
 		var internalInterface = mock(InternalInterface.class);
 		engine.setInternalInterface(internalInterface);
 
@@ -75,6 +73,47 @@ class DistributedTeleportationEngineTest {
 		verify(em, times(2)).processEvent(assertArg(e -> assertEquals(10 + 42, e.getTime())));
 	}
 
+	/**
+	 * Agents due in the same time step have to be released in the same order whatever sequence they were handed to the engine in. That
+	 * sequence is not the same in every run: a hand-over to a partition that is not a network neighbour is not covered by the per-step
+	 * barrier, so it can be applied in a different step, which reshapes the queue without moving any arrival time. The order matters,
+	 * because it carries over into the order of the departures that follow the arrivals.
+	 */
+	@Test
+	public void releasesAgentsDueTogetherInIdOrderWhateverTheInsertionOrder() {
+
+		assertEquals(List.of("one", "two"), releaseOrderOfTwoAgentsDueTogether(false));
+		assertEquals(List.of("one", "two"), releaseOrderOfTwoAgentsDueTogether(true));
+	}
+
+	private static List<String> releaseOrderOfTwoAgentsDueTogether(boolean handInReversed) {
+
+		var em = mock(EventsManager.class);
+		var first = createPerson("one", em);
+		var second = createPerson("two", em);
+
+		var messaging = mock(PartitionTransfer.class);
+		when(messaging.isLocal(any())).thenReturn(true);
+		var internalInterface = mock(InternalInterface.class);
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
+		engine.setInternalInterface(internalInterface);
+
+		// identical departure and travel time, so both are due in the same step
+		if (handInReversed) {
+			engine.handleDeparture(10, second, second.getCurrentLinkId());
+			engine.handleDeparture(10, first, first.getCurrentLinkId());
+		} else {
+			engine.handleDeparture(10, first, first.getCurrentLinkId());
+			engine.handleDeparture(10, second, second.getCurrentLinkId());
+		}
+
+		engine.doSimStep(10 + 42);
+
+		var released = ArgumentCaptor.forClass(MobsimAgent.class);
+		verify(internalInterface, times(2)).arrangeNextAgentState(released.capture());
+		return released.getAllValues().stream().map(agent -> agent.getId().toString()).toList();
+	}
+
 	@Test
 	public void multiPersonLocal() {
 
@@ -84,11 +123,10 @@ class DistributedTeleportationEngineTest {
 		var leg2 = (Leg) agent2.getCurrentPlan().getPlanElements().getFirst();
 		leg2.setTravelTime(31);
 
-		var messaging = Mockito.mock(SimStepMessaging.class);
+		var messaging = Mockito.mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(true);
 		var internalInterface = mock(InternalInterface.class);
-		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class),
-			mock(BackpackDataCollector.class));
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
 		engine.setInternalInterface(internalInterface);
 
 		engine.handleDeparture(10, agent1, agent1.getCurrentLinkId());
@@ -110,13 +148,28 @@ class DistributedTeleportationEngineTest {
 	public void sendPersonWithSplitLeg() {
 		var em = mock(EventsManager.class);
 		var agent = createPerson("some", em);
-		var messaging = Mockito.mock(SimStepMessaging.class);
+		var targetPartition = 43;
+		var messaging = Mockito.mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(false);
-		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class),
-			mock(BackpackDataCollector.class));
+		when(messaging.getPartitionIndex(any())).thenReturn(targetPartition);
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
+
+		var internalInterface = mock(InternalInterface.class);
+		engine.setInternalInterface(internalInterface);
+
+		var msgTypes = engine.getMessageHandlers().keySet();
+		assertEquals(1, msgTypes.size());
+		assertEquals(DistributedTeleportationEngine.TeleportationMessage.class.getName(), msgTypes.iterator().next().getName());
 
 		engine.handleDeparture(11, agent, agent.getCurrentLinkId());
-		verify(messaging).collectTeleportation(eq(agent), eq(11 + 42.));
+
+		var captor = ArgumentCaptor.forClass(DistributedTeleportationEngine.TeleportationMessage.class);
+		verify(messaging).collect(captor.capture(), eq(targetPartition));
+		var teleportation = captor.getValue();
+		assertEquals(agent.getClass(), teleportation.type());
+		assertEquals(11 + 42., teleportation.exitTime(), 1e-6);
+
+		verify(internalInterface).notifyAgentLeavesPartition(eq(agent), eq(targetPartition));
 	}
 
 	@Test
@@ -124,21 +177,17 @@ class DistributedTeleportationEngineTest {
 
 		var em = mock(EventsManager.class);
 		var agent = createPerson("some", em);
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(true);
 		var asc = mock(AgentSourcesContainer.class);
 		when(asc.agentFromMessage(any(), any())).thenReturn(agent);
-		var engine = new DistributedTeleportationEngine(em, messaging, asc, mock(BackpackDataCollector.class));
+		var engine = new DistributedTeleportationEngine(em, messaging, asc);
 
 		engine.setInternalInterface(mock(InternalInterface.class));
 
-		SimStepMessage message = SimStepMessage.builder()
-			.addTeleportation(new Teleportation(
-				agent.getClass(), agent.toMessage(), 42
-			))
-			.build();
-
-		engine.process(message, 20);
+		var msg = new DistributedTeleportationEngine.TeleportationMessage(agent.getClass(), agent.toMessage(), 42);
+		var handler = engine.getMessageHandlers().get(DistributedTeleportationEngine.TeleportationMessage.class);
+		handler.handle(List.of(msg), 20);
 
 		for (var i = 20; i < 100; i++) {
 			engine.doSimStep(i);
@@ -154,18 +203,14 @@ class DistributedTeleportationEngineTest {
 	void receivePersonTooLate() {
 		var em = mock(EventsManager.class);
 		var agent = createPerson("some", em);
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(true);
-		var asc = mock(AgentSourcesContainer.class);
-		when(asc.agentFromMessage(any(), any())).thenReturn(agent);
-		var engine = new DistributedTeleportationEngine(em, messaging, asc, mock(BackpackDataCollector.class));
-		var message = SimStepMessage.builder()
-			.addTeleportation(new Teleportation(
-				agent.getClass(), agent.toMessage(), 42
-			))
-			.build();
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
 
-		assertThrows(IllegalStateException.class, () -> engine.process(message, 100));
+		var msg = new DistributedTeleportationEngine.TeleportationMessage(agent.getClass(), agent.toMessage(), 42);
+		var handler = engine.getMessageHandlers().get(DistributedTeleportationEngine.TeleportationMessage.class);
+
+		assertThrows(IllegalStateException.class, () -> handler.handle(List.of(msg), 100));
 	}
 
 	@Test
@@ -174,15 +219,13 @@ class DistributedTeleportationEngineTest {
 		var expectedStuckTime = 43;
 		var em = mock(EventsManager.class);
 		var agent = createPerson("some", em);
-		var messaging = mock(SimStepMessaging.class);
+		var messaging = mock(PartitionTransfer.class);
 		when(messaging.isLocal(any())).thenReturn(true);
-		var asc = mock(AgentSourcesContainer.class);
-		when(asc.agentFromMessage(any(), any())).thenReturn(agent);
-		var engine = new DistributedTeleportationEngine(em, messaging, asc, mock(BackpackDataCollector.class));
+		var engine = new DistributedTeleportationEngine(em, messaging, mock(AgentSourcesContainer.class));
 
 		engine.handleDeparture(10, agent, agent.getCurrentLinkId());
 		engine.doSimStep(expectedStuckTime);
-		engine.afterSim();
+		engine.afterMobsim();
 
 		var captor = ArgumentCaptor.forClass(org.matsim.api.core.v01.events.PersonStuckEvent.class);
 		verify(em, times(1)).processEvent(captor.capture());
