@@ -55,8 +55,13 @@ public class DrtRequestCreator implements PassengerRequestCreator {
 		this.emptyLoad = dvrpLoadType.getEmptyLoad();
 	}
 
+	/**
+	 * Creates a request without stop candidates. Final: subclasses override
+	 * {@link #createRequest(Id, List, List, Link, Link, double, double, DrtStopCandidates)}, which prebooking calls
+	 * directly.
+	 */
 	@Override
-	public DrtRequest createRequest(Id<Request> id, List<Id<Person>> passengerIds, List<Route> routes, Link fromLink, Link toLink,
+	public final DrtRequest createRequest(Id<Request> id, List<Id<Person>> passengerIds, List<Route> routes, Link fromLink, Link toLink,
 									double departureTime, double submissionTime) {
 		return createRequest(id, passengerIds, routes, fromLink, toLink, departureTime, submissionTime, null);
 	}
