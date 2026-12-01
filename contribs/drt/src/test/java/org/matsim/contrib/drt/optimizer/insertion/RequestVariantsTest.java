@@ -12,8 +12,8 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidate;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
+import org.matsim.contrib.drt.passenger.RequestStopCandidate;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
 import org.matsim.contrib.drt.passenger.StopCandidatesTestUtils;
 import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.testcases.fakes.FakeLink;
@@ -219,8 +219,8 @@ public class RequestVariantsTest {
 				.constraints(constraints);
 	}
 
-	private DrtStopCandidates candidates(double accessWalkDuration, double egressWalkDuration,
-			List<DrtStopCandidate> alternativeAccess, List<DrtStopCandidate> alternativeEgress) {
+	private RequestStopCandidates candidates(double accessWalkDuration, double egressWalkDuration,
+			List<RequestStopCandidate> alternativeAccess, List<RequestStopCandidate> alternativeEgress) {
 		return StopCandidatesTestUtils.candidates(from, accessWalkDuration, to, egressWalkDuration, alternativeAccess,
 				alternativeEgress);
 	}

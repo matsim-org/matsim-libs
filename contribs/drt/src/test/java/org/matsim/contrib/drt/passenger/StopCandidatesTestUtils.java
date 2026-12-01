@@ -14,14 +14,14 @@ public final class StopCandidatesTestUtils {
 	private StopCandidatesTestUtils() {
 	}
 
-	public static DrtStopCandidate candidate(Link link, double walkDuration) {
-		return new DrtStopCandidate(
+	public static RequestStopCandidate candidate(Link link, double walkDuration) {
+		return new RequestStopCandidate(
 				new RoutedStopCandidates.Candidate(link.getId(), new Coord(0, 0), walkDuration, walkDuration), link);
 	}
 
-	public static DrtStopCandidates candidates(Link from, double accessWalkDuration, Link to, double egressWalkDuration,
-			List<DrtStopCandidate> alternativeAccess, List<DrtStopCandidate> alternativeEgress) {
-		return new DrtStopCandidates(candidate(from, accessWalkDuration), candidate(to, egressWalkDuration),
+	public static RequestStopCandidates candidates(Link from, double accessWalkDuration, Link to, double egressWalkDuration,
+			List<RequestStopCandidate> alternativeAccess, List<RequestStopCandidate> alternativeEgress) {
+		return new RequestStopCandidates(candidate(from, accessWalkDuration), candidate(to, egressWalkDuration),
 				alternativeAccess, alternativeEgress);
 	}
 }

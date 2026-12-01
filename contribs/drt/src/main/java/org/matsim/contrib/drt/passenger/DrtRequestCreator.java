@@ -57,7 +57,7 @@ public class DrtRequestCreator implements PassengerRequestCreator {
 
 	/**
 	 * Creates a request without stop candidates. Final: subclasses override
-	 * {@link #createRequest(Id, List, List, Link, Link, double, double, DrtStopCandidates)}, which prebooking calls
+	 * {@link #createRequest(Id, List, List, Link, Link, double, double, RequestStopCandidates)}, which prebooking calls
 	 * directly.
 	 */
 	@Override
@@ -73,7 +73,7 @@ public class DrtRequestCreator implements PassengerRequestCreator {
 	 * @param stopCandidates the stop candidates of the request, or {@code null} if it has none
 	 */
 	public DrtRequest createRequest(Id<Request> id, List<Id<Person>> passengerIds, List<Route> routes, Link fromLink, Link toLink,
-									double departureTime, double submissionTime, @Nullable DrtStopCandidates stopCandidates) {
+									double departureTime, double submissionTime, @Nullable RequestStopCandidates stopCandidates) {
 
 		double maxWaitDuration = Double.POSITIVE_INFINITY;
 		double maxTravelDuration = Double.POSITIVE_INFINITY;

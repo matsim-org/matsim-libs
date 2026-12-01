@@ -46,7 +46,7 @@ public class DrtRequestCreatorTest {
 
 	@Test
 	void stopCandidatesArePartOfTheRequestAndItsSubmittedEvent() {
-		DrtStopCandidates candidates = StopCandidatesTestUtils.candidates(from, 10, to, 20,
+		RequestStopCandidates candidates = StopCandidatesTestUtils.candidates(from, 10, to, 20,
 				List.of(StopCandidatesTestUtils.candidate(alternativePickup, 140)), List.of());
 
 		DrtRequest request = creator.createRequest(Id.create("r", Request.class), List.of(Id.createPersonId("p")),

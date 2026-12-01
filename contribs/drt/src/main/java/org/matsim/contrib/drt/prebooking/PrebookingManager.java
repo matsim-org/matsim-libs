@@ -13,7 +13,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.*;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
 import org.matsim.contrib.drt.passenger.DrtRequestCreator;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
 import org.matsim.contrib.drt.prebooking.unscheduler.RequestUnscheduler;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.optimizer.Request;
@@ -185,7 +185,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		// the stop candidates are part of the request, so they are determined before it is created and reported in its
 		// submitted event
-		Optional<DrtStopCandidates> stopCandidates = pendingStopChoices.stopCandidates(personsLegs, routes);
+		Optional<RequestStopCandidates> stopCandidates = pendingStopChoices.stopCandidates(personsLegs, routes);
 		PassengerRequest request = requestCreator.createRequest(requestId, personIds, routes, fromLink, toLink,
 				earliestDepartureTime, now, stopCandidates.orElse(null));
 
