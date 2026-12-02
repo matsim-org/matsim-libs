@@ -358,7 +358,7 @@ public class SwissRailRaptorTimetableUpdatesTest {
 		 *
 		 */
 		RoutingRequest request() {
-			return DefaultRoutingRequest.of(new FakeFacility(a.getCoord()), new FakeFacility(c.getCoord()), departureTime, null, null);
+			return DefaultRoutingRequest.of(new FakeFacility(a.getCoord()), new FakeFacility(c.getCoord()), departureTime, null, new AttributesImpl());
 		}
 	}
 }
