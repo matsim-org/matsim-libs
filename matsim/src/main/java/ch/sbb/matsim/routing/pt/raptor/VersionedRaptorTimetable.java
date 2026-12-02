@@ -39,6 +39,9 @@ public final class VersionedRaptorTimetable implements RaptorTimetable {
 	public record TripUpdate(int departure, int fromStop, int[] arrivalTimes, int[] departureTimes) {
 	}
 
+	/**
+	 * This includes the times of the transit schedule via the {@link SwissRailRaptorData}.
+	 */
 	private final Base base;
 	/**
 	 * per departure index of {@link SwissRailRaptorData}: arrival and departure time at each stop of its route

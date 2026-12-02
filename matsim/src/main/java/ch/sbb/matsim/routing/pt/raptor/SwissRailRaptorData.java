@@ -46,6 +46,12 @@ import java.util.*;
 import java.util.function.Supplier;
 
 /**
+ * This class holds the data needed for the SwissRailRaptor algorithm. It is a compressed representation of the transit schedule and vehicles.
+ * Each instance of this class has a fixed route and departure set. The sequence of departures is fixed and it is assumed that no later departure
+ * overtakes an earlier departure.
+ * The stop sequence of a departure is fixed and is determined by the route. The time between two consecutive stops is flexible through the
+ * {@link RaptorTimetable} interface. paul, dec '26.
+ *
  * @author mrieser / SBB
  */
 public class SwissRailRaptorData {
@@ -622,7 +628,7 @@ public class SwissRailRaptorData {
 		return transferProvider;
 	}
 
-	static final class RRoute {
+	public static final class RRoute {
 		final int indexFirstRouteStop;
 		final int countRouteStops;
 		final int indexFirstDeparture;

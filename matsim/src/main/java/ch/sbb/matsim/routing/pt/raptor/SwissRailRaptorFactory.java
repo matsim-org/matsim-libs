@@ -77,6 +77,10 @@ public class SwissRailRaptorFactory implements Provider<SwissRailRaptor> {
         }
     }
 
+	/**
+	 * Returns a new Raptor instance. Every {@link SwissRailRaptor} is a fresh instance (i.e., with a fresh internal state for route computation),
+	 * however {@link SwissRailRaptorData} might be shared (i.e., preprocessed data for faster lookup).
+	 */
     @Override
     public SwissRailRaptor get() {
         SwissRailRaptorData data = getData();

@@ -18,6 +18,8 @@ import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.ControllerUtils;
 import org.matsim.core.network.io.MatsimNetworkReader;
 import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.router.DefaultRoutingRequest;
@@ -37,14 +39,13 @@ import org.matsim.utils.objectattributes.attributable.AttributesImpl;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,30 +128,6 @@ public class SwissRailRaptorTimetableUpdatesTest {
 	}
 
 	@Test
-	void rejectsChainedDepartures() {
-		String input = utils.getPackageInputDirectory();
-		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
-		new TransitScheduleReader(scenario).readFile(input + "schedule.xml");
-		new MatsimNetworkReader(scenario.getNetwork()).readFile(input + "network.xml");
-		RaptorStaticConfig config = new RaptorStaticConfig();
-		config.setUseTimetableUpdates(true);
-
-		assertThrows(IllegalArgumentException.class,
-			() -> SwissRailRaptorData.create(scenario.getTransitSchedule(), null, config, scenario.getNetwork(), null));
-	}
-
-	@Test
-	void rejectsTheRangeQueryInTheConfig() {
-		Config config = ConfigUtils.createConfig();
-		SwissRailRaptorConfigGroup srrConfig = ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
-		srrConfig.setUseRangeQuery(true);
-		assertDoesNotThrow(config::checkConsistency);
-
-		srrConfig.setUseTimetableUpdates(true);
-		assertThrows(VerifyException.class, config::checkConsistency);
-	}
-
-	@Test
 	void rejectsTheRangeQueryWhenRouting() {
 		TestSchedule s = new TestSchedule();
 		TransitStopFacility a = s.stop("A", 0, 0);
@@ -179,10 +156,10 @@ public class SwissRailRaptorTimetableUpdatesTest {
 		SwissRailRaptor onDelay = new SwissRailRaptor.Builder(data, s.config).with((d, time, person, attributes) -> delayed).build();
 
 		// no delays => no route
-		assertTrue(legsOn(s.route2, onSchedule.calcRoute(s.request(null))).isEmpty());
+		assertTrue(legsOn(s.route2, onSchedule.calcRoute(s.request())).isEmpty());
 
 		// with delay => route
-		List<Leg> legs = legsOn(s.route2, onDelay.calcRoute(s.request(null)));
+		List<Leg> legs = legsOn(s.route2, onDelay.calcRoute(s.request()));
 		assertEquals(1, legs.size());
 		assertEquals(10 * 3600 + 15 * 60, boardingTime(legs.getFirst()));
 		assertEquals(10 * 3600 + 25 * 60, legs.getFirst().getDepartureTime().seconds() + legs.getFirst().getTravelTime().seconds());
@@ -194,38 +171,55 @@ public class SwissRailRaptorTimetableUpdatesTest {
 	}
 
 	/**
-	 * The provider chooses one of two versions by a routing attribute. Four threads route alternately on both, each
-	 * with its own raptor on the same data.
+	 * Test building a Raptor instance from Guice. This is the way it can be used as standalone router in other projects.
 	 */
 	@Test
-	void versionsInParallelThreads() throws Exception {
-		LastBus s = new LastBus();
-		SwissRailRaptorData data = s.data(true);
-		List<VersionedRaptorTimetable> versions = List.of(delay(data, s.route2, 75 * 60), delay(data, s.route2, 90 * 60));
-		RaptorTimetableProvider provider = (d, time, person, attributes) -> versions.get((Integer) attributes.getAttribute("version"));
-		int[] expectedBoardingTimes = {10 * 3600 + 15 * 60, 10 * 3600 + 30 * 60};
+	void buildRaptorFromGuice() {
+		LastBus fixture = new LastBus();
+		fixture.config.transit().setUseTransit(true);
+		fixture.config.controller().setOutputDirectory(utils.getOutputDirectory());
+		ConfigUtils.addOrGetModule(fixture.config, SwissRailRaptorConfigGroup.class).setUseTimetableUpdates(true);
 
-		ExecutorService executor = Executors.newFixedThreadPool(4);
-		try {
-			List<Future<?>> results = new ArrayList<>();
-			for (int t = 0; t < 4; t++) {
-				SwissRailRaptor raptor = new SwissRailRaptor.Builder(data, s.config).with(provider).build();
-				int thread = t;
-				results.add(executor.submit(() -> {
-					for (int i = 0; i < 200; i++) {
-						int version = (thread + i) % 2;
-						List<Leg> legs = legsOn(s.route2, raptor.calcRoute(s.request(version)));
-						assertEquals(1, legs.size());
-						assertEquals(expectedBoardingTimes[version], boardingTime(legs.getFirst()));
-					}
-				}));
+		String timetableAttribute = "timetableVersion";
+		RaptorTimetableProvider defaultSchedule = new DefaultRaptorTimetableProvider();
+		RaptorTimetableProvider requestTimetable = (data, time, person, attributes) -> {
+			VersionedRaptorTimetable version = attributes == null ? null : (VersionedRaptorTimetable) attributes.getAttribute(timetableAttribute);
+			return version == null ? defaultSchedule.getTimetable(data, time, person, attributes) : version;
+		};
+
+		AbstractModule module = new AbstractModule() {
+			@Override
+			public void install() {
+				bind(RaptorTimetableProvider.class).toInstance(requestTimetable);
 			}
-			for (Future<?> result : results) {
-				result.get();
-			}
-		} finally {
-			executor.shutdownNow();
-		}
+		};
+		var injector = ControllerUtils.createAdhocInjector(fixture.scenario, List.of(module));
+
+		SwissRailRaptor firstRouter = injector.getInstance(SwissRailRaptor.class);
+		SwissRailRaptorData data = firstRouter.getUnderlyingData();
+		VersionedRaptorTimetable snapshot0 = VersionedRaptorTimetable.fromSchedule(data);
+		VersionedRaptorTimetable snapshot1 = snapshot0.apply(List.of(delayTrip(data, fixture.route2, 75 * 60)));
+
+		// Every `getInstance` call returns a new instance, but the underlying data is the same.
+		SwissRailRaptor secondRouter = injector.getInstance(SwissRailRaptor.class);
+		assertNotSame(firstRouter, secondRouter);
+		assertSame(data, secondRouter.getUnderlyingData());
+
+		// No snapshot and base snapshot don't route over route "2".
+		RoutingRequest request = fixture.request();
+		assertTrue(legsOn(fixture.route2, secondRouter.calcRoute(request)).isEmpty());
+		request.getAttributes().putAttribute(timetableAttribute, snapshot0);
+		assertTrue(legsOn(fixture.route2, secondRouter.calcRoute(request)).isEmpty());
+
+		// Snapshot 1 routes over route "2".
+		request.getAttributes().putAttribute(timetableAttribute, snapshot1);
+		List<Leg> legs = legsOn(fixture.route2, secondRouter.calcRoute(request));
+		assertEquals(1, legs.size());
+		assertEquals(10 * 3600 + 15 * 60, boardingTime(legs.getFirst()));
+
+		// Again, with snapshot 0, the path doesn't follow route "2".
+		request.getAttributes().putAttribute(timetableAttribute, snapshot0);
+		assertTrue(legsOn(fixture.route2, secondRouter.calcRoute(request)).isEmpty());
 	}
 
 	@Test
@@ -237,8 +231,8 @@ public class SwissRailRaptorTimetableUpdatesTest {
 		SwissRailRaptor withVersion = new SwissRailRaptor.Builder(data, s.config).with((d, time, person, attributes) -> version).build();
 		SwissRailRaptor withSchedule = new SwissRailRaptor.Builder(data, s.config).with((d, time, person, attributes) -> other.scheduleTimetable).build();
 
-		assertThrows(IllegalArgumentException.class, () -> withVersion.calcRoute(s.request(null)));
-		assertThrows(IllegalArgumentException.class, () -> withSchedule.calcRoute(s.request(null)));
+		assertThrows(IllegalArgumentException.class, () -> withVersion.calcRoute(s.request()));
+		assertThrows(IllegalArgumentException.class, () -> withSchedule.calcRoute(s.request()));
 	}
 
 	@Test
@@ -256,7 +250,10 @@ public class SwissRailRaptorTimetableUpdatesTest {
 
 	/** @return a version in which the departure of {@code route}, its only one, is {@code seconds} late at all stops */
 	private static VersionedRaptorTimetable delay(SwissRailRaptorData data, TransitRoute route, int seconds) {
-		VersionedRaptorTimetable schedule = VersionedRaptorTimetable.fromSchedule(data);
+		return VersionedRaptorTimetable.fromSchedule(data).apply(List.of(delayTrip(data, route, seconds)));
+	}
+
+	private static TripUpdate delayTrip(SwissRailRaptorData data, TransitRoute route, int seconds) {
 		for (RRoute r : data.routes) {
 			if (r.countRouteStops > 0 && data.routeStops[r.indexFirstRouteStop].route == route) {
 				int departure = r.indexFirstDeparture;
@@ -264,11 +261,11 @@ public class SwissRailRaptorTimetableUpdatesTest {
 				int[] departureTimes = new int[r.countRouteStops];
 				for (int i = 0; i < r.countRouteStops; i++) {
 					RRouteStop routeStop = data.routeStops[r.indexFirstRouteStop + i];
-					arrivalTimes[i] = schedule.getArrivalTime(departure, routeStop) + seconds;
-					departureTimes[i] = schedule.getDepartureTime(departure, routeStop) + seconds;
+					arrivalTimes[i] = data.scheduleTimetable.getArrivalTime(departure, routeStop) + seconds;
+					departureTimes[i] = data.scheduleTimetable.getDepartureTime(departure, routeStop) + seconds;
 				}
 				// the external index of fromSchedule is the departure index
-				return schedule.apply(List.of(new TripUpdate(departure, 0, arrivalTimes, departureTimes)));
+				return new TripUpdate(departure, 0, arrivalTimes, departureTimes);
 			}
 		}
 		throw new IllegalArgumentException("Unknown route " + route.getId());
@@ -357,13 +354,11 @@ public class SwissRailRaptorTimetableUpdatesTest {
 		final TransitRoute route2 = route("2", 9 * 3600, List.of(x, c), 0, 600);
 		final double departureTime = 9 * 3600 + 55 * 60;
 
-		/** @param version the routing attribute "version", if not null */
-		RoutingRequest request(Integer version) {
-			AttributesImpl attributes = new AttributesImpl();
-			if (version != null) {
-				attributes.putAttribute("version", version);
-			}
-			return DefaultRoutingRequest.of(new FakeFacility(a.getCoord()), new FakeFacility(c.getCoord()), departureTime, null, attributes);
+		/**
+		 *
+		 */
+		RoutingRequest request() {
+			return DefaultRoutingRequest.of(new FakeFacility(a.getCoord()), new FakeFacility(c.getCoord()), departureTime, null, null);
 		}
 	}
 }

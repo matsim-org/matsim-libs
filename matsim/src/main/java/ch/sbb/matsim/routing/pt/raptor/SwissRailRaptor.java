@@ -308,6 +308,9 @@ public class SwissRailRaptor implements TransitRouter {
         return this.raptor.calcLeastCostTree(timetable, departureTime, accessStops, parameters, person, observer);
     }
 
+	/**
+	 * Return the underlying {@link SwissRailRaptorData} object.
+	 */
     public SwissRailRaptorData getUnderlyingData() {
         return this.data;
     }
