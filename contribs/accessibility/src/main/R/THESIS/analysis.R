@@ -19,7 +19,7 @@ berlin_only <- TRUE
 # Directories
 # ==========================================================
 
-base_dir     <- "~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-25-citycenter"
+base_dir     <- "../public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-25-citycenter"
 input_dir <- file.path(base_dir, "results", "20261125-152813-e9HAy5")
 
 # Berlin district shapefile and S-Bahn ring: static files kept in the repo,
@@ -40,7 +40,7 @@ run_dirs <- list(
 # 2026-11-23b-matsim-facs. TRUE reads that run instead of run_dirs above
 # (the lines above stay as they are) and analyses all 12 types.
 use_matsim_facilities <- FALSE
-facs_dir <- "~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-23b-matsim-facs"
+facs_dir <- "../public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-23b-matsim-facs"
 facs_run <- file.path(facs_dir, "results", "20261123-190318-WE9sAp")
 if (use_matsim_facilities) {
   run_dirs <- list(
@@ -1329,8 +1329,24 @@ message(
     paste0(" | Failed: ", paste(failed_opportunities, collapse = ", "))
 )
 
+##### !!!!
+
 source("~/git/matsim-libs/contribs/accessibility/src/main/R/THESIS/debug_tmap.R")                      # all persons, pan/zoom in the Viewer
-view_persons(sample_n = 20000, shape_by = "economic_status")        # if it's slow
+view_persons(
+  mm_persons |>
+    mutate(personId = as.character(personId)) |>
+    semi_join(
+      read_persons_attr("economic_status") |>
+        filter(economic_status %in% c("very_low", "low", "high", "very_high")),
+      by = "personId"
+    ) |>
+    filter(!is.na(homeX), !is.na(homeY)) |>
+    st_as_sf(coords = c("homeX", "homeY"), crs = st_crs(berlin_sf), remove = FALSE) |>
+    # st_filter(filter(berlin_sf, Gemeinde_n == "Pankow")) |>
+    st_drop_geometry(),
+  sample_n = NULL,
+  shape_by = "economic_status"
+)
 
 # source("debug_tmap.R")   # once per session
 # 

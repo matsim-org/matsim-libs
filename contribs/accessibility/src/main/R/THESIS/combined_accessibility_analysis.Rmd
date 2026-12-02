@@ -321,6 +321,35 @@ ggsave(file.path(output_dir, "map_persons_car_policy_minus_base.png"), plot_delt
 map_mm
 ```
 
+```{r interactive-combined-map}
+source(file.path(dirname(dirname(shape_dir)), "debug_tmap.R"), local = TRUE)
+
+combined_map_persons <- df_comb |>
+  rename(
+    delta = mm_delta,
+    logSum_base = mm_logSum_base,
+    logSum_policy = mm_logSum_policy
+  )
+
+view_persons(
+  combined_map_persons |>
+    filter(!is.na(homeX), !is.na(homeY)) |>
+    st_as_sf(coords = c("homeX", "homeY"), crs = st_crs(berlin_sf), remove = FALSE) |>
+    st_filter(filter(berlin_sf, Gemeinde_n == "Tempelhof-Schöneberg")) |>
+    st_drop_geometry(),
+  sample_n = NULL,
+  shape_by = "economic_status",
+  breaks = c(-Inf, seq(-2, 2, by = 0.1), Inf),
+)
+
+view_persons(
+  combined_map_persons,
+  sample_n = 5000,
+  show_pois = FALSE,
+  shape_by = if (file.exists(persons_attr_file)) "economic_status" else NULL
+)
+```
+
 ```{r ecdf}
 ecdf_data <- df_comb |>
   select(Base = mm_logSum_base, Policy = mm_logSum_policy) |>
@@ -343,7 +372,7 @@ ggsave(file.path(output_dir, "ecdf_mm_base_vs_policy.png"), ecdf_plot, dpi = 300
 ecdf_plot
 ```
 
-<<<<<<< HEAD
+
 ## Executed plan scores
 
 Score changes are calculated as policy minus base for people in the combined
@@ -470,7 +499,9 @@ write_residential_noise(
   "Duration-weighted accessibility across facility types",
   "Combined multimodal accessibility change (utils, policy − base)"
 )
-=======
+
+```
+
 # Comparison: combined facilities vs city center
 
 Side-by-side figures for the duration-weighted facility accessibility (above)
@@ -641,5 +672,4 @@ map_compare <- function(column, colour_limit = 3) {
 }
 side_by_side(map_compare("mm_delta"), "map_persons_mm_policy_minus_base.png", shared_y = FALSE, height = 6)
 side_by_side(map_compare("car_delta"), "map_persons_car_policy_minus_base.png", shared_y = FALSE, height = 6)
->>>>>>> 918465aec652150a7c8624388e5e5a5a35eb3698
 ```
