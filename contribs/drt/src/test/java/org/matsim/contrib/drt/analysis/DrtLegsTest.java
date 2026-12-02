@@ -67,6 +67,7 @@ class DrtLegsTest {
 		assertThat(leg.fromLinkId()).isEqualTo(routedPickup);
 		assertThat(leg.toLinkId()).isEqualTo(routedDropoff);
 		assertThat(leg.waitTime()).isEqualTo(100);
+		assertThat(leg.waitTimeAtStop()).isEqualTo(100);
 	}
 
 	@Test
@@ -78,8 +79,20 @@ class DrtLegsTest {
 		assertThat(leg.fromCoord()).isEqualTo(network.getLinks().get(otherPickup).getToNode().getCoord());
 		assertThat(leg.toLinkId()).isEqualTo(otherDropoff);
 		assertThat(leg.toCoord()).isEqualTo(network.getLinks().get(otherDropoff).getToNode().getCoord());
-		// waiting starts with the arrival at the chosen stop; the longer walk is not waiting
-		assertThat(leg.waitTime()).isEqualTo(70);
+		// the wait for the constraints counts from the desired departure, whichever stop is chosen
+		assertThat(leg.waitTime()).isEqualTo(250);
+		// the physical wait starts with the arrival at the chosen stop; the longer walk is not waiting
+		assertThat(leg.waitTimeAtStop()).isEqualTo(70);
+	}
+
+	@Test
+	void waitAtOtherStopsDoesNotStartBeforeTheEarliestDeparture() {
+		// prebooked: the passenger's departure event (905) comes before the earliest departure (1000) of the request;
+		// the physical wait starts at 1000, not at the departure event, as for a leg at the submitted stops
+		var leg = leg(otherPickup, otherDropoff, 905, 1250);
+
+		assertThat(leg.waitTime()).isEqualTo(250);
+		assertThat(leg.waitTimeAtStop()).isEqualTo(250);
 	}
 
 	@Test
