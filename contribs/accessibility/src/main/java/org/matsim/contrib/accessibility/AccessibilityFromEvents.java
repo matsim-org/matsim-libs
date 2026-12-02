@@ -43,7 +43,6 @@ public final class AccessibilityFromEvents{
 		private final List<String> actTypes;
 		private DrtEstimator drtEstimator;
 		private Scenario scenario;
-		// events file is required to calculate congestion levels on network, which would affect the accessibility of modes like car & drt, which are routed on the network
 		private String eventsFile;
 		private final List<DataExchangeInterface> dataListeners = new ArrayList<>() ;
 
@@ -57,8 +56,16 @@ public final class AccessibilityFromEvents{
 			this.drtEstimator = null;
 		}
 
-		public void setDrtEstimator(DrtEstimator drtEstimator) {
+		public void addDrtEstimator(DrtEstimator drtEstimator) {
 			this.drtEstimator = drtEstimator;
+		}
+
+		/**
+		 * @deprecated use {@link #addDrtEstimator(DrtEstimator)} instead
+		 */
+		@Deprecated
+		public void setDrtEstimator(DrtEstimator drtEstimator) {
+			addDrtEstimator(drtEstimator);
 		}
 
 
@@ -190,7 +197,7 @@ public final class AccessibilityFromEvents{
 							module.setConsideredActivityType(actType);
 						}
 						for( DataExchangeInterface dataListener : dataListeners ){
-							module.addFacilityDataExchangeListener( dataListener );
+							module.addFacilityDataExchangeListener(dataListener);
 						}
 						install( module);
 					}
@@ -201,17 +208,17 @@ public final class AccessibilityFromEvents{
 
 		com.google.inject.Injector injector = Injector.createInjector( scenario.getConfig() , module );
 
-		// The following is more awkward than it should be because of Java type erasure; essentially, it says ...getInstance( Set<ControlerListener>.class ):
-		Set<ControllerListener> result = injector.getInstance( Key.get(new TypeLiteral<Set<ControllerListener>>(){} ) );
+		// The following is more awkward than it should be because of Java type erasure; essentially, it says ...getInstance( Set<ControllerListener>.class ):
+		Set<ControllerListener> result = injector.getInstance( Key.get( new TypeLiteral<Set<ControllerListener>>(){} ) );
 
-		// We do not have named ControlerListeners, so we have to go through all of them (if the AccessibilityListener had a class name, then one might
+		// We do not have named ControllerListeners, so we have to go through all of them (if the AccessibilityListener had a class name, then one might
 		// be able to get around that):
-		for( ControllerListener controllerListener : result ) {
-			if ( controllerListener instanceof ShutdownListener ) {
+		for( ControllerListener controlerListener : result ) {
+			if ( controlerListener instanceof ShutdownListener ) {
 				MatsimServices controler = null ;
 				boolean unexpected = false ;
-				ShutdownEvent shutdownEvent = new ShutdownEvent( controler, unexpected, 0, null) ;
-				((ShutdownListener) controllerListener).notifyShutdown( shutdownEvent );
+				ShutdownEvent shutdownEvent = new ShutdownEvent( controler, unexpected, 0, null ) ;
+				((ShutdownListener) controlerListener).notifyShutdown( shutdownEvent );
 			}
 		}
 	}

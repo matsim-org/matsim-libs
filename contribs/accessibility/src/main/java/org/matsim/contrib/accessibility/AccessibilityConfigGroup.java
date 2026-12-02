@@ -37,7 +37,6 @@ import org.locationtech.jts.geom.Geometry;
  * @author thomas, nagel, dziemke
  */
 public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
-	public static final String GROUP_NAME = "accessibility";
 	// yyyy todo: change in similar way as with other modes ("_mode")
 
 	private static final String COMPUTING_MODES = "computingModes";
@@ -46,14 +45,16 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	private static final String BOUNDING_BOX_BOTTOM = "boundingBoxBottom";
 	private static final String BOUNDING_BOX_LEFT = "boundingBoxLeft";
 	private static final String BOUNDING_BOX_RIGHT = "boundingBoxRight";
-	private static final String ACCESSIBILITY_MEASURE_TYPE = "accessibilityMeasureType";
-	private static final String PERSON_BASED = "personBased";
 
 	@SuppressWarnings("unused")
 	private static final Logger LOG = LogManager.getLogger(AccessibilityConfigGroup.class);
 
+	public static final String GROUP_NAME = "accessibility";
 
-	public enum AccessibilityMeasureType{logSum, rawSum, gravity}
+	private static final String ACCESSIBILITY_MEASURE_TYPE = "accessibilityMeasureType";
+	private static final String PERSON_BASED = "personBased";
+
+	public static enum AccessibilityMeasureType{logSum, rawSum, gravity}
 	private AccessibilityMeasureType accessibilityMeasureType = AccessibilityMeasureType.logSum;
 
 	private static final String USE_OPPORTUNITY_WEIGHTS = "useOpportunityWeights";
@@ -63,8 +64,9 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 
 	private static final String USE_PARALLELIZATION = "useParallelization";
 	private boolean useParallelization = true;
-	private static final String WRITE_DRT_STOP_PAIRS = "writeDrtStopPairs";
-	private boolean writeDrtStopPairs = false;
+
+	private static final String INCLUDE_DAILY_MONETARY_CONSTANT = "includeDailyMonetaryConstant";
+	private boolean includeDailyMonetaryConstant = false;
 
 //	private static final String ACCESSIBILITY_DESTINATION_SAMPLING_RATE = "accessibilityDestinationSamplingRate";
 //	private Double accessibilityDestinationSamplingRate;
@@ -157,6 +159,9 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 
 		map.put(ACCESSIBILITY_MEASURE_TYPE, "defines type of measure for accessibility computation.");
 
+		map.put(INCLUDE_DAILY_MONETARY_CONSTANT, "if true, the mode's dailyMonetaryConstant (scoring modeParams) is added to the " +
+			"monetary costs of every car and pt trip, weighted by the (income-dependent) marginal utility of money. Default: false");
+
 		map.put(USING_CUSTOM_BOUNDING_BOX, "true if custom bounding box should be used for accessibility computation (otherwise e.g. extent of network will be used)");
 		map.put(BOUNDING_BOX_BOTTOM,"custom bounding box parameters for accessibility computation (if enabled)");
 
@@ -226,12 +231,11 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
         this.shapeFileCellBasedAccessibility = value;
     }
 
-	// unused but needed for reading and writing config file
+
 	@StringSetter(TIME_OF_DAY)
 	private void setTimeOfDayAsString(String value) {
 		this.timeOfDay = Arrays.stream(value.split(",")).map(String::trim).map(Double::valueOf).collect(Collectors.toList());
 	}
-	// unused but needed for reading and writing config file
 	@StringGetter(TIME_OF_DAY)
 	private String getTimeOfDayAsString() {
 		return CollectionUtils.setToString(timeOfDay.stream().map(Object::toString).collect(Collectors.toSet()));
@@ -283,6 +287,16 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	    return this;
     }
 
+	@StringGetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public boolean isIncludeDailyMonetaryConstant() {
+		return includeDailyMonetaryConstant;
+	}
+	@StringSetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public AccessibilityConfigGroup setIncludeDailyMonetaryConstant(boolean includeDailyMonetaryConstant) {
+		this.includeDailyMonetaryConstant = includeDailyMonetaryConstant;
+		return this;
+	}
+
 	// yyyy change the following Boolean to an enum
 	@StringGetter(USE_PARALLELIZATION)
 	public boolean isUseParallelization() {
@@ -291,18 +305,6 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	@StringSetter(USE_PARALLELIZATION)
 	public AccessibilityConfigGroup setUseParallelization(Boolean useParallelization) {
 		this.useParallelization = useParallelization;
-		return this;
-	}
-
-	@StringGetter(WRITE_DRT_STOP_PAIRS)
-	public boolean isWriteDrtStopPairs() {
-		return writeDrtStopPairs;
-	}
-
-	/** Export queried stop/link pairs; door-to-door services leave stop-ID columns empty. */
-	@StringSetter(WRITE_DRT_STOP_PAIRS)
-	public AccessibilityConfigGroup setWriteDrtStopPairs(boolean writeDrtStopPairs) {
-		this.writeDrtStopPairs = writeDrtStopPairs;
 		return this;
 	}
     @StringGetter(WEIGHT_EXPONENT)
