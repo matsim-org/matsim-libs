@@ -242,7 +242,13 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
         return expSum;
 	}
 
-
+	/**
+	 * Builds the SwissRailRaptor timetable data (stops, routes and all stop-to-stop
+	 * transfers) from the scenario's transit schedule, configured for one-to-all routing.
+	 * This is expensive (~10 million transfers for Berlin), so it is called only once,
+	 * from the public constructor; the result is read-only and shared by all threads
+	 * via {@link #duplicate()}.
+	 */
 	private static SwissRailRaptorData createRaptorData(Scenario scenario) {
 		TransitSchedule schedule = scenario.getTransitSchedule();
 		Network ptNetwork = scenario.getNetwork();
@@ -252,6 +258,13 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 		return SwissRailRaptorData.create(schedule, null, raptorConfig, ptNetwork, null);
 	}
 
+	/**
+	 * Creates the calculator for one more computing thread. The timetable data
+	 * ({@code raptorData}) and the aggregated measure points, opportunities and stops are
+	 * shared with this instance instead of rebuilt, so all threads use one copy of the
+	 * timetable. Only the SwissRailRaptor route search, which keeps state while routing,
+	 * is created anew per thread; results are the same as with separate copies.
+	 */
 	@Override
 	public SwissRailRaptorAccessibilityContributionCalculator duplicate() {
 		SwissRailRaptorAccessibilityContributionCalculator swissRailRaptorAccessibilityContributionCalculator =
