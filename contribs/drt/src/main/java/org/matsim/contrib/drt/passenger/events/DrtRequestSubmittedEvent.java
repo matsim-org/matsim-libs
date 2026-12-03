@@ -19,14 +19,17 @@
 
 package org.matsim.contrib.drt.passenger.events;
 
+import jakarta.annotation.Nullable;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.drt.routing.DrtRoute;
 import org.matsim.contrib.dvrp.load.DvrpLoad;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.contrib.dvrp.passenger.PassengerRequestSubmittedEvent;
+import org.matsim.contrib.dvrp.router.RoutedStopCandidates;
 
 import java.util.*;
 
@@ -44,6 +47,8 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 	public static final String ATTRIBUTE_LATEST_DROPOFF_TIME = "latestDropoffTime";
 	public static final String ATTRIBUTE_MAX_RIDE_DURATION = "maxRideDuration";
 
+	public static final String ATTRIBUTE_STOP_CANDIDATES = "stopCandidates";
+
 	private final double unsharedRideTime;
 	private final double unsharedRideDistance;
 
@@ -52,10 +57,25 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 	private final double latestDropoffTime;
 	private final double maxRideDuration;
 
+	@Nullable
+	private final RoutedStopCandidates stopCandidates;
+
 	public DrtRequestSubmittedEvent(double time, String mode, Id<Request> requestId, List<Id<Person>> personIds,
 									Id<Link> fromLinkId, Id<Link> toLinkId, double unsharedRideTime, double unsharedRideDistance,
 									double earliestDepartureTime, double latestPickupTime, double latestDropoffTime, double maxRideDuration,
 									DvrpLoad load, String serializedDvrpLoad) {
+		this(time, mode, requestId, personIds, fromLinkId, toLinkId, unsharedRideTime, unsharedRideDistance,
+				earliestDepartureTime, latestPickupTime, latestDropoffTime, maxRideDuration, load, serializedDvrpLoad, null);
+	}
+
+	/**
+	 * @param stopCandidates the stop candidates offered to the optimizer (preferred, i.e. routed, stop first), or
+	 *                       {@code null} if the request has none
+	 */
+	public DrtRequestSubmittedEvent(double time, String mode, Id<Request> requestId, List<Id<Person>> personIds,
+									Id<Link> fromLinkId, Id<Link> toLinkId, double unsharedRideTime, double unsharedRideDistance,
+									double earliestDepartureTime, double latestPickupTime, double latestDropoffTime, double maxRideDuration,
+									DvrpLoad load, String serializedDvrpLoad, @Nullable RoutedStopCandidates stopCandidates) {
 		super(time, mode, requestId, personIds, fromLinkId, toLinkId, load, serializedDvrpLoad);
 		this.unsharedRideTime = unsharedRideTime;
 		this.unsharedRideDistance = unsharedRideDistance;
@@ -63,6 +83,7 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 		this.latestPickupTime = latestPickupTime;
 		this.latestDropoffTime = latestDropoffTime;
 		this.maxRideDuration = maxRideDuration;
+		this.stopCandidates = stopCandidates;
 	}
 
 	@Override
@@ -99,6 +120,15 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 	public double getMaxRideDuration() {
 		return maxRideDuration;
 	}
+
+	/**
+	 * @return the stop candidates offered to the optimizer, preferred (routed) stop first, empty if the request has none
+	 * (no stop selection); the scheduled event reports the chosen stops
+	 */
+	public Optional<RoutedStopCandidates> getStopCandidates() {
+		return Optional.ofNullable(stopCandidates);
+	}
+
 	@Override
 	public Map<String, String> getAttributes() {
 		Map<String, String> attr = super.getAttributes();
@@ -108,6 +138,10 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 		attr.put(ATTRIBUTE_LATEST_PICKUP_TIME, latestPickupTime + "");
 		attr.put(ATTRIBUTE_LATEST_DROPOFF_TIME, latestDropoffTime + "");
 		attr.put(ATTRIBUTE_MAX_RIDE_DURATION, maxRideDuration + "");
+		if (stopCandidates != null) {
+			// same JSON as in the route description
+			attr.put(ATTRIBUTE_STOP_CANDIDATES, DrtRoute.StopCandidatesDescription.toJson(stopCandidates));
+		}
 		return attr;
 	}
 
@@ -132,6 +166,7 @@ public class DrtRequestSubmittedEvent extends PassengerRequestSubmittedEvent {
 		String serializedLoad  = attributes.get(ATTRIBUTE_LOAD);
 		return new DrtRequestSubmittedEvent(time, mode, requestId, personIds, fromLinkId, toLinkId, unsharedRideTime,
 				unsharedRideDistance, earliestDepartureTime, latestPickupTime, latestDropoffTime, maxRideDuration,
-			null, serializedLoad);
+			null, serializedLoad, Optional.ofNullable(attributes.get(ATTRIBUTE_STOP_CANDIDATES))
+				.map(DrtRoute.StopCandidatesDescription::fromJson).orElse(null));
 	}
 }

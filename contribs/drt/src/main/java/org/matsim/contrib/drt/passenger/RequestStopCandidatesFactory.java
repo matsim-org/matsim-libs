@@ -34,22 +34,22 @@ import org.matsim.contrib.dvrp.router.StopCandidatesRoute;
 import com.google.common.base.Preconditions;
 
 /**
- * Builds the {@link DrtStopCandidates} of a request from the stop candidates routed into the {@link StopCandidatesRoute}s
+ * Builds the {@link RequestStopCandidates} of a request from the stop candidates routed into the {@link StopCandidatesRoute}s
  * of its passengers, so that the insertion search may choose another pickup/dropoff stop than the routed one.
  * <p>
- * The routed candidates list the preferred (routed) stop first; {@link DrtStopCandidates} holds only the alternatives,
+ * The routed candidates list the preferred (routed) stop first; {@link RequestStopCandidates} holds only the alternatives,
  * plus the walk durations of the preferred stops, which are the request's own from/to links.
  *
  * @author nkuehnel / MOIA
  */
-public final class DrtStopCandidatesFactory {
-	private DrtStopCandidatesFactory() {
+public final class RequestStopCandidatesFactory {
+	private RequestStopCandidatesFactory() {
 	}
 
 	/**
 	 * Single-person variant of {@link #fromRoutes(List, Network, boolean)}.
 	 */
-	public static Optional<DrtStopCandidates> fromRoute(Route route, Network network, boolean allowAlternativePickups) {
+	public static Optional<RequestStopCandidates> fromRoute(Route route, Network network, boolean allowAlternativePickups) {
 		return fromRoutes(List.of(route), network, allowAlternativePickups);
 	}
 
@@ -63,7 +63,7 @@ public final class DrtStopCandidatesFactory {
 	 * @return the candidates for a request with the routed (preferred) stops as its own from/to link, or empty if there
 	 * are no common alternatives or a route has no candidates or does not start/end at its preferred stops
 	 */
-	public static Optional<DrtStopCandidates> fromRoutes(List<Route> routes, Network network,
+	public static Optional<RequestStopCandidates> fromRoutes(List<Route> routes, Network network,
 			boolean allowAlternativePickups) {
 		Preconditions.checkArgument(!routes.isEmpty(), "at least one route is required");
 		List<RoutedStopCandidates> all = new ArrayList<>();
@@ -86,17 +86,18 @@ public final class DrtStopCandidatesFactory {
 			return Optional.empty(); // the group does not share its routed stops
 		}
 
-		List<DrtStopCandidate> access = allowAlternativePickups ?
-				alternatives(sharedByAll(all.stream().map(RoutedStopCandidates::access).toList()), network) :
-				List.of();
-		List<DrtStopCandidate> egress = alternatives(
-				sharedByAll(all.stream().map(RoutedStopCandidates::egress).toList()), network);
-		if (access.isEmpty() && egress.isEmpty()) {
+		// the preferred stop is shared by all (checked above), so it comes first, with the longest walk of the group
+		List<RequestStopCandidate> access = resolve(sharedByAll(all.stream().map(RoutedStopCandidates::access).toList()),
+				network);
+		List<RequestStopCandidate> egress = resolve(sharedByAll(all.stream().map(RoutedStopCandidates::egress).toList()),
+				network);
+		List<RequestStopCandidate> alternativeAccess = allowAlternativePickups ? access.subList(1, access.size()) : List.of();
+		List<RequestStopCandidate> alternativeEgress = egress.subList(1, egress.size());
+		if (alternativeAccess.isEmpty() && alternativeEgress.isEmpty()) {
 			return Optional.empty();
 		}
-		double accessWalk = all.stream().mapToDouble(c -> c.preferredAccess().walkDuration()).max().orElseThrow();
-		double egressWalk = all.stream().mapToDouble(c -> c.preferredEgress().walkDuration()).max().orElseThrow();
-		return Optional.of(new DrtStopCandidates(accessWalk, egressWalk, access, egress));
+		return Optional.of(new RequestStopCandidates(access.getFirst(), egress.getFirst(), alternativeAccess,
+				alternativeEgress));
 	}
 
 	/**
@@ -148,15 +149,13 @@ public final class DrtStopCandidatesFactory {
 	}
 
 	/**
-	 * @return the candidates without the first (preferred) one
+	 * @return the candidates with their links resolved in the network
 	 */
-	private static List<DrtStopCandidate> alternatives(List<Candidate> candidates, Network network) {
-		return candidates.subList(1, candidates.size())
-				.stream()
-				.map(candidate -> new DrtStopCandidate(
+	private static List<RequestStopCandidate> resolve(List<Candidate> candidates, Network network) {
+		return candidates.stream()
+				.map(candidate -> new RequestStopCandidate(candidate,
 						Preconditions.checkNotNull(network.getLinks().get(candidate.linkId()),
-								"Stop candidate link %s not in network", candidate.linkId()),
-						candidate.walkDuration()))
+								"Stop candidate link %s not in network", candidate.linkId())))
 				.toList();
 	}
 }

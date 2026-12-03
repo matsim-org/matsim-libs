@@ -1,5 +1,7 @@
 package org.matsim.contrib.drt.optimizer.insertion;
 
+import static org.matsim.contrib.drt.passenger.StopCandidatesTestUtils.candidate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -10,8 +12,9 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidate;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
+import org.matsim.contrib.drt.passenger.RequestStopCandidate;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
+import org.matsim.contrib.drt.passenger.StopCandidatesTestUtils;
 import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.testcases.fakes.FakeLink;
 
@@ -43,8 +46,8 @@ public class RequestVariantsTest {
 
 	@Test
 	void firstVariantIsTheRequestWithItsWalkingDurations() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 30,
-				List.of(new DrtStopCandidate(accessFar, 180)), List.of())).build();
+		DrtRequest request = builder().stopCandidates(candidates(60, 30,
+				List.of(candidate(accessFar, 180)), List.of())).build();
 
 		var variants = RequestVariants.of(request);
 		assertThat(variants).hasSize(2);
@@ -56,8 +59,8 @@ public class RequestVariantsTest {
 
 	@Test
 	void fartherPickupStop_laterEarliestStart_sameLatestArrival() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 30,
-				List.of(new DrtStopCandidate(accessFar, 180)), List.of())).build();
+		DrtRequest request = builder().stopCandidates(candidates(60, 30,
+				List.of(candidate(accessFar, 180)), List.of())).build();
 
 		var variant = RequestVariants.of(request).get(1);
 		DrtRequest v = variant.request();
@@ -82,8 +85,8 @@ public class RequestVariantsTest {
 
 	@Test
 	void nearerPickupStop_earlierEarliestStart() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 0,
-				List.of(new DrtStopCandidate(accessNear, 20)), List.of())).build();
+		DrtRequest request = builder().stopCandidates(candidates(60, 0,
+				List.of(candidate(accessNear, 20)), List.of())).build();
 
 		DrtRequest v = RequestVariants.of(request).get(1).request();
 		assertThat(v.getEarliestStartTime()).isEqualTo(EARLIEST - 40);
@@ -99,8 +102,8 @@ public class RequestVariantsTest {
 	@Test
 	void pickupStopsBeyondTheLatestPickupAreSkipped() {
 		// own stop reached at 1000, latest pickup 1600; departure at the origin 1000 - 60 = 940
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 0,
-				List.of(new DrtStopCandidate(accessFar, 60 + MAX_WAIT), new DrtStopCandidate(accessNear, 61 + MAX_WAIT)),
+		DrtRequest request = builder().stopCandidates(candidates(60, 0,
+				List.of(candidate(accessFar, 60 + MAX_WAIT), candidate(accessNear, 61 + MAX_WAIT)),
 				List.of())).build();
 
 		// accessFar: reached at 940 + 660 = 1600 = latest pickup -> kept (zero-length window)
@@ -113,8 +116,8 @@ public class RequestVariantsTest {
 
 	@Test
 	void fartherDropoffStop_earlierLatestArrival() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(0, 30, List.of(),
-				List.of(new DrtStopCandidate(egressFar, 130)))).build();
+		DrtRequest request = builder().stopCandidates(candidates(0, 30, List.of(),
+				List.of(candidate(egressFar, 130)))).build();
 
 		DrtRequest v = RequestVariants.of(request).get(1).request();
 		assertThat(v.getToLink()).isSameAs(egressFar);
@@ -125,8 +128,8 @@ public class RequestVariantsTest {
 
 	@Test
 	void allCombinations_sameLinkSkipped() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(0, 0,
-				List.of(new DrtStopCandidate(accessFar, 100)), List.of(new DrtStopCandidate(accessFar, 100)))).build();
+		DrtRequest request = builder().stopCandidates(candidates(0, 0,
+				List.of(candidate(accessFar, 100)), List.of(candidate(accessFar, 100)))).build();
 
 		// (from,to)=request, (from,accessFar), (accessFar,to); (accessFar,accessFar) is skipped
 		var variants = RequestVariants.of(request);
@@ -141,11 +144,11 @@ public class RequestVariantsTest {
 	 */
 	@Test
 	void candidatesOnTheSameLink_onlyFirstKept() {
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 30,
-				List.of(new DrtStopCandidate(from, 90), new DrtStopCandidate(accessFar, 100),
-						new DrtStopCandidate(accessFar, 150)),
-				List.of(new DrtStopCandidate(to, 50), new DrtStopCandidate(egressFar, 130),
-						new DrtStopCandidate(egressFar, 200)))).build();
+		DrtRequest request = builder().stopCandidates(candidates(60, 30,
+				List.of(candidate(from, 90), candidate(accessFar, 100),
+						candidate(accessFar, 150)),
+				List.of(candidate(to, 50), candidate(egressFar, 130),
+						candidate(egressFar, 200)))).build();
 
 		// pickup {from, accessFar} x dropoff {to, egressFar}
 		var variants = RequestVariants.of(request);
@@ -175,9 +178,9 @@ public class RequestVariantsTest {
 		// own stops without walking: departure at the origin 1000, latest arrival at the destination 1000 + 1800 = 2800;
 		// generous max wait, so that only the travel budget limits the variants
 		DrtRequest request = builder().constraints(new DrtRouteConstraints(MAX_TRAVEL, 3600, 3600, 300, 0, true))
-				.stopCandidates(new DrtStopCandidates(0, 0,
-				List.of(new DrtStopCandidate(accessFar, 1000), new DrtStopCandidate(accessNear, 1100)),
-				List.of(new DrtStopCandidate(egressFar, 800)))).build();
+				.stopCandidates(candidates(0, 0,
+				List.of(candidate(accessFar, 1000), candidate(accessNear, 1100)),
+				List.of(candidate(egressFar, 800)))).build();
 
 		// (accessFar, egressFar): earliest start 2000, latest arrival 2800 - 800 = 2000 -> no budget, skipped
 		// (accessNear, egressFar): earliest start 2100 > latest arrival 2000 -> skipped
@@ -191,8 +194,8 @@ public class RequestVariantsTest {
 	@Test
 	void copyOfRequestKeepsCandidates() {
 		// as in DrtRequestInsertionRetryQueue
-		DrtRequest request = builder().stopCandidates(new DrtStopCandidates(60, 30,
-				List.of(new DrtStopCandidate(accessFar, 180)), List.of())).build();
+		DrtRequest request = builder().stopCandidates(candidates(60, 30,
+				List.of(candidate(accessFar, 180)), List.of())).build();
 		DrtRequest copy = DrtRequest.newBuilder(request).build();
 		assertThat(copy.getStopCandidates()).isEqualTo(request.getStopCandidates());
 		assertThat(RequestVariants.of(copy)).hasSize(2);
@@ -200,9 +203,9 @@ public class RequestVariantsTest {
 
 	@Test
 	void negativeWalkDurationIsRejected() {
-		assertThatThrownBy(() -> new DrtStopCandidates(-1, 0, List.of(), List.of()))
+		assertThatThrownBy(() -> candidates(-1, 0, List.of(), List.of()))
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new DrtStopCandidate(accessFar, -1)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> candidate(accessFar, -1)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	private DrtRequest.Builder builder() {
@@ -214,6 +217,12 @@ public class RequestVariantsTest {
 				.toLink(to)
 				.earliestDepartureTime(EARLIEST)
 				.constraints(constraints);
+	}
+
+	private RequestStopCandidates candidates(double accessWalkDuration, double egressWalkDuration,
+			List<RequestStopCandidate> alternativeAccess, List<RequestStopCandidate> alternativeEgress) {
+		return StopCandidatesTestUtils.candidates(from, accessWalkDuration, to, egressWalkDuration, alternativeAccess,
+				alternativeEgress);
 	}
 
 	private static Link link(String id) {

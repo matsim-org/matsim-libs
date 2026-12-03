@@ -33,8 +33,8 @@ import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.Route;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
-import org.matsim.contrib.drt.passenger.DrtStopCandidatesFactory;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
+import org.matsim.contrib.drt.passenger.RequestStopCandidatesFactory;
 import org.matsim.contrib.drt.passenger.StopCandidatesTripMaterializer;
 import org.matsim.contrib.drt.prebooking.PrebookingManager.PersonLeg;
 import org.matsim.contrib.dvrp.optimizer.Request;
@@ -129,13 +129,13 @@ final class PendingStopChoices {
 	 *
 	 * @return the stop candidates of a new request for the given passengers and their routes, or empty
 	 */
-	Optional<DrtStopCandidates> stopCandidates(List<PersonLeg> personsLegs, List<Route> routes) {
-		if (!DrtStopCandidatesFactory.haveAlternatives(routes) || !personsLegs.stream()
+	Optional<RequestStopCandidates> stopCandidates(List<PersonLeg> personsLegs, List<Route> routes) {
+		if (!RequestStopCandidatesFactory.haveAlternatives(routes) || !personsLegs.stream()
 				.allMatch(p -> StopCandidatesTripMaterializer.hasSingleAccessAndEgressLeg(plan(p), p.leg()))) {
 			return Optional.empty();
 		}
 		boolean pickupMayChange = personsLegs.stream().map(Passenger::new).noneMatch(Passenger::hasLeftOrigin);
-		return DrtStopCandidatesFactory.fromRoutes(routes, network, pickupMayChange);
+		return RequestStopCandidatesFactory.fromRoutes(routes, network, pickupMayChange);
 	}
 
 	/**
@@ -143,7 +143,7 @@ final class PendingStopChoices {
 	 * activity end of this step is processed, so the passengers are held right away; holding after the step would come
 	 * too late.
 	 */
-	void add(double now, Id<Request> requestId, List<PersonLeg> personsLegs, DrtStopCandidates stopCandidates) {
+	void add(double now, Id<Request> requestId, List<PersonLeg> personsLegs, RequestStopCandidates stopCandidates) {
 		Pending request = new Pending(personsLegs.stream().map(Passenger::new).toList(),
 				!stopCandidates.alternativeAccess().isEmpty());
 		pending.put(requestId, request);

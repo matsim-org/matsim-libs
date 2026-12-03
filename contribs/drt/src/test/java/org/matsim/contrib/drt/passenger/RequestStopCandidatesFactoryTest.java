@@ -33,19 +33,19 @@ import org.matsim.contrib.drt.routing.DrtRoute;
 import org.matsim.contrib.dvrp.router.RoutedStopCandidates;
 
 /**
- * Tests {@link DrtStopCandidatesFactory}.
+ * Tests {@link RequestStopCandidatesFactory}.
  *
  * @author nkuehnel / MOIA
  */
-public class DrtStopCandidatesFactoryTest {
+public class RequestStopCandidatesFactoryTest {
 	// not static: other tests may reset the id caches, which invalidates the link lookup of a shared network
 	private final Network network = createNetwork();
 
 	@Test
-	void testDrtStopCandidatesReferToTheRoutedStops() {
+	void testRequestStopCandidatesReferToTheRoutedStops() {
 		Plan plan = routedPlan();
 
-		DrtStopCandidates c = DrtStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, true)
+		RequestStopCandidates c = RequestStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, true)
 				.orElseThrow();
 
 		assertThat(c.accessWalkDuration()).isEqualTo(300);
@@ -58,10 +58,19 @@ public class DrtStopCandidatesFactoryTest {
 	}
 
 	@Test
+	void testRoutedFormKeepsCoordinatesAndWalkDistances() {
+		// for one passenger, the candidates of the request are those of the route, with the links resolved
+		RequestStopCandidates c = RequestStopCandidatesFactory.fromRoute(drtLeg(routedPlan()).getRoute(), network, true)
+				.orElseThrow();
+
+		assertThat(c.toRouted()).isEqualTo(CANDIDATES);
+	}
+
+	@Test
 	void testNoAlternativePickupsIfAccessMayNotChange() {
 		Plan plan = routedPlan();
 
-		DrtStopCandidates c = DrtStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, false)
+		RequestStopCandidates c = RequestStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, false)
 				.orElseThrow();
 
 		assertThat(c.alternativeAccess()).isEmpty();
@@ -71,18 +80,18 @@ public class DrtStopCandidatesFactoryTest {
 	@Test
 	void testNoCandidatesWithoutAlternativesOrForAChangedRoute() {
 		DrtRoute withoutCandidates = new DrtRoute(Id.createLinkId("A"), Id.createLinkId("E"));
-		assertThat(DrtStopCandidatesFactory.fromRoute(withoutCandidates, network, true)).isEmpty();
+		assertThat(RequestStopCandidatesFactory.fromRoute(withoutCandidates, network, true)).isEmpty();
 
 		Plan plan = routedPlan();
 		drtLeg(plan).getRoute().setStartLinkId(Id.createLinkId("B"));
-		assertThat(DrtStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, true)).isEmpty();
+		assertThat(RequestStopCandidatesFactory.fromRoute(drtLeg(plan).getRoute(), network, true)).isEmpty();
 
 		// only pickup alternatives, but the pickup may not change any more
 		RoutedStopCandidates onlyPickupAlternatives = new RoutedStopCandidates(
 				List.of(candidate("A", 300, 250), candidate("B", 720, 600)), List.of(candidate("E", 120, 100)));
 		DrtRoute route = new DrtRoute(Id.createLinkId("A"), Id.createLinkId("E"));
 		route.setStopCandidates(onlyPickupAlternatives);
-		assertThat(DrtStopCandidatesFactory.fromRoute(route, network, false)).isEmpty();
+		assertThat(RequestStopCandidatesFactory.fromRoute(route, network, false)).isEmpty();
 	}
 
 	@Test
@@ -94,7 +103,7 @@ public class DrtStopCandidatesFactoryTest {
 				List.of(candidate("A", 400, 330), candidate("B", 600, 500)),
 				List.of(candidate("E", 100, 80))));
 
-		DrtStopCandidates c = DrtStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)
+		RequestStopCandidates c = RequestStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)
 				.orElseThrow();
 
 		assertThat(c.accessWalkDuration()).isEqualTo(400);
@@ -113,7 +122,7 @@ public class DrtStopCandidatesFactoryTest {
 		DrtRoute second = routeWith(new RoutedStopCandidates(
 				List.of(candidate("A", 300, 250), candidate("B", 900, 750)), List.of(candidate("E", 120, 100))));
 
-		DrtStopCandidates c = DrtStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)
+		RequestStopCandidates c = RequestStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)
 				.orElseThrow();
 
 		assertThat(c.alternativeAccess()).singleElement()
@@ -125,6 +134,6 @@ public class DrtStopCandidatesFactoryTest {
 		DrtRoute first = routeWith(CANDIDATES);
 		DrtRoute second = new DrtRoute(Id.createLinkId("A"), Id.createLinkId("E"));
 
-		assertThat(DrtStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)).isEmpty();
+		assertThat(RequestStopCandidatesFactory.fromRoutes(List.of(first, second), network, true)).isEmpty();
 	}
 }

@@ -1,5 +1,8 @@
 package org.matsim.contrib.drt.optimizer.insertion.extensive;
 
+import static org.matsim.contrib.drt.passenger.StopCandidatesTestUtils.candidate;
+import static org.matsim.contrib.drt.passenger.StopCandidatesTestUtils.candidates;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -14,6 +17,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionDetourTimeCalculator;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionGenerator;
@@ -23,8 +27,6 @@ import org.matsim.contrib.drt.optimizer.insertion.InsertionTestUtils;
 import org.matsim.contrib.drt.optimizer.insertion.RequestVariant;
 import org.matsim.contrib.drt.optimizer.insertion.RequestVariants;
 import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidate;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
 import org.matsim.contrib.dvrp.load.IntegerLoadType;
 import org.matsim.testcases.fakes.FakeLink;
 
@@ -32,15 +34,18 @@ import org.matsim.testcases.fakes.FakeLink;
  * Tests that the extensive insertion search calculates detour paths per request variant.
  */
 public class ExtensiveInsertionSearchTest {
+	private static final Link FROM = new FakeLink(Id.createLinkId("from"));
+	private static final Link TO = new FakeLink(Id.createLinkId("to"));
+
 	private final IntegerLoadType loadType = new IntegerLoadType("passengers");
 
 	@Test
 	void pathsAreCalculatedPerVariant() {
 		var request = DrtRequest.newBuilder()
-				.fromLink(new FakeLink(Id.createLinkId("from")))
-				.toLink(new FakeLink(Id.createLinkId("to")))
-				.stopCandidates(new DrtStopCandidates(0, 0,
-						List.of(new DrtStopCandidate(new FakeLink(Id.createLinkId("alt")), 60)), List.of()))
+				.fromLink(FROM)
+				.toLink(TO)
+				.stopCandidates(candidates(FROM, 0, TO, 0,
+						List.of(candidate(new FakeLink(Id.createLinkId("alt")), 60)), List.of()))
 				.build();
 		List<RequestVariant> variants = RequestVariants.of(request);
 		var vehicleEntry = mock(VehicleEntry.class);
@@ -133,10 +138,10 @@ public class ExtensiveInsertionSearchTest {
 
 	private static DrtRequest requestWithAlternativePickup() {
 		return DrtRequest.newBuilder()
-				.fromLink(new FakeLink(Id.createLinkId("from")))
-				.toLink(new FakeLink(Id.createLinkId("to")))
-				.stopCandidates(new DrtStopCandidates(0, 0,
-						List.of(new DrtStopCandidate(new FakeLink(Id.createLinkId("alt")), 60)), List.of()))
+				.fromLink(FROM)
+				.toLink(TO)
+				.stopCandidates(candidates(FROM, 0, TO, 0,
+						List.of(candidate(new FakeLink(Id.createLinkId("alt")), 60)), List.of()))
 				.build();
 	}
 }

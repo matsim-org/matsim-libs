@@ -54,7 +54,7 @@ public class DrtRequest implements PassengerRequest {
 	private final double latestStartTime;
 	private final double latestArrivalTime;
 
-	private final DrtStopCandidates stopCandidates;
+	private final RequestStopCandidates stopCandidates;
 
 	private DrtRequest(Builder builder) {
 		id = builder.id;
@@ -146,7 +146,7 @@ public class DrtRequest implements PassengerRequest {
 	/**
 	 * @return alternative pickup/dropoff stops the passenger accepts, if any
 	 */
-	public Optional<DrtStopCandidates> getStopCandidates() {
+	public Optional<RequestStopCandidates> getStopCandidates() {
 		return Optional.ofNullable(stopCandidates);
 	}
 
@@ -179,12 +179,12 @@ public class DrtRequest implements PassengerRequest {
 		private Link fromLink;
 		private Link toLink;
 		private DvrpLoad load;
-		private DrtStopCandidates stopCandidates;
+		private RequestStopCandidates stopCandidates;
 
 		private Builder() {
 		}
 
-		public Builder stopCandidates(DrtStopCandidates val) {
+		public Builder stopCandidates(RequestStopCandidates val) {
 			stopCandidates = val;
 			return this;
 		}

@@ -9,8 +9,10 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidate;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
+import org.matsim.contrib.drt.passenger.RequestStopCandidate;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
+
+import com.google.common.base.Preconditions;
 
 /**
  * Turns the stop candidates of a request into the request variants evaluated by the insertion search.
@@ -45,12 +47,13 @@ public final class RequestVariants {
 		if (candidates.isEmpty()) {
 			return List.of(RequestVariant.of(request));
 		}
-		DrtStopCandidates c = candidates.get();
+		RequestStopCandidates c = candidates.get();
 
-		List<DrtStopCandidate> access = firstPerLink(
-				new DrtStopCandidate(request.getFromLink(), c.accessWalkDuration()), c.alternativeAccess());
-		List<DrtStopCandidate> egress = firstPerLink(
-				new DrtStopCandidate(request.getToLink(), c.egressWalkDuration()), c.alternativeEgress());
+		Preconditions.checkArgument(c.preferredAccess().link().getId().equals(request.getFromLink().getId())
+						&& c.preferredEgress().link().getId().equals(request.getToLink().getId()),
+				"The preferred stop candidates must be the request's own from/to links");
+		List<RequestStopCandidate> access = firstPerLink(c.preferredAccess(), c.alternativeAccess());
+		List<RequestStopCandidate> egress = firstPerLink(c.preferredEgress(), c.alternativeEgress());
 
 		double departureAtOrigin = request.getEarliestStartTime() - c.accessWalkDuration();
 		double latestArrivalAtDestination = request.getLatestArrivalTime() + c.egressWalkDuration();
@@ -58,8 +61,8 @@ public final class RequestVariants {
 		List<RequestVariant> variants = new ArrayList<>();
 		for (int a = 0; a < access.size(); a++) {
 			for (int e = 0; e < egress.size(); e++) {
-				DrtStopCandidate pickup = access.get(a);
-				DrtStopCandidate dropoff = egress.get(e);
+				RequestStopCandidate pickup = access.get(a);
+				RequestStopCandidate dropoff = egress.get(e);
 				if (a == 0 && e == 0) {
 					variants.add(new RequestVariant(request, pickup.walkDuration(), dropoff.walkDuration(), 0));
 					continue;
@@ -90,12 +93,12 @@ public final class RequestVariants {
 		return List.copyOf(variants);
 	}
 
-	private static List<DrtStopCandidate> firstPerLink(DrtStopCandidate own, List<DrtStopCandidate> alternatives) {
-		List<DrtStopCandidate> candidates = new ArrayList<>(alternatives.size() + 1);
+	private static List<RequestStopCandidate> firstPerLink(RequestStopCandidate own, List<RequestStopCandidate> alternatives) {
+		List<RequestStopCandidate> candidates = new ArrayList<>(alternatives.size() + 1);
 		Set<Id<Link>> links = new HashSet<>();
 		candidates.add(own);
 		links.add(own.link().getId());
-		for (DrtStopCandidate candidate : alternatives) {
+		for (RequestStopCandidate candidate : alternatives) {
 			if (links.add(candidate.link().getId())) {
 				candidates.add(candidate);
 			}
