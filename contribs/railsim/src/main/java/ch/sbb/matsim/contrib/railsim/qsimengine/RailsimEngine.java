@@ -414,7 +414,12 @@ final class RailsimEngine implements Steppable {
 
 		double reserveDist = RailsimCalc.calcReservationDistance(state, resources.getLink(state.headLink));
 
-		DispositionResponse response = disposition.requestNextSegment(time, state, reserveDist);
+		// Request the safety distance on top of the required stopping distance: the train drives up to the end
+		// of the window it is granted, so a window ending exactly at the stopping distance leaves no room for
+		// the next reservation.
+		double requestDist = reserveDist + SAFETY_DIST;
+
+		DispositionResponse response = disposition.requestNextSegment(time, state, requestDist);
 
 		// Disposition assigned a detour
 		if (state.pt != null && response.detour() != null) {
@@ -438,18 +443,18 @@ final class RailsimEngine implements Steppable {
 			));
 
 			// reserve the assigned links from the detour
-			response = disposition.requestNextSegment(time, state, reserveDist);
+			response = disposition.requestNextSegment(time, state, requestDist);
 		}
 
 		state.approvedDist = response.approvedDist();
 
 		assert FuzzyUtils.greaterEqualThan(state.approvedDist, 0) : "Approved distance must be positive, but was " + response.approvedDist();
 
-		// Stop when the approved distance is not enough
-		if (FuzzyUtils.lessThan(state.approvedDist, reserveDist + SAFETY_DIST))
-			state.approvedSpeed = 0;
-		else
-			state.approvedSpeed = response.approvedSpeed();
+		// The disposition returns approved speed 0 exactly when the train has to stop at the end of the window,
+		// i.e. when a link of the requested segment is only partially reserved. A stop derived from the granted
+		// distance instead fires whenever the window ends less than SAFETY_DIST beyond the required stopping
+		// distance, which happens on the open line with short links: the train braked for a stop that does not exist.
+		state.approvedSpeed = response.approvedSpeed();
 
 		// Return whether the train has to stop
 		return state.approvedSpeed != 0;
@@ -812,11 +817,65 @@ final class RailsimEngine implements Steppable {
 
 		TrainState state = event.state;
 
+		updatePosition(time, event);
+
+		RailLink tailLink = resources.getLink(state.tailLink);
+
+		// Forced position updates can make a queued leave-link event stale, i.e. the tail may be before or
+		// beyond the end of its link. While it is beyond, the distance past the boundary is its position on
+		// the next link, and every link that is really left has to be released.
+		List<RailLink> released = new ArrayList<>(1);
+		while (!FuzzyUtils.lessThan(state.tailPosition, tailLink.length)) {
+
+			RailLink nextTailLink = nextTailLink(state);
+			Objects.requireNonNull(nextTailLink, () -> "Could not find next link in route " + state.tailLink);
+
+			createEvent(new RailsimTrainLeavesLinkEvent(time, state.driver.getVehicle().getId(), state.tailLink));
+
+			// Positions within the tolerance of the boundary are the boundary (see FuzzyUtils), everything
+			// beyond it is the tail's position on the next link.
+			double overshoot = FuzzyUtils.greaterThan(state.tailPosition, tailLink.length)
+				? state.tailPosition - tailLink.length : 0;
+			state.tailLink = nextTailLink.getLinkId();
+			state.tailPosition = overshoot;
+
+			released.add(tailLink);
+
+			// The next tail link can be the same link: a new route usually starts on the link where the previous
+			// one ended (see nextTailLink). Its position has been reduced above, so the loop has to stop here.
+			if (Objects.equals(state.tailLink, tailLink.getLinkId()))
+				break;
+
+			tailLink = nextTailLink;
+		}
+
+		assert RailsimCalc.checkTrainLength(state) : String.format("Train %s length incorrect at t=%.2f, link=%s", state.driver.getId(), time, state.headLink);
+
+		decideTargetSpeed(event, state);
+
+		decideNextUpdate(event);
+
+		for (RailLink link : released) {
+			if (link.minimumHeadwayTime == 0)
+				unblockTrack(time, state, link);
+			else
+				updateQueue.add(new UpdateEvent(state, link, time));
+		}
+	}
+
+	/**
+	 * Next link of the tail in the route, or in the previous route across a circulation boundary.
+	 */
+	private RailLink nextTailLink(TrainState state) {
+
 		RailLink nextTailLink = null;
-		// Find the next link in the route
+		// Find the next link in the route. The tail is at most one train length behind the head, so the
+		// nearest occurrence of the tail link is the one the tail is on, unless the route returns to that
+		// link within less than one train length.
 		for (int i = state.routeIdx; i >= 1; i--) {
 			if (state.route.get(i - 1).getLinkId().equals(state.tailLink)) {
 				nextTailLink = state.route.get(i);
+				break;
 			}
 		}
 
@@ -826,38 +885,11 @@ final class RailsimEngine implements Steppable {
 				if (state.previousRoute.get(i).getLinkId().equals(state.tailLink)) {
 					// Use next link from current route if it is the last
 					nextTailLink = i == state.previousRoute.size() - 1 ? state.route.getFirst() : state.previousRoute.get(i + 1);
+					break;
 				}
 			}
 
-		Objects.requireNonNull(nextTailLink, () -> "Could not find next link in route " + state.tailLink);
-
-		updatePosition(time, event);
-
-		RailLink tailLink = resources.getLink(state.tailLink);
-
-		// Forced position updates can make a queued leave-link event stale before the tail reaches the boundary.
-		if (FuzzyUtils.lessThan(state.tailPosition, tailLink.length)) {
-			assert RailsimCalc.checkTrainLength(state) : String.format("Train %s length incorrect at t=%.2f, link=%s", state.driver.getId(), time, state.tailLink);
-			decideTargetSpeed(event, state);
-			decideNextUpdate(event);
-			return;
-		}
-
-		createEvent(new RailsimTrainLeavesLinkEvent(time, state.driver.getVehicle().getId(), state.tailLink));
-
-		state.tailLink = nextTailLink.getLinkId();
-		state.tailPosition = 0;
-
-		assert RailsimCalc.checkTrainLength(state) : String.format("Train %s length incorrect at t=%.2f, link=%s", state.driver.getId(), time, state.headLink);
-
-		decideTargetSpeed(event, state);
-
-		decideNextUpdate(event);
-
-		if (tailLink.minimumHeadwayTime == 0)
-			unblockTrack(time, state, tailLink);
-		else
-			updateQueue.add(new UpdateEvent(state, tailLink, time));
+		return nextTailLink;
 	}
 
 	/**
@@ -1071,7 +1103,7 @@ final class RailsimEngine implements Steppable {
 		if (!state.isRouteAtEnd() && !event.isAwaitingReservation()) {
 
 			// Check first if more distance than for the next stop is needed
-			double nextStop = RailsimCalc.calcDistToNextStop(state, currentLink);
+			double nextStop = distToNextStop(state);
 
 			if (!FuzzyUtils.equals(state.approvedDist, nextStop)) {
 				double requiredDist = RailsimCalc.calcReservationDistance(state, currentLink);
@@ -1147,6 +1179,18 @@ final class RailsimEngine implements Steppable {
 		assert Double.isFinite(event.plannedTime) : "Planned update time must be finite, but was " + event.plannedTime;
 		assert event.plannedTime >= state.timestamp : "Planned time must be after current time";
 
+	}
+
+	/**
+	 * Distance from the head to the end of the next stop link. {@link RailsimCalc#calcDistToNextStop} only
+	 * looks ahead of the head link, so a train that is already running along its stop link reports the stop
+	 * after that one instead.
+	 */
+	private double distToNextStop(TrainState state) {
+		RailLink head = resources.getLink(state.headLink);
+		if (state.isStop(state.headLink))
+			return head.length - state.headPosition;
+		return RailsimCalc.calcDistToNextStop(state, head);
 	}
 
 	/**
@@ -1266,13 +1310,13 @@ final class RailsimEngine implements Steppable {
 
 		double maxSpeed = resources.getLink(state.headLink).getAllowedFreespeed(state.driver);
 
-		// get minium allowed speed on all links occupied by the train
-		for (int i = state.routeIdx - 1; i >= 0; i--) {
+		// get minium allowed speed on all links occupied by the train, i.e. the vehicle length measured
+		// back from the head. The tail link is only bookkeeping and can lag behind the real tail.
+		double back = state.headPosition;
+		for (int i = state.routeIdx - 2; i >= 0 && FuzzyUtils.lessThan(back, state.train.length()); i--) {
 			RailLink link = state.route.get(i);
 			maxSpeed = Math.min(maxSpeed, link.getAllowedFreespeed(state.driver));
-			if (link.getLinkId().equals(state.tailLink)) {
-				break;
-			}
+			back += link.length;
 		}
 
 		return maxSpeed;
