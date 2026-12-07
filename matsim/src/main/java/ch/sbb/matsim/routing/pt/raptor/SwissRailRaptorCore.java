@@ -73,6 +73,9 @@ public class SwissRailRaptorCore {
 
     private final static int TIME_UNDEFINED = Integer.MIN_VALUE;
 
+    // both qsim and dsim let you only use departures *after* the second you arrive
+	private final static int BOARDING_MARGIN = 1;
+
     SwissRailRaptorCore(SwissRailRaptorData data, RaptorInVehicleCostCalculator inVehicleCostCalculator, RaptorTransferCostCalculator transferCostCalculator) {
         this.data = data;
         this.arrivalPathPerRouteStop = new PathElement[data.countRouteStops];
@@ -187,7 +190,7 @@ public class SwissRailRaptorCore {
                 RRoute route = this.data.routes[routeStop.transitRouteIndex];
                 int depOffset = routeStop.departureOffset;
 
-                int departureIndex = findNextDepartureIndex(route, routeStop, arrivalTime);
+                int departureIndex = findNextDepartureIndex(route, routeStop, arrivalTime + BOARDING_MARGIN);
                 if (departureIndex >= 0) {
                     int nextDepartureTimeAtStop = this.data.departures[departureIndex] + depOffset;
                     int waitingTime = nextDepartureTimeAtStop - arrivalTime;
@@ -694,7 +697,7 @@ public class SwissRailRaptorCore {
 
             int agentFirstArrivalTime = boardingPE.arrivalTime;
             int currentBoardingRouteStopIndex = firstRouteStopIndex;
-            int currentDepartureIndex = findNextDepartureIndex(route, firstRouteStop, agentFirstArrivalTime);
+            int currentDepartureIndex = findNextDepartureIndex(route, firstRouteStop, agentFirstArrivalTime + BOARDING_MARGIN);
 
             if (currentDepartureIndex >= 0) {
 				firstRouteStopIndex = exploreRoute(parameters, person, transferProvider,
@@ -786,7 +789,7 @@ public class SwissRailRaptorCore {
 				// check if we can depart also with better cost, if yes, switch to that other connection
 				PathElement alternativeBoardingPE = this.arrivalPathPerRouteStop[toRouteStopIndex];
 				int alternativeAgentFirstArrivalTime = alternativeBoardingPE.arrivalTime;
-				int alternativeDepartureIndex = findNextDepartureIndex(route, toRouteStop, alternativeAgentFirstArrivalTime);
+				int alternativeDepartureIndex = findNextDepartureIndex(route, toRouteStop, alternativeAgentFirstArrivalTime + BOARDING_MARGIN);
 				if (alternativeDepartureIndex >= 0) {
 					int alternativeDepartureTime = this.data.departures[alternativeDepartureIndex];
 					int alternativeVehicleArrivalTime = alternativeDepartureTime + toRouteStop.arrivalOffset;
