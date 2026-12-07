@@ -59,8 +59,11 @@ import org.matsim.testcases.MatsimTestUtils;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class RepeatedMultipleShipmentsCompleteLSPMobsimTest {
+	private static final Logger log = LogManager.getLogger(RepeatedMultipleShipmentsCompleteLSPMobsimTest.class);
 
 	@RegisterExtension
 	public final MatsimTestUtils utils = new MatsimTestUtils();
@@ -206,13 +209,9 @@ public class RepeatedMultipleShipmentsCompleteLSPMobsimTest {
 		distributionBuilder.setResource(distributionResource);
 		LogisticChainElement distributionElement = distributionBuilder.build();
 
-		collectionElement.connectWithNextElement(firstHubElement);
-		firstHubElement.connectWithNextElement(mainRunElement);
-		mainRunElement.connectWithNextElement(secondHubElement);
-		secondHubElement.connectWithNextElement(distributionElement);
 
-		final Id<LogisticChain> chainId = Id.create("SolutionId", LogisticChain.class);
-		LogisticChain completeSolution  = LSPUtils.LogisticChainBuilder.newInstance(chainId)
+		final Id<LogisticChain> chainId = Id.create("ChainId", LogisticChain.class);
+		LogisticChain completeChain  = LSPUtils.LogisticChainBuilder.newInstance(chainId)
 				.addLogisticChainElement(collectionElement)
 				.addLogisticChainElement(firstHubElement)
 				.addLogisticChainElement(mainRunElement)
@@ -223,7 +222,7 @@ public class RepeatedMultipleShipmentsCompleteLSPMobsimTest {
 		InitialShipmentAssigner assigner = ResourceImplementationUtils.createSingleLogisticChainShipmentAssigner();
 		LSPPlan completePlan = LSPUtils.createLSPPlan();
 		completePlan.setInitialShipmentAssigner(assigner);
-		completePlan.addLogisticChain(completeSolution);
+		completePlan.addLogisticChain(completeChain);
 
 		LSPUtils.LSPBuilder completeLSPBuilder = LSPUtils.LSPBuilder.getInstance(Id.create("CollectionLSP", LSP.class));
 		completeLSPBuilder.setInitialPlan(completePlan);
@@ -283,6 +282,7 @@ public class RepeatedMultipleShipmentsCompleteLSPMobsimTest {
 			TimeWindow startTimeWindow = TimeWindow.newInstance(0, (24 * 3600));
 			builder.setStartTimeWindow(startTimeWindow);
 			builder.setDeliveryServiceTime(capacityDemand * 60);
+			builder.setPickupServiceTime(capacityDemand * 60);
 			LspShipment shipment = builder.build();
 			completeLSP.assignShipmentToLspPlan(shipment);
 		}
@@ -322,16 +322,18 @@ public class RepeatedMultipleShipmentsCompleteLSPMobsimTest {
 				for (LspShipmentPlanElement scheduleElement : scheduleElements) {
 					LspShipmentPlanElement logElement = logElements.get(scheduleElements.indexOf(scheduleElement));
 					if (!scheduleElement.getElementType().equals(logElement.getElementType())) {
-						System.out.println(scheduleElement.getElementType());
-						System.out.println(logElement.getElementType());
+						log.info(scheduleElement.getElementType());
+						log.info(logElement.getElementType());
 						for (int j = 0; j < LspShipmentUtils.getOrCreateShipmentPlan(completeLSP.getSelectedPlan(), shipment.getId()).getPlanElements().size(); j++) {
-							System.out.println("Scheduled: " + scheduleElements.get(j).getLogisticChainElement().getId() + "  " + scheduleElements.get(j).getResourceId() + "  " + scheduleElements.get(j).getElementType() + " Start: " + scheduleElements.get(j).getStartTime() + " End: " + scheduleElements.get(j).getEndTime());
+							log.info("Scheduled: " + scheduleElements.get(j).getLogisticChainElement().getId() + "  " + scheduleElements.get(j).getResourceId() + "  " + scheduleElements.get(j).getElementType() + " Start: " + scheduleElements.get(j).getStartTime() + " End: " + scheduleElements.get(j).getEndTime());
 						}
-						System.out.println();
+							log.info("Scheduled:");
+
 						for (int j = 0; j < shipment.getShipmentLog().getPlanElements().size(); j++) {
-							System.out.println("Logged: " + logElements.get(j).getLogisticChainElement().getId() + "  " + logElements.get(j).getResourceId() + "  " + logElements.get(j).getElementType() + " Start: " + logElements.get(j).getStartTime() + " End: " + logElements.get(j).getEndTime());
+							log.info("Logged: " + logElements.get(j).getLogisticChainElement().getId() + "  " + logElements.get(j).getResourceId() + "  " + logElements.get(j).getElementType() + " Start: " + logElements.get(j).getStartTime() + " End: " + logElements.get(j).getEndTime());
 						}
-						System.out.println();
+							log.info("Logged:");
+
 					}
 
 					assertEquals(scheduleElement.getElementType(), logElement.getElementType());

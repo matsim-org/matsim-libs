@@ -39,6 +39,8 @@
 		<osmosis.version>0.49.2</osmosis.version>
 		<jts.version>1.20.0</jts.version>
 		<guice.version>7.0.0</guice.version>
+		<!-- Guice's own shaded ASM is outdated, so we use the "classes" classifier of Guice and provide ASM ourselves. -->
+		<asm.version>9.10.1</asm.version>
 		<jackson.version>2.22.3</jackson.version>
 		<fory.version>1.7.7</fory.version>
 		<jogl.version>2.6.0</jogl.version>
@@ -111,6 +113,23 @@
 	<!-- Some commonly used dependencies with fixed versions, please try to avoid replicating the versions in other poms -->
 	<dependencyManagement>
 		<dependencies>
+			<!-- GeoTools (via gt-metadata) declares these as the range [2.15.0,3.0.0). Resolving a range needs remote
+			     maven-metadata.xml, which intermittently fails in CI ("No versions available"). Pin to the version the range resolves to. -->
+			<dependency>
+				<groupId>org.eclipse.emf</groupId>
+				<artifactId>org.eclipse.emf.common</artifactId>
+				<version>2.15.0</version>
+			</dependency>
+			<dependency>
+				<groupId>org.eclipse.emf</groupId>
+				<artifactId>org.eclipse.emf.ecore</artifactId>
+				<version>2.15.0</version>
+			</dependency>
+			<dependency>
+				<groupId>org.eclipse.emf</groupId>
+				<artifactId>org.eclipse.emf.ecore.xmi</artifactId>
+				<version>2.15.0</version>
+			</dependency>
 			<dependency>
 				<groupId>com.google.code.findbugs</groupId>
 				<artifactId>jsr305</artifactId>
@@ -125,7 +144,13 @@
 			<dependency>
 				<groupId>com.google.inject</groupId>
 				<artifactId>guice</artifactId>
+				<classifier>classes</classifier>
 				<version>${guice.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.ow2.asm</groupId>
+				<artifactId>asm</artifactId>
+				<version>${asm.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>jakarta.annotation</groupId>

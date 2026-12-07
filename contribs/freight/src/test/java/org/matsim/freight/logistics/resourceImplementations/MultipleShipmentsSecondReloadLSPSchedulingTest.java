@@ -51,7 +51,7 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
-import static org.matsim.freight.logistics.LSPConstants.*;
+import static org.matsim.freight.logistics.shipment.LspShipmentPlanElement.ElementType.*;
 
 public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 	private LSP lsp;
@@ -172,23 +172,20 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 		secondHubElement = secondHubElementBuilder.build();
 
 
-		collectionElement.connectWithNextElement(firstHubElement);
-		firstHubElement.connectWithNextElement(mainRunElement);
-		mainRunElement.connectWithNextElement(secondHubElement);
 
 
-		Id<LogisticChain> solutionId = Id.create("SolutionId", LogisticChain.class);
-		LSPUtils.LogisticChainBuilder completeSolutionBuilder = LSPUtils.LogisticChainBuilder.newInstance(solutionId);
-		completeSolutionBuilder.addLogisticChainElement(collectionElement);
-		completeSolutionBuilder.addLogisticChainElement(firstHubElement);
-		completeSolutionBuilder.addLogisticChainElement(mainRunElement);
-		completeSolutionBuilder.addLogisticChainElement(secondHubElement);
-		LogisticChain completeSolution = completeSolutionBuilder.build();
+		Id<LogisticChain> chainId = Id.create("ChainId", LogisticChain.class);
+		LSPUtils.LogisticChainBuilder completeChainBuilder = LSPUtils.LogisticChainBuilder.newInstance(chainId);
+		completeChainBuilder.addLogisticChainElement(collectionElement);
+		completeChainBuilder.addLogisticChainElement(firstHubElement);
+		completeChainBuilder.addLogisticChainElement(mainRunElement);
+		completeChainBuilder.addLogisticChainElement(secondHubElement);
+		LogisticChain completeChain = completeChainBuilder.build();
 
 		InitialShipmentAssigner assigner = ResourceImplementationUtils.createSingleLogisticChainShipmentAssigner();
 		LSPPlan completePlan = LSPUtils.createLSPPlan();
 		completePlan.setInitialShipmentAssigner(assigner);
-		completePlan.addLogisticChain(completeSolution);
+		completePlan.addLogisticChain(completeChain);
 
 		LSPUtils.LSPBuilder completeLSPBuilder = LSPUtils.LSPBuilder.getInstance(Id.create("CollectionLSP", LSP.class));
 		completeLSPBuilder.setInitialPlan(completePlan);
@@ -244,6 +241,7 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 			TimeWindow startTimeWindow = TimeWindow.newInstance(0, (24 * 3600));
 			builder.setStartTimeWindow(startTimeWindow);
 			builder.setDeliveryServiceTime(capacityDemand * 60);
+			builder.setPickupServiceTime(capacityDemand * 60);
 			LspShipment shipment = builder.build();
 			lsp.assignShipmentToLspPlan(shipment);
 		}
@@ -358,7 +356,7 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 				LogisticChainElement element = entry.getValue().logisticChainElement;
 				assertSame(service.getServiceLinkId(), shipment.getFrom());
 				assertEquals(service.getCapacityDemand(), shipment.getSize());
-				assertEquals(service.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
+				assertEquals(service.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
 				boolean handledByTranshipmentHub = false;
 				for (LogisticChainElement clientElement :
 					reloadEventHandler.getTranshipmentHub().getClientElements()) {
@@ -408,23 +406,23 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 			ArrayList<LSPSimulationTracker<LspShipment>> eventHandlers = new ArrayList<>(shipment.getSimulationTrackers());
 			ArrayList<LspShipmentPlanElement> planElements = new ArrayList<>(LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), shipment.getId()).getPlanElements().values());
 			planElements.sort(LspShipmentUtils.createShipmentPlanElementComparator());
-			ArrayList<LogisticChainElement> solutionElements = new ArrayList<>(lsp.getSelectedPlan().getLogisticChains().iterator().next().getLogisticChainElements());
+			ArrayList<LogisticChainElement> chainElements = new ArrayList<>(lsp.getSelectedPlan().getLogisticChains().iterator().next().getLogisticChainElements());
 			ArrayList<LSPResource> resources = new ArrayList<>(lsp.getResources());
 
 			//CollectionTourEnd
 			{
 				assertInstanceOf(LSPTourEndEventHandler.class, eventHandlers.getFirst());
 				LSPTourEndEventHandler collectionEndHandler = (LSPTourEndEventHandler) eventHandlers.getFirst();
-				CarrierService carrierService = (CarrierService) collectionEndHandler.getCarrierService();
+				CarrierService carrierService = collectionEndHandler.getCarrierService();
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
+				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
 				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
 				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(2).getLogisticChainElement());
-				assertSame(collectionEndHandler.getLogisticChainElement(), solutionElements.getFirst());
+				assertSame(collectionEndHandler.getLogisticChainElement(), chainElements.getFirst());
 				assertSame(collectionEndHandler.getLspShipment(), shipment);
 				assertSame(collectionEndHandler.getResourceId(), planElements.get(0).getResourceId());
 				assertSame(collectionEndHandler.getResourceId(), planElements.get(1).getResourceId());
@@ -435,16 +433,16 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 			{//CollectionServiceEnd
 				assertInstanceOf(CollectionJobEventHandler.class, eventHandlers.get(1));
 				CollectionJobEventHandler collectionServiceHandler = (CollectionJobEventHandler) eventHandlers.get(1);
-				CarrierService carrierService = (CarrierService) collectionServiceHandler.getCarrierService();
+				CarrierService carrierService = collectionServiceHandler.getCarrierService();
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
+				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
 				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
 				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(collectionServiceHandler.getElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(collectionServiceHandler.getElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(collectionServiceHandler.getElement(), planElements.get(2).getLogisticChainElement());
-				assertSame(collectionServiceHandler.getElement(), solutionElements.getFirst());
+				assertSame(collectionServiceHandler.getElement(), chainElements.getFirst());
 				assertSame(collectionServiceHandler.getLspShipment(), shipment);
 				assertSame(collectionServiceHandler.getResourceId(), planElements.get(0).getResourceId());
 				assertSame(collectionServiceHandler.getResourceId(), planElements.get(1).getResourceId());
@@ -464,7 +462,7 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());
-				assertSame(mainRunStartHandler.getLogisticChainElement(), solutionElements.get(2));
+				assertSame(mainRunStartHandler.getLogisticChainElement(), chainElements.get(2));
 				assertSame(mainRunStartHandler.getLspShipment(), shipment);
 				assertSame(mainRunStartHandler.getResourceId(), planElements.get(4).getResourceId());
 				assertSame(mainRunStartHandler.getResourceId(), planElements.get(5).getResourceId());
@@ -475,7 +473,7 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 			{//MainRunEnd
 				assertInstanceOf(LSPTourEndEventHandler.class, eventHandlers.get(3));
 				LSPTourEndEventHandler mainRunEndHandler = (LSPTourEndEventHandler) eventHandlers.get(3);
-				CarrierService carrierService = (CarrierService) mainRunEndHandler.getCarrierService();
+				CarrierService carrierService = mainRunEndHandler.getCarrierService();
 				assertSame(carrierService.getServiceLinkId(), toLinkId);
 				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
@@ -484,7 +482,7 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());
-				assertSame(mainRunEndHandler.getLogisticChainElement(), solutionElements.get(2));
+				assertSame(mainRunEndHandler.getLogisticChainElement(), chainElements.get(2));
 				assertSame(mainRunEndHandler.getLspShipment(), shipment);
 				assertSame(mainRunEndHandler.getResourceId(), planElements.get(4).getResourceId());
 				assertSame(mainRunEndHandler.getResourceId(), planElements.get(5).getResourceId());
@@ -493,8 +491,8 @@ public class MultipleShipmentsSecondReloadLSPSchedulingTest {
 			}
 		}
 
-		for (LogisticChain solution : lsp.getSelectedPlan().getLogisticChains()) {
-			for (LogisticChainElement element : solution.getLogisticChainElements()) {
+		for (LogisticChain chain : lsp.getSelectedPlan().getLogisticChains()) {
+			for (LogisticChainElement element : chain.getLogisticChainElements()) {
 				assertTrue(element.getIncomingShipments().getLspShipmentsWTime().isEmpty());
 				if (element.getNextElement() != null) {
 					assertTrue(element.getOutgoingShipments().getLspShipmentsWTime().isEmpty());
