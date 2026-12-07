@@ -1,3 +1,4 @@
+// Package name "SelectLinkAnalysis" violates Java naming conventions; use lower case
 package org.matsim.simwrapper.SelectLinkAnalysis;
 
 import org.apache.hadoop.conf.Configuration;
@@ -34,17 +35,20 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 	private final static Logger log = LogManager.getLogger(DbEventHandler.class);
 	private final Map<String, AgentState> agentStates = new HashMap<>();
 	private final Map<Id<Vehicle>, Map<Id<Person>, String>> vehicleToPersonMap = new HashMap<>();
+	// modeToPersonMap is never used -> remove // DR20261211
 	private final Map<Id<Person>, String> modeToPersonMap = new HashMap<>();
 
 	// DuckDB needs a number of rows - doesn't work correctly when bytes are specified instead.
 	// default duckdb size - 122880 row group size
 
+	// primitive int, but the constructor receives a nullable Integer. --rowGroupSize is optional
+	// and no default is defined
 	int rowGroupSize;
 
-	ParquetWriter<Group> writerLinkTraversals;
-	ParquetWriter<Group> writerLegSequences;
-	Configuration conf = new Configuration();
-	FileSystem fs = FileSystem.get(new Configuration());
+	private final ParquetWriter<Group> writerLinkTraversals;
+	private final ParquetWriter<Group> writerLegSequences;
+	private final Configuration conf = new Configuration();
+	private final FileSystem fs = FileSystem.get(new Configuration());
 
 	String schemaStringTraversals = """
             message link-traversals {
@@ -111,6 +115,7 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 			.build();
 	}
 
+	// use record instead map with one entry
 	@Override
 	public void handleEvent(VehicleEntersTrafficEvent event) {
 		vehicleToPersonMap.put(event.getVehicleId(), Map.of(event.getPersonId(), event.getNetworkMode()));
@@ -118,9 +123,12 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 
 	@Override
 	public void handleEvent(LinkEnterEvent event) {
+		// this is fragile. track transit drivers (TransitDriverStartsEvent) instead
 		if (event.getVehicleId().toString().contains("pt")) return;
 
+		// use record, see above
 		Map<Id<Person>, String> personIdAndMode = vehicleToPersonMap.get(event.getVehicleId());
+		// what are we testing here?
 		if (personIdAndMode.keySet() == null ||  personIdAndMode.values() == null  || personIdAndMode.keySet().size() != 1 || personIdAndMode.values().toArray().length != 1) return;
 
 		Id<Person> personId = personIdAndMode.keySet().iterator().next();
@@ -129,6 +137,8 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 		AgentState state = agentStates.get(personId.toString());
 		if (state == null) return;
 
+		// because you use LinkEnterEvent only, the first link of each leg is missing
+		// (VehicleEntersTrafficEvent)
 		state.legSequence.add(event.getLinkId().toString());
 
 		try {
@@ -171,6 +181,9 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 			throw new RuntimeException(ex);
 		}
 
+		// increase the leg-index before return, otherwise it is only increased
+		// for network-legs. This makes it hard to debug (leg-index here might differ from
+		// that in the original plan)
 		state.legIndex++;
 		if (!StageActivityTypeIdentifier.isStageActivity(event.getActType())) {
 			state.tripIndex++;
@@ -178,6 +191,7 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 		state.legSequence.clear();
 	}
 
+	// Empty handlers - Remove ?
 	@Override public void handleEvent(PersonDepartureEvent event) {}
 	@Override public void handleEvent(PersonArrivalEvent event) {}
 
@@ -218,6 +232,7 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 					"(FORMAT PARQUET, CODEC 'ZSTD'" + rowGroupClause + ")"
 			);
 
+			// do not hard-code last hour but use simulationEndTime instead?! Is this here available?
 			for (int hour = 0; hour < 35; hour++) {
 				String hourDir = partitionDirParquet + "/hour-" + hour;
 				fs.mkdirs(new Path(hourDir));
@@ -248,7 +263,7 @@ public class DbEventHandler implements LinkEnterEventHandler, PersonDepartureEve
 	}
 
 	public void finish() throws IOException {
-
+		// close writer
 		writerLinkTraversals.close();
 		writerLegSequences.close();
 

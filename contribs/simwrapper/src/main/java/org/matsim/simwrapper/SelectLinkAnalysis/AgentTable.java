@@ -39,6 +39,7 @@ public class AgentTable {
 	}
 	public void run() throws IOException, SQLException {
 
+		// this assumes that every attribute has the same type, doesn't check for null // DR20261211
 		Map<String, Object> attributes = new LinkedHashMap<>();
 		for (Person person : this.population.getPersons().values()) {
 			for (Map.Entry<String, Object> entry : person.getAttributes().getAsMap().entrySet()) {
@@ -48,6 +49,7 @@ public class AgentTable {
 		String parquetSchemaString = generateParquetSchema("persons", attributes);
 
 		this.schemaAgents = MessageTypeParser.parseMessageType(parquetSchemaString);
+		// listSchemaAgents is never read  -> do we need this? // DR20261211
 		this.listSchemaAgents = schemaAgents.getPaths().stream().flatMap(Arrays::stream).toList();
 		SimpleGroupFactory factoryAgents = new SimpleGroupFactory(this.schemaAgents);
 
@@ -68,6 +70,7 @@ public class AgentTable {
 				.withDictionaryEncoding(true)
 				.build();
 		} catch (IOException e) {
+			// shouldn't we throw an exception here? // DR20261211
 			log.error("Failed to open parquet file", e);
 		}
 
@@ -102,6 +105,7 @@ public class AgentTable {
 	}
 
 
+	// Dead code  -> remove? // DR20261211
 	private static String toSqlType(Object value) {
 		if (value instanceof Integer)        return "INT";
 		if (value instanceof String)           return "BIGINT";
@@ -157,6 +161,7 @@ public class AgentTable {
 		}
 	}
 
+	// Connection is never closed
 	public void createAgentsComparisonDatasets() throws SQLException, IOException {
 		Connection duckConn = DriverManager.getConnection("jdbc:duckdb:");
 

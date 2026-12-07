@@ -30,6 +30,7 @@ public final class SelectLinkAnalysis extends VizMap<SelectLinkAnalysis> {
 		super(name);
 	}
 
+	// this sets nothing
 	public String setNetwork(String file) {
 		return file;
 	}

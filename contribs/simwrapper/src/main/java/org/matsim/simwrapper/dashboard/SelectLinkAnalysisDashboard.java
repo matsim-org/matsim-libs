@@ -22,8 +22,10 @@ public class SelectLinkAnalysisDashboard implements Dashboard {
 						viz.title = "Select Link Analysis Viewer";
 						viz.description = "Click on a link to view the select analysis viz.";
 						// attempting to simplify - network.avro is just referenced in yml as network: "nameOfFile"
+
+						// The parquet files produced by RunSelectLinkAnalysis are not referenced anywhere in the
+						// dashboard. How does the frontend find them (hard-coded names?). Pass them explicitly. // DR20261211
 						viz.network = viz.setNetwork(data.compute(CreateAvroNetwork.class, "network.avro", "--with-properties"));
-//						viz.setShape(data.compute(CreateAvroNetwork.class, "network.avro", "--with-properties"), "linkId");
 						viz.height = 12d;
 			});
 	}

@@ -29,7 +29,9 @@ public class RunSelectLinkAnalysis implements MATSimAppCommand {
 	@CommandLine.Option(names = "--output", description = "Output directory", required = true)
 	private Path outputPath;
 
-	@CommandLine.Option(names = "--rowGroupSize", description = "Row group size for parquet files")
+	// renamed to follow (undocumented) standards
+	// add default to avoid NPE
+	@CommandLine.Option(names = "--row-group-size", description = "Row group size for parquet files")
 	private Integer rowGroupSize;
 
 	public static void main(String[] args) {
@@ -54,9 +56,9 @@ public class RunSelectLinkAnalysis implements MATSimAppCommand {
 		AgentTable agentTable = new AgentTable(population, outputPath.toString());
 		agentTable.run();
 
-		DbEventHandler DbEventHandler = new DbEventHandler(outputPath.toString(), rowGroupSize);
+		DbEventHandler dbEventHandler = new DbEventHandler(outputPath.toString(), rowGroupSize);
 
-		eventsManager.addHandler(DbEventHandler);
+		eventsManager.addHandler(dbEventHandler);
 
 		eventsManager.initProcessing();
 
@@ -66,11 +68,13 @@ public class RunSelectLinkAnalysis implements MATSimAppCommand {
 
 		eventsManager.finishProcessing();
 
-		DbEventHandler.finish();
+		dbEventHandler.finish();
 
 		SimWrapper sw = SimWrapper.create();
 		sw.addDashboard(new SelectLinkAnalysisDashboard());
 		sw.generate(outputPath, true);
+		// I think generate creates only the yaml?!
+		//add sw.run(PATH);?
 
 		return null;
 	}
