@@ -293,6 +293,9 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Nullable
 	private DrtServiceRegimesParams serviceRegimesParams;
 
+	@Nullable
+	private DrtPickupDropoffRestrictionParams pickupDropoffRestrictionParams;
+
 	private ZoneSystemParams analysisZoneSystemParams;
 
 	public DrtConfigGroup() {
@@ -360,6 +363,11 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			() -> serviceRegimesParams,
 			params -> serviceRegimesParams = (DrtServiceRegimesParams) params);
 
+		// area in which the pickup and/or dropoff has to lie (optional)
+		addDefinition(DrtPickupDropoffRestrictionParams.SET_NAME, DrtPickupDropoffRestrictionParams::new,
+			() -> pickupDropoffRestrictionParams,
+			params -> pickupDropoffRestrictionParams = (DrtPickupDropoffRestrictionParams) params);
+
 		// load
 		addDefinition(DvrpLoadParams.SET_NAME, DvrpLoadParams::new,
 			() -> loadParams,
@@ -419,6 +427,12 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			Verify.verify(constraintsSet.getMaxWaitTime() >= getStopDuration(),
 					"maxWaitTime must not be smaller than stopDuration");
 		}
+
+		boolean withStopCandidates = drtOptimizationConstraintsSets.stream()
+				.anyMatch(constraintsSet -> constraintsSet.getMaxStopCandidates() > 1);
+		// the walks to/from alternative stops are inserted as teleported legs (with the routed duration and distance)
+		Verify.verify(!withStopCandidates || !config.routing().getNetworkModes().contains(TransportMode.walk),
+				"maxStopCandidates > 1 requires a teleported walk mode (walk must not be a network mode)");
 
 		Verify.verify(getOperationalScheme() != OperationalScheme.stopbased || getTransitStopFile() != null,
 				"transitStopFile must not be null when operationalScheme is " + OperationalScheme.stopbased);
@@ -529,6 +543,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	public Optional<DrtServiceRegimesParams> getServiceRegimesParams() {
 		return Optional.ofNullable(serviceRegimesParams);
+	}
+
+	public Optional<DrtPickupDropoffRestrictionParams> getPickupDropoffRestrictionParams() {
+		return Optional.ofNullable(pickupDropoffRestrictionParams);
 	}
 
 	public DvrpLoadParams addOrGetLoadParams() {
