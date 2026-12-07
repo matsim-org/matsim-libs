@@ -104,7 +104,8 @@ public final class ATAPReplanning implements PlansReplanning, ReplanningListener
 		this.personIds = services.getScenario().getPopulation().getPersons().keySet();
 		this.persons = services.getScenario().getPopulation().getPersons().values();
 
-		this.replannerSelector = AbstractReplannerSelector.newReplannerSelector(this.atapConfig);
+		this.replannerSelector = AbstractReplannerSelector.newReplannerSelector(this.atapConfig,
+				services.getConfig().global().getNumberOfThreads());
 
 		this.emulationErrorAnalyzer = new EmulationErrorAnalyzer();
 

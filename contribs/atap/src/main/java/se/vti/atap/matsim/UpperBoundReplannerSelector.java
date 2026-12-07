@@ -121,6 +121,8 @@ class UpperBoundReplannerSelector extends AbstractReplannerSelector {
 
 	private final boolean logReplanningProcess = true;
 
+	private final int threadCnt;
+
 	private final ATAPConfigGroup.DistanceTransformation distanceTransformation;
 
 	// -------------------- MEMBERS --------------------
@@ -131,8 +133,9 @@ class UpperBoundReplannerSelector extends AbstractReplannerSelector {
 
 	// -------------------- CONSTRUCTION --------------------
 
-	UpperBoundReplannerSelector(final ATAPConfigGroup greedoConfig) {
+	UpperBoundReplannerSelector(final ATAPConfigGroup greedoConfig, final int threadCnt) {
 		super(greedoConfig.newIterationToTargetReplanningRate());
+		this.threadCnt = Math.max(1, threadCnt);
 		this.distanceTransformation = greedoConfig.newDistanceTransformation();
 		this.greedoConfig = greedoConfig;
 	}
@@ -171,7 +174,7 @@ class UpperBoundReplannerSelector extends AbstractReplannerSelector {
 
 		final ConcurrentHashMap<Id<Person>, Double> personId2bParam = new ConcurrentHashMap<>(personId2gap.size());
 
-		final int threadCnt = Runtime.getRuntime().availableProcessors();
+		final int threadCnt = this.threadCnt;
 		final List<JobProcessor> jobProcessors = new ArrayList<>(threadCnt);
 		for (int i = 0; i < threadCnt; i++) {
 			jobProcessors.add(new JobProcessor(personId2bParam, this.populationDistance.getPersonId2personId2aCoeff()));

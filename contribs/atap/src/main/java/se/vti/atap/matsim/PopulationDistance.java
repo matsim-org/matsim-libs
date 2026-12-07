@@ -57,6 +57,9 @@ class PopulationDistance {
 	private final double kernelHalfTime_s;
 	private final double kernelThreshold;
 
+	/** Number of worker threads, taken from the global config group. */
+	private final int threadCnt;
+
 	// -------------------- MEMBERS --------------------
 
 	private final ConcurrentHashMap<Id<Person>, ConcurrentHashMap<Id<Person>, Double>> personId2personId2aCoeff = new ConcurrentHashMap<>();
@@ -68,6 +71,7 @@ class PopulationDistance {
 	PopulationDistance(final PlansContainer pop1, final PlansContainer pop2, final Scenario scenario,
 			final Map<String, ? extends TravelTime> mode2travelTime) {
 		this.flowCapacityFactor = scenario.getConfig().qsim().getFlowCapFactor();
+		this.threadCnt = Math.max(1, scenario.getConfig().global().getNumberOfThreads());
 		final ATAPConfigGroup greedoConfig = ConfigUtils.addOrGetModule(scenario.getConfig(),
 				ATAPConfigGroup.class);
 		this.kernelHalfTime_s = greedoConfig.getKernelHalftime_s();
@@ -238,7 +242,7 @@ class PopulationDistance {
 	private void updateCoeffsParallel(final ConcurrentHashMap<Link, CopyOnWriteArrayList<LinkEntry>> link2entries1,
 			final ConcurrentHashMap<Link, CopyOnWriteArrayList<LinkEntry>> link2entries2, final double fact) {
 
-		final int threadCnt = Runtime.getRuntime().availableProcessors();
+		final int threadCnt = this.threadCnt;
 		final BlockingQueue<Job> jobQueue = new LinkedBlockingQueue<>(100 * threadCnt);
 		final List<Thread> threads = new ArrayList<>();
 
