@@ -8,20 +8,25 @@ import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.core.router.TripStructureUtils;
+import org.matsim.core.router.TripStructureUtils.Trip;
 import org.matsim.core.scoring.NewScoreAssigner;
 import org.matsim.core.scoring.ScoringFunctionFactory;
 import org.matsim.dsim.simulation.IterationInformation;
 import org.matsim.dsim.utils.CountedWarning;
+
+import java.util.IdentityHashMap;
 
 /**
  * This class converts between finished backpacks and the {@link org.matsim.core.scoring.ScoringFunction} mechanism. It works on completed experienced
  * plans, as well as collected events which are relevant for scoring ({@link PersonMoneyEvent}, {@link PersonScoreEvent}, {@link PersonStuckEvent}).
  * First collected events are passed to a {@link org.matsim.api.core.v01.population.Person}'s {@link org.matsim.core.scoring.ScoringFunction}.
  * <p>
- * Afterward, the experienced plan is processed by breaking it up into {@link org.matsim.core.router.TripStructureUtils.Trip}s. First for each
- * {@link org.matsim.api.core.v01.population.PlanElement} of the trip, {@link org.matsim.core.scoring.ScoringFunction#handleActivity} or
- * {@link org.matsim.core.scoring.ScoringFunction#handleLeg)} are called. Before the last {@link Activity} of a trip is passed to the scoring function
- * {@link org.matsim.core.scoring.ScoringFunction#handleTrip} is called.
+ * Afterward, the elements of the experienced plan are passed in the order they were experienced, as the events-based scoring of the QSim
+ * passes them: {@link org.matsim.core.scoring.ScoringFunction#handleActivity} for every activity the agent started or ended,
+ * {@link org.matsim.core.scoring.ScoringFunction#handleLeg} for every leg it completed, and
+ * {@link org.matsim.core.scoring.ScoringFunction#handleTrip} for every complete {@link Trip}, just before its destination activity. The plan of
+ * a stuck agent ends with the legs and stage activities of the trip it did not complete, or with the activity it was in; these are scored as
+ * well.
  * <p>
  * After finishing the scoring function, {@link NewScoreAssigner#assignNewScore} is called.
  */
@@ -65,22 +70,24 @@ public class EndOfDayScoring {
 
 		// We pass activities and legs as well as trips. The scoring function can decide whether to use it.
 		var experiencedPlan = backPack.experiencedPlan();
-		var trips = TripStructureUtils.getTrips(experiencedPlan);
-		for (var trip : trips) {
-			// pass all elements except the last activity, as it will be included in the next trip as well
-			scoringFunction.handleActivity(trip.getOriginActivity());
-			for (var e : trip.getTripElements()) {
-				if (e instanceof Activity a) {
-					scoringFunction.handleActivity(a);
-				} else if (e instanceof Leg l) {
-					scoringFunction.handleLeg(l);
-				}
-			}
-			scoringFunction.handleTrip(trip);
+		var tripsByDestination = new IdentityHashMap<Activity, Trip>();
+		for (var trip : TripStructureUtils.getTrips(experiencedPlan)) {
+			tripsByDestination.put(trip.getDestinationActivity(), trip);
 		}
-		// pass the last activity of the last complete trip as we have excluded it before
-		if (!trips.isEmpty()) {
-			scoringFunction.handleActivity(trips.getLast().getDestinationActivity());
+		for (var e : experiencedPlan.getPlanElements()) {
+			if (e instanceof Activity a) {
+				// the activity of an agent that stays where it is all day has no times, and produces no events for the QSim's scoring
+				if (a.getStartTime().isUndefined() && a.getEndTime().isUndefined()) {
+					continue;
+				}
+				var trip = tripsByDestination.get(a);
+				if (trip != null) {
+					scoringFunction.handleTrip(trip);
+				}
+				scoringFunction.handleActivity(a);
+			} else if (e instanceof Leg l) {
+				scoringFunction.handleLeg(l);
+			}
 		}
 
 		scoringFunction.finish();

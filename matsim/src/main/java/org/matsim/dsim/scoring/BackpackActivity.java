@@ -44,6 +44,14 @@ class BackpackActivity {
 		}
 	}
 
+	/**
+	 * Whether the agent started this activity during the simulation. The first activity of a plan is not started, the agent is in it from the
+	 * beginning.
+	 */
+	boolean isStarted() {
+		return activity != null && activity.getStartTime().isDefined();
+	}
+
 	Activity finishActivity() {
 		var result = activity;
 		activity = null;
