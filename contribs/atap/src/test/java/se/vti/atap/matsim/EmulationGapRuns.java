@@ -7,6 +7,7 @@ import java.nio.file.Paths;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup;
 import org.matsim.core.config.groups.RoutingConfigGroup;
@@ -49,9 +50,9 @@ import se.vti.emulation.EmulationParameters;
  */
 class EmulationGapRuns {
 
-	private static final int ITERATIONS = 100;
+	static final int ITERATIONS = 100;
 
-	private static final Path OUTPUT_ROOT = Paths.get("target", "emulation-gap-runs");
+	static final Path OUTPUT_ROOT = Paths.get("target", "emulation-gap-runs");
 
 	@Test
 	void equil() {
@@ -64,14 +65,35 @@ class EmulationGapRuns {
 	}
 
 	private void run(String scenarioName, String configFile, double scaleCapacities) {
+		final Config config = newConfig(scenarioName, configFile, scaleCapacities,
+				OUTPUT_ROOT.resolve(scenarioName), new EmulationConfigGroup());
+		final Scenario scenario = ScenarioUtils.loadScenario(config);
+		final Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new EmulationModule(new EmulationParameters()));
+		controler.addOverridingModule(new EmulationGapModule());
+		controler.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				this.addControlerListenerBinding().to(InnovationRateSchedule.class);
+			}
+		});
+		controler.run();
+	}
+
+	/**
+	 * Config of an example scenario with the settings shared by all runs: scaled
+	 * capacities, {@link #ITERATIONS} iterations, no innovation switch-off.
+	 */
+	static Config newConfig(String scenarioName, String configFile, double scaleCapacities, Path outputDir,
+			ConfigGroup... additionalConfigGroups) {
 		final URL scenarioUrl = ExamplesUtils.getTestScenarioURL(scenarioName);
 		final Config config = ConfigUtils.loadConfig(IOUtils.extendUrl(scenarioUrl, configFile),
-				new EmulationConfigGroup());
+				additionalConfigGroups);
 
 		config.qsim().setFlowCapFactor(config.qsim().getFlowCapFactor() * scaleCapacities);
 		config.qsim().setStorageCapFactor(config.qsim().getStorageCapFactor() * scaleCapacities);
 
-		config.controller().setOutputDirectory(OUTPUT_ROOT.resolve(scenarioName).toString());
+		config.controller().setOutputDirectory(outputDir.toString());
 		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
 		config.controller().setFirstIteration(0);
 		config.controller().setLastIteration(ITERATIONS); // iterations 0 ... 100
@@ -84,18 +106,7 @@ class EmulationGapRuns {
 		config.routing().setNetworkRouteConsistencyCheck(RoutingConfigGroup.NetworkRouteConsistencyCheck.disable);
 		config.routing()
 				.setAccessEgressConsistencyCheck(RoutingConfigGroup.AccessEgressConsistencyCheck.disable);
-
-		final Scenario scenario = ScenarioUtils.loadScenario(config);
-		final Controler controler = new Controler(scenario);
-		controler.addOverridingModule(new EmulationModule(new EmulationParameters()));
-		controler.addOverridingModule(new EmulationGapModule());
-		controler.addOverridingModule(new AbstractModule() {
-			@Override
-			public void install() {
-				this.addControlerListenerBinding().to(InnovationRateSchedule.class);
-			}
-		});
-		controler.run();
+		return config;
 	}
 
 	/**
@@ -115,7 +126,7 @@ class EmulationGapRuns {
 			this.firstIteration = config.controller().getFirstIteration();
 		}
 
-		private static boolean isInnovation(String strategyName) {
+		static boolean isInnovation(String strategyName) {
 			final List<String> selectors = List.of(DefaultSelector.BestScore, DefaultSelector.ChangeExpBeta,
 					DefaultSelector.KeepLastSelected, DefaultSelector.SelectExpBeta,
 					DefaultSelector.SelectPathSizeLogit, DefaultSelector.SelectRandom, "selector", "expbeta");

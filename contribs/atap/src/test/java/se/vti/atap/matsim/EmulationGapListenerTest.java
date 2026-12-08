@@ -8,6 +8,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,6 +59,10 @@ class EmulationGapListenerTest {
 	}
 
 	private Result run(String name, boolean withGapListener) {
+		return this.run(name, withGapListener, null);
+	}
+
+	private Result run(String name, boolean withGapListener, EmulationGapListener.ReplanningSettings settings) {
 		final Path outputDir = this.tempDir.resolve(name);
 		final URL equil = ExamplesUtils.getTestScenarioURL("equil");
 		final Config config = ConfigUtils.loadConfig(IOUtils.extendUrl(equil, "config.xml"),
@@ -83,7 +88,7 @@ class EmulationGapListenerTest {
 		final Controler controler = new Controler(scenario);
 		if (withGapListener) {
 			controler.addOverridingModule(new EmulationModule(new EmulationParameters()));
-			controler.addOverridingModule(new EmulationGapModule());
+			controler.addOverridingModule(new EmulationGapModule(settings));
 		}
 		controler.addOverridingModule(new AbstractModule() {
 			@Override
@@ -120,8 +125,36 @@ class EmulationGapListenerTest {
 
 	@Test
 	void doesNotInterfereWithMatsimRun() {
+		this.assertNoInterference(null);
+	}
+
+	@Test
+	void doesNotInterfereWithMatsimRunWithIndependentReplanning() {
+		this.assertNoInterference(new EmulationGapListener.ReplanningSettings(Map.of("ReRoute", 1.0), 2, 5));
+	}
+
+	@Test
+	void logsEmulationQuality() throws IOException {
+		final Result result = this.run("withGap", true,
+				new EmulationGapListener.ReplanningSettings(Map.of("ReRoute", 1.0), 2, 5));
+		final List<String> lines = Files.readAllLines(result.outputDir().resolve("emulationQuality.csv"));
+		assertEquals(LAST_ITERATION + 2, lines.size(), "header + one row per iteration");
+		final List<String> header = List.of(lines.get(0).split(","));
+		for (int it = 0; it <= LAST_ITERATION; it++) {
+			final String[] f = lines.get(it + 1).split(",");
+			assertEquals(it, Integer.parseInt(f[0]));
+			assertTrue(Integer.parseInt(f[header.indexOf("comparedCarTrips")]) > 0);
+			assertEquals(0, Integer.parseInt(f[header.indexOf("skippedPersons")]));
+			// same bound as in EmulationVsQSimComparisonTest, with some slack
+			assertTrue(Double.parseDouble(f[header.indexOf("tripTtRelDiffMeanAbs")]) < 0.1,
+					"emulation too far from the mobsim in iteration " + it);
+		}
+		assertTrue(Files.size(result.outputDir().resolve("emulationQuality.png")) > 0);
+	}
+
+	private void assertNoInterference(EmulationGapListener.ReplanningSettings settings) {
 		final Result plain = this.run("plain", false);
-		final Result withGap = this.run("withGap", true);
+		final Result withGap = this.run("withGap", true, settings);
 
 		assertEquals(plain.events().count, withGap.events().count, "number of events");
 		assertEquals(plain.events().hash, withGap.events().hash, "event stream");
