@@ -20,23 +20,29 @@
 package se.vti.atap.matsim;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.LinkedList;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.core.gbl.MatsimRandom;
 
 import se.vti.utils.misc.fileio.Hacks;
 
 /**
- *
- * @author Gunnar Flötteröd
- *
+ * Local search for the set R of replanners that maximizes (G - gamma) /
+ * transform(Dsum), with G the gap of the replanners and Dsum the sum over all
+ * persons p of the distance D_p between the replanned population without p's
+ * own change and with it.
+ * <p>
+ * With b_i the sum of S_ij over the replanners j, a_ii the self coefficient and
+ * D2 = 0.5 sum_{r in R} b_r, the squared distance "without self" is
+ * D2 for every non-replanner and D2 + a_pp - b_p for a replanner p. A switch of
+ * person s therefore changes the distance sum by the same amount for all
+ * non-replanners, which is evaluated once, plus one term per replanner. The
+ * evaluation of a candidate thus costs O(|R|), and applying a switch costs
+ * O(number of persons overlapping with the switcher).
  */
 class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 
@@ -44,7 +50,7 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 
 	private final double eps = 1e-8;
 
-	private final boolean checkDistance = true;
+	private final boolean checkDistance;
 
 	private final boolean logReplanningProcess = true;
 
@@ -56,10 +62,10 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 
 	// -------------------- CONSTRUCTION --------------------
 
-	AtomicUpperBoundReplannerSelector(final Function<Integer, Double> iterationToEta,
-			final ATAPConfigGroup.DistanceTransformation distanceTransformation) {
-		super(iterationToEta);
-		this.distanceTransformation = distanceTransformation;
+	AtomicUpperBoundReplannerSelector(final ATAPConfigGroup greedoConfig) {
+		super(greedoConfig.newIterationToTargetReplanningRate());
+		this.distanceTransformation = greedoConfig.newDistanceTransformation();
+		this.checkDistance = greedoConfig.getCheckDistance();
 	}
 
 	// -------------------- INTERNALS --------------------
@@ -69,63 +75,78 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 		return (_G - gamma) / Math.max(this.eps, transformedD);
 	}
 
-	private Map<Id<Person>, Double> createdPersonId2D2WithoutSelf(Map<Id<Person>, Double> personId2bParam,
-			Set<Id<Person>> replannerIds) {
-		double _D2 = 0.5 * replannerIds.stream().mapToDouble(r -> personId2bParam.get(r)).sum();
-		Map<Id<Person>, Double> personId2D2withoutSelf = new LinkedHashMap<>(personId2bParam.size());
-		for (Map.Entry<Id<Person>, Double> p2bEntry : personId2bParam.entrySet()) {
-			Id<Person> personId = p2bEntry.getKey();
-			if (replannerIds.contains(personId)) {
-				personId2D2withoutSelf.put(personId,
-						_D2 + this.populationDistance.getACoefficient(personId, personId) - p2bEntry.getValue());
-			} else {
-				personId2D2withoutSelf.put(personId, _D2);
-			}
+	private double sqrt(final double d2) {
+		return Math.sqrt(Math.max(this.eps, d2));
+	}
+
+	/** The replanners as an indexed list, for iteration and for removal in constant time. */
+	private static class ReplannerSet {
+		final int[] members;
+		final int[] position;
+		int size = 0;
+
+		ReplannerSet(final int personCnt) {
+			this.members = new int[personCnt];
+			this.position = new int[personCnt];
+			java.util.Arrays.fill(this.position, -1);
 		}
-		return personId2D2withoutSelf;
+
+		boolean contains(final int person) {
+			return this.position[person] >= 0;
+		}
+
+		void add(final int person) {
+			this.position[person] = this.size;
+			this.members[this.size++] = person;
+		}
+
+		void remove(final int person) {
+			final int pos = this.position[person];
+			final int last = this.members[--this.size];
+			this.members[pos] = last;
+			this.position[last] = pos;
+			this.position[person] = -1;
+		}
 	}
 
-	private double _Dsum(Map<Id<Person>, Double> personId2D2withoutSelf) {
-		return personId2D2withoutSelf.values().stream().mapToDouble(d2 -> Math.sqrt(Math.max(this.eps, d2))).sum();
-	}
-
-	private double computeDSumChangeWhenAddingToReplanners(Id<Person> switcherId,
-			Map<Id<Person>, Double> personId2D2withoutSelf, Map<Id<Person>, Double> personId2bCoeff,
-			Set<Id<Person>> replannerIds) {
-		assert (!replannerIds.contains(switcherId));
-		double result = 0.0;
-		for (Id<Person> personId : personId2D2withoutSelf.keySet()) {
-			if (!personId.equals(switcherId)) {
-				final double d2WithoutSelf = personId2D2withoutSelf.get(personId);
-				result += Math.sqrt(Math.max(this.eps,
-						d2WithoutSelf + personId2bCoeff.get(switcherId)
-								+ this.populationDistance.getACoefficient(switcherId, switcherId)
-								- (replannerIds.contains(personId)
-										? this.populationDistance.getACoefficient(switcherId, personId)
-												+ this.populationDistance.getACoefficient(personId, switcherId)
-										: 0.0)));
-				result -= Math.sqrt(Math.max(this.eps, d2WithoutSelf));
-			}
+	/** Sum over all persons of the distance without self. */
+	private double computeDsum(final int personCnt, final ReplannerSet replanners, final double[] b,
+			final double[] a, final double _D2) {
+		double result = (personCnt - replanners.size) * this.sqrt(_D2);
+		for (int k = 0; k < replanners.size; k++) {
+			final int p = replanners.members[k];
+			result += this.sqrt(_D2 + a[p] - b[p]);
 		}
 		return result;
 	}
 
-	private double computeDSumChangeWhenRemovingFromReplanners(Id<Person> switcherId,
-			Map<Id<Person>, Double> personId2D2withoutSelf, Map<Id<Person>, Double> personId2bCoeff,
-			Set<Id<Person>> replannerIds) {
-		assert (replannerIds.contains(switcherId));
+	private double computeD2(final ReplannerSet replanners, final double[] b) {
 		double result = 0.0;
-		for (Id<Person> personId : personId2D2withoutSelf.keySet()) {
-			if (!personId.equals(switcherId)) {
-				final double d2WithoutSelf = personId2D2withoutSelf.get(personId);
-				result += Math.sqrt(Math.max(this.eps,
-						d2WithoutSelf - personId2bCoeff.get(switcherId)
-								+ this.populationDistance.getACoefficient(switcherId, switcherId)
-								+ (replannerIds.contains(personId)
-										? this.populationDistance.getACoefficient(switcherId, personId)
-												+ this.populationDistance.getACoefficient(personId, switcherId)
-										: 0.0)));
-				result -= Math.sqrt(Math.max(this.eps, d2WithoutSelf));
+		for (int k = 0; k < replanners.size; k++) {
+			result += b[replanners.members[k]];
+		}
+		return 0.5 * result;
+	}
+
+	/**
+	 * The change of the distance sum when the candidate is added to (or removed
+	 * from) the replanners. {@code rowOfCandidate} holds S_candidate,p for all p.
+	 */
+	private double computeDsumChange(final int candidate, final boolean adding, final ReplannerSet replanners,
+			final double[] b, final double[] a, final double _D2, final double[] rowOfCandidate) {
+
+		final double base = (adding ? +b[candidate] : -b[candidate]) + a[candidate];
+
+		// All non-replanners (but the candidate) share the same D2 without self.
+		final int nonReplannerCnt = b.length - replanners.size - (adding ? 1 : 0);
+		double result = nonReplannerCnt * (this.sqrt(_D2 + base) - this.sqrt(_D2));
+
+		for (int k = 0; k < replanners.size; k++) {
+			final int p = replanners.members[k];
+			if (p != candidate) {
+				final double d2WithoutSelf = _D2 + a[p] - b[p];
+				final double cross = rowOfCandidate[p];
+				result += this.sqrt(d2WithoutSelf + (adding ? base - cross : base + cross)) - this.sqrt(d2WithoutSelf);
 			}
 		}
 		return result;
@@ -145,25 +166,27 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 		 * (1) Initialize.
 		 */
 
+		final DistanceSelectionData data = new DistanceSelectionData(this.populationDistance, personId2gap);
+		final int n = data.personCnt;
+
 		// Start with a maximum amount of replanning gap.
-		final Set<Id<Person>> replannerIds = personId2gap.entrySet().stream().filter(e -> e.getValue() > 0.0)
-				.map(e -> e.getKey()).collect(Collectors.toSet());
-		if (replannerIds.size() == 0) {
+		final ReplannerSet replanners = new ReplannerSet(n);
+		final boolean[] isReplanner = new boolean[n];
+		for (int i = 0; i < n; i++) {
+			if (data.gap[i] > 0.0) {
+				isReplanner[i] = true;
+				replanners.add(i);
+			}
+		}
+		if (replanners.size == 0) {
 			return Collections.emptySet();
 		}
 
-		final Map<Id<Person>, Double> personId2bParam = new LinkedHashMap<>(personId2gap.size());
-		for (Id<Person> personId : personId2gap.keySet()) {
-			double b = 0.0;
-			for (Id<Person> replannerId : replannerIds) {
-				b += this.populationDistance.getACoefficient(replannerId, personId)
-						+ this.populationDistance.getACoefficient(personId, replannerId);
-			}
-			personId2bParam.put(personId, b);
+		final double[] b = data.newBParameters(isReplanner);
+		final double[] a = new double[n];
+		for (int i = 0; i < n; i++) {
+			a[i] = data.diagonal(i);
 		}
-
-		Map<Id<Person>, Double> personId2D2withoutSelf = this.createdPersonId2D2WithoutSelf(personId2bParam,
-				replannerIds);
 
 		final String logFile = "exact-replanning.log";
 		if (this.logReplanningProcess) {
@@ -172,18 +195,24 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 			Hacks.append2file(logFile, "G(lambda)\tDSum(lambda)\tQ(lambda)\n");
 		}
 
-		final double _Gall = personId2gap.entrySet().stream().mapToDouble(e -> e.getValue()).sum();
-
-		double _G = replannerIds.stream().mapToDouble(r -> personId2gap.get(r)).sum();
-		double _Dsum = personId2D2withoutSelf.values().stream().mapToDouble(d2 -> Math.sqrt(Math.max(this.eps, d2)))
-				.sum();
+		double _Gall = 0.0;
+		double _G = 0.0;
+		for (int i = 0; i < n; i++) {
+			_Gall += data.gap[i];
+			if (isReplanner[i]) {
+				_G += data.gap[i];
+			}
+		}
+		double _D2 = this.computeD2(replanners, b);
+		double _Dsum = this.computeDsum(n, replanners, b, a, _D2);
 		final double _DsumMax = Math.max(0.0, _Dsum);
+
+		final double[] rowOfCandidate = new double[n]; // scratch space, kept at zero between uses
 
 		/*
 		 * (2) Repeatedly switch (non)replanners.
 		 */
 
-		final List<Id<Person>> allPersonIds = new LinkedList<>(personId2gap.keySet());
 		boolean switched = true;
 
 		while (switched) {
@@ -194,54 +223,45 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 			}
 
 			switched = false;
-			Collections.shuffle(allPersonIds);
+			final int[] order = data.newShuffledOrder(MatsimRandom.getRandom());
 
-			for (Id<Person> candidateId : allPersonIds) {
+			for (int candidate : order) {
 
-				final double candidateGap = personId2gap.get(candidateId);
+				final double candidateGap = data.gap[candidate];
+				final boolean adding = !replanners.contains(candidate);
 
-				final double deltaG;
-				final double deltaDsum;
-				if (replannerIds.contains(candidateId)) {
-					deltaG = -candidateGap;
-					deltaDsum = this.computeDSumChangeWhenRemovingFromReplanners(candidateId, personId2D2withoutSelf,
-							personId2bParam, replannerIds);
-				} else /* candidate is NOT a replanner */ {
-					deltaG = +candidateGap;
-					deltaDsum = this.computeDSumChangeWhenAddingToReplanners(candidateId, personId2D2withoutSelf,
-							personId2bParam, replannerIds);
-				}
+				final double deltaG = adding ? +candidateGap : -candidateGap;
+				data.addRow(candidate, 1.0, rowOfCandidate);
+				final double deltaDsum = this.computeDsumChange(candidate, adding, replanners, b, a, _D2,
+						rowOfCandidate);
+				data.addRow(candidate, -1.0, rowOfCandidate); // restores the zeros exactly
 
 				// attention, now we maximize
 
 				final double oldQ = this._Q(_G, _Dsum, this.getTargetReplanningRate() * _Gall, _DsumMax);
-				final double newQ = this._Q(_G + deltaG, _Dsum + deltaDsum, this.getTargetReplanningRate() * _Gall, _DsumMax);
+				final double newQ = this._Q(_G + deltaG, _Dsum + deltaDsum, this.getTargetReplanningRate() * _Gall,
+						_DsumMax);
 
 				if (newQ > oldQ) { // TODO robustify
 					_G = Math.max(0.0, _G + deltaG);
 					_Dsum = Math.max(0.0, _Dsum + deltaDsum);
 
-					final double deltaSign;
-					if (replannerIds.contains(candidateId)) {
-						replannerIds.remove(candidateId);
-						deltaSign = -1.0;
-					} else /* candidate is NOT a replanner */ {
-						replannerIds.add(candidateId);
-						deltaSign = +1.0;
+					// D2 changes by +/-b + a (b before the switch).
+					_D2 += (adding ? +b[candidate] : -b[candidate]) + a[candidate];
+					if (adding) {
+						replanners.add(candidate);
+					} else {
+						replanners.remove(candidate);
 					}
-					for (Id<Person> personId : personId2gap.keySet()) {
-						final double deltaB = deltaSign
-								* (this.populationDistance.getACoefficient(candidateId, personId)
-										+ this.populationDistance.getACoefficient(personId, candidateId));
-						personId2bParam.compute(personId, (id, b2) -> b2 + deltaB);
-					}
-					personId2D2withoutSelf = this.createdPersonId2D2WithoutSelf(personId2bParam, replannerIds);
+					data.addRow(candidate, adding ? +1.0 : -1.0, b);
 					switched = true;
 
 					if (this.checkDistance) {
-						final double _Gchecked = personId2gap.entrySet().stream()
-								.filter(e -> replannerIds.contains(e.getKey())).mapToDouble(e -> e.getValue()).sum();
-						final double _DsumChecked = this._Dsum(personId2D2withoutSelf);
+						double _Gchecked = 0.0;
+						for (int k = 0; k < replanners.size; k++) {
+							_Gchecked += data.gap[replanners.members[k]];
+						}
+						final double _DsumChecked = this.computeDsum(n, replanners, b, a, this.computeD2(replanners, b));
 						final boolean gErr = Math.abs(_Gchecked - _G) > 1e-4;
 						final boolean d2Err = Math.abs(_DsumChecked - _Dsum) > 1e-4;
 						if (gErr || d2Err) {
@@ -257,8 +277,15 @@ class AtomicUpperBoundReplannerSelector extends AbstractReplannerSelector {
 					}
 				}
 			}
+
+			// Remove the drift of the recursively updated D2.
+			_D2 = this.computeD2(replanners, b);
 		}
 
+		final Set<Id<Person>> replannerIds = new LinkedHashSet<>();
+		for (int k = 0; k < replanners.size; k++) {
+			replannerIds.add(data.personIds.get(replanners.members[k]));
+		}
 		return replannerIds;
 	}
 }

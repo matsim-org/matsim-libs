@@ -33,7 +33,7 @@ class BasicReplannerSelectorTest {
 		final ATAPConfigGroup config = new ATAPConfigGroup();
 		config.setReplannerIdentifier(type);
 		config.setInitialStepSizeFactor(initialStepSizeFactor);
-		return AbstractReplannerSelector.newReplannerSelector(config, 1);
+		return AbstractReplannerSelector.newReplannerSelector(config);
 	}
 
 	@Test

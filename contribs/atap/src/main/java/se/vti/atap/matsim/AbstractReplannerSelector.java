@@ -61,10 +61,7 @@ abstract class AbstractReplannerSelector {
 
 	// -------------------- CONSTRUCTION --------------------
 
-	/**
-	 * @param threadCnt the number of threads that parallelized selectors may use
-	 */
-	static AbstractReplannerSelector newReplannerSelector(final ATAPConfigGroup greedoConfig, final int threadCnt) {
+	static AbstractReplannerSelector newReplannerSelector(final ATAPConfigGroup greedoConfig) {
 
 		if (ATAPConfigGroup.ReplannerIdentifierType.UNIFORM.equals(greedoConfig.getReplannerIdentifier())) {
 			return new BasicReplannerSelector(false, greedoConfig.newIterationToTargetReplanningRate());
@@ -74,12 +71,11 @@ abstract class AbstractReplannerSelector {
 
 		} else if (ATAPConfigGroup.ReplannerIdentifierType.ATAP_APPROXIMATE_DISTANCE
 				.equals(greedoConfig.getReplannerIdentifier())) {
-			return new UpperBoundReplannerSelector(greedoConfig, threadCnt);
+			return new UpperBoundReplannerSelector(greedoConfig);
 
 		} else if (ATAPConfigGroup.ReplannerIdentifierType.ATAP_EXACT_DISTANCE
 				.equals(greedoConfig.getReplannerIdentifier())) {
-			return new AtomicUpperBoundReplannerSelector(greedoConfig.newIterationToTargetReplanningRate(),
-					greedoConfig.newDistanceTransformation());
+			return new AtomicUpperBoundReplannerSelector(greedoConfig);
 
 		} else if (ATAPConfigGroup.ReplannerIdentifierType.DO_NOTHING.equals(greedoConfig.getReplannerIdentifier())) {
 			return new AbstractReplannerSelector(null) {

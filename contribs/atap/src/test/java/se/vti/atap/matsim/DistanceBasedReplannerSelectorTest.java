@@ -59,7 +59,7 @@ class DistanceBasedReplannerSelectorTest {
 		return result;
 	}
 
-	private static Set<Id<Person>> positiveGapPersons(Map<Id<Person>, Double> gaps) {
+	static Set<Id<Person>> positiveGapPersons(Map<Id<Person>, Double> gaps) {
 		final Set<Id<Person>> result = new LinkedHashSet<>();
 		gaps.forEach((id, gap) -> {
 			if (gap > 0.0) {
@@ -70,7 +70,7 @@ class DistanceBasedReplannerSelectorTest {
 	}
 
 	/** Objective of the approximate-distance selector. */
-	private static class ApproximateObjective {
+	static class ApproximateObjective {
 		private final Map<Id<Person>, Double> gaps;
 		private final PopulationDistance distance;
 		private final DistanceTransformation transformation;
@@ -95,7 +95,7 @@ class DistanceBasedReplannerSelectorTest {
 	}
 
 	/** Objective of the exact-distance selector. */
-	private static class ExactObjective {
+	static class ExactObjective {
 		private final Map<Id<Person>, Double> gaps;
 		private final PopulationDistance distance;
 		private final DistanceTransformation transformation;
@@ -128,7 +128,7 @@ class DistanceBasedReplannerSelectorTest {
 		}
 	}
 
-	private static void assertNoImprovingFlip(String message, Set<Id<Person>> replanners,
+	static void assertNoImprovingFlip(String message, Set<Id<Person>> replanners,
 			Map<Id<Person>, Double> gaps, java.util.function.ToDoubleFunction<Set<Id<Person>>> q) {
 		final double current = q.applyAsDouble(replanners);
 		for (Id<Person> personId : gaps.keySet()) {
@@ -141,13 +141,9 @@ class DistanceBasedReplannerSelectorTest {
 	// -------------------- TESTS --------------------
 
 	private AbstractReplannerSelector newSelector(DistanceTestFixture f, ReplannerIdentifierType type) {
-		return this.newSelector(f, type, 2);
-	}
-
-	private AbstractReplannerSelector newSelector(DistanceTestFixture f, ReplannerIdentifierType type, int threadCnt) {
 		f.atapConfig.setReplannerIdentifier(type);
 		f.atapConfig.setCheckDistance(true); // makes the approximate selector verify its recursions
-		return AbstractReplannerSelector.newReplannerSelector(f.atapConfig, threadCnt);
+		return AbstractReplannerSelector.newReplannerSelector(f.atapConfig);
 	}
 
 	/** Runs the first (replan-everyone) call, then the interesting second call. */
@@ -232,32 +228,6 @@ class DistanceBasedReplannerSelectorTest {
 			final double end = objective.q(replanners);
 			assertTrue(end >= start - 1e-9 * (1.0 + Math.abs(start)),
 					msg + ": Q decreased from " + start + " to " + end);
-		}
-	}
-
-	/**
-	 * The approximate selector distributes its work over a configurable number of
-	 * threads, including more threads than persons. The local-optimum property must
-	 * hold for every thread count.
-	 */
-	@Test
-	void approximateSelectorWorksForAnyThreadCount() {
-		for (int threadCnt : new int[] { 0, 1, 3, 8, 20 }) { // 0 is treated as 1
-			for (int seed = 0; seed < 5; seed++) {
-				final DistanceTestFixture f = new DistanceTestFixture();
-				final Random rnd = new Random(seed);
-				final List<Spec> specs = f.randomSpecs(rnd, PERSON_CNT);
-				final Map<Id<Person>, Double> gaps = f.randomGaps(rnd, specs);
-				final PopulationDistance distance = f.newDistance(specs);
-
-				final AbstractReplannerSelector selector = this.newSelector(f,
-						ReplannerIdentifierType.ATAP_APPROXIMATE_DISTANCE, threadCnt);
-				final Set<Id<Person>> replanners = this.select(selector, distance, gaps, 1 + rnd.nextInt(10));
-
-				final ApproximateObjective objective = new ApproximateObjective(gaps, distance,
-						f.atapConfig.newDistanceTransformation(), selector.getTargetReplanningRate());
-				assertNoImprovingFlip("threads " + threadCnt + ", seed " + seed, replanners, gaps, objective::q);
-			}
 		}
 	}
 }

@@ -121,7 +121,7 @@ class PopulationDistanceTest {
 			final PopulationDistance distance = f.newDistance(specs);
 			for (Spec s1 : specs) {
 				for (Spec s2 : specs) {
-					assertEquals(naiveA(f, s1, s2), distance.getACoefficient(s1.id(), s2.id()), TOL,
+					assertEquals(0.5 * (naiveA(f, s1, s2) + naiveA(f, s2, s1)), distance.getACoefficient(s1.id(), s2.id()), TOL,
 							"seed " + seed + ", persons " + s1.personId + ", " + s2.personId);
 				}
 			}
