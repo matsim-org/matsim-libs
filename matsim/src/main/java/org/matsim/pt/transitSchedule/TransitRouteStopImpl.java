@@ -177,6 +177,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			this.departureOffset = copy.getDepartureOffset();
 			this.arrivalOffset = copy.getArrivalOffset();
 			this.awaitDepartureTime = copy.isAwaitDepartureTime();
+			this.allowBoarding = copy.isAllowBoarding();
+			this.allowAlighting = copy.isAllowAlighting();
 			this.minimumStopDuration = copy.getMinimumStopDuration();
 		}
 
