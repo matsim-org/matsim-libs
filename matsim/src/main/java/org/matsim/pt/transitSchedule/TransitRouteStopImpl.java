@@ -266,11 +266,6 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			return this;
 		}
 
-		public Builder earliestDepartureOffset(OptionalTime val) {
-			this.earliestDepartureOffset = val;
-			return this;
-		}
-
 		public TransitRouteStopImpl build() {
 			return new TransitRouteStopImpl(this);
 		}
