@@ -190,16 +190,21 @@ public final class CarrierService implements CarrierJob {
 		return serviceDuration;
 	}
 
-	public TimeWindow getServiceStaringTimeWindow(){
+	/**
+	 * Returns the time window for starting the service.
+	 *
+	 * @return the earliest and latest allowed service start times
+	 */
+	public TimeWindow getServiceStartingTimeWindow(){
 		return serviceStartingTimeWindow;
 	}
 
 	/**
-	 * @deprecated please use {@link #getServiceStaringTimeWindow()} instead
+	 * @deprecated please use {@link #getServiceStartingTimeWindow()} instead
 	 */
 	@Deprecated(since = "jan'25")
 	public TimeWindow getServiceStartTimeWindow(){
-		return getServiceStaringTimeWindow();
+		return getServiceStartingTimeWindow();
 	}
 
 	/**
