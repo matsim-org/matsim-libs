@@ -19,6 +19,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.io.IOUtils;
+import org.matsim.examples.ExamplesUtils;
 import org.matsim.commercialDemandGenerationBasic.CarrierReaderFromCSV.CarrierInformationElement;
 import org.matsim.commercialDemandGenerationBasic.DemandReaderFromCSV.DemandInformationElement;
 import org.matsim.testcases.MatsimTestUtils;
@@ -31,14 +33,16 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
  *
  */
 public class DemandReaderFromCSVTest {
+	private static final String NETWORK_FILE = String.valueOf(IOUtils.extendUrl(
+		ExamplesUtils.getTestScenarioURL("freight-chessboard-9x9"), "grid9x9.xml"));
+
 	@RegisterExtension
 	private MatsimTestUtils utils = new MatsimTestUtils();
 
 	@Test
 	void testLinkForPerson() {
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-				"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		String populationLocation = utils.getPackageInputDirectory() + "testPopulation.xml";
 		Population population = PopulationUtils.readPopulation(populationLocation);
@@ -61,8 +65,7 @@ public class DemandReaderFromCSVTest {
 	void demandCreationWithSampleWithChangeNumberOfLocations() throws IOException {
 		// read inputs
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-				"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		FreightCarriersConfigGroup freightCarriersConfigGroup = ConfigUtils.addOrGetModule(scenario.getConfig(),
 				FreightCarriersConfigGroup.class);
@@ -131,8 +134,7 @@ public class DemandReaderFromCSVTest {
 	void demandCreationWithSampleWithDemandOnLocation() throws IOException {
 		// read inputs
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-			"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		FreightCarriersConfigGroup freightCarriersConfigGroup = ConfigUtils.addOrGetModule(scenario.getConfig(),
 			FreightCarriersConfigGroup.class);
@@ -198,8 +200,7 @@ public class DemandReaderFromCSVTest {
 	void demandCreationWithSampleWithDemandOnLocationWithCombiningJobs() throws IOException {
 		// read inputs
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-			"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		FreightCarriersConfigGroup freightCarriersConfigGroup = ConfigUtils.addOrGetModule(scenario.getConfig(),
 			FreightCarriersConfigGroup.class);
@@ -266,8 +267,7 @@ public class DemandReaderFromCSVTest {
 	void demandCreationNoSampling() throws IOException {
 		// read inputs
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-			"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		FreightCarriersConfigGroup freightCarriersConfigGroup = ConfigUtils.addOrGetModule(scenario.getConfig(),
 			FreightCarriersConfigGroup.class);
@@ -335,8 +335,7 @@ public class DemandReaderFromCSVTest {
 	void demandCreationParcelsNoSampling() throws IOException {
 		// read inputs
 		Config config = ConfigUtils.createConfig();
-		config.network().setInputFile(
-			"https://raw.githubusercontent.com/matsim-org/matsim-libs/master/examples/scenarios/freight-chessboard-9x9/grid9x9.xml");
+		config.network().setInputFile(NETWORK_FILE);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		FreightCarriersConfigGroup freightCarriersConfigGroup = ConfigUtils.addOrGetModule(scenario.getConfig(),
 			FreightCarriersConfigGroup.class);
