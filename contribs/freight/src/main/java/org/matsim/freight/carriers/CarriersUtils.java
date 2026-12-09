@@ -92,7 +92,7 @@ public class CarriersUtils {
 	public enum CarrierSelectionForSolution {
 		solveForAllCarriersAndOverrideExistingPlans, //Overwrite all existing plans of the carriers and create new solutions.
 		solveOnlyForCarrierWithoutPlans, //Create new solutions only for carriers with no plans. Existing plans of other carriers are not changed.
-		solveForAllCarriersAndAddPLans // Add new plans to existing plans of carriers. The new plans are set as selected plans.
+		solveForAllCarriersAndAddPlans // Add new plans to existing plans of carriers. The new plans are set as selected plans.
 	}
 
 	public static Carrier createCarrier(Id<Carrier> id) {
@@ -271,7 +271,7 @@ public class CarriersUtils {
 						continue;
 					}
 				}
-				case solveForAllCarriersAndAddPLans -> carrier.setSelectedPlan(null); // Keep existing plan(s), but make them not selected.
+				case solveForAllCarriersAndAddPlans -> carrier.setSelectedPlan(null); // Keep existing plan(s), but make them not selected.
 				default -> throw new IllegalStateException("Unexpected value: " + carriersSolutionType);
 			}
 			carrierActivityCounterMap.put(carrier.getId(), carrierActivityCounterMap.getOrDefault(carrier.getId(), 0) + carrier.getServices().size());
