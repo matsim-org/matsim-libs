@@ -167,6 +167,41 @@ class BackpackPlanTest {
 	}
 
 	@Test
+	void keepsActivityOfStuckAgent() {
+		var backpackPlan = new BackpackPlan(Map.of(TransportMode.walk, new BackpackGenericRouteProvider()));
+
+		Id<Person> agentId = Id.create("1", Person.class);
+		var home = Id.createLinkId("l1");
+		var work = Id.createLinkId("l2");
+
+		backpackPlan.startWithActivity(PopulationUtils.createActivityFromLinkId("home", home));
+		backpackPlan.handleEvent(new ActivityEndEvent(0.0, agentId, home, null, "home", null));
+		backpackPlan.handleEvent(new PersonDepartureEvent(0.0, agentId, home, "walk", "walk"));
+		backpackPlan.handleEvent(new PersonArrivalEvent(10.0, agentId, work, "walk"));
+		backpackPlan.handleEvent(new ActivityStartEvent(10.0, agentId, work, null, "work", null));
+		// stuck in an activity with an end time after the end of the simulation
+		backpackPlan.handleEvent(new PersonStuckEvent(20., agentId, work, null));
+
+		Plan experiencedPlan = backpackPlan.finishPlan();
+		assertEquals(3, experiencedPlan.getPlanElements().size());
+		var act = (Activity) experiencedPlan.getPlanElements().getLast();
+		assertEquals("work", act.getType());
+		assertEquals(10., act.getStartTime().seconds(), 1e-9);
+		assertTrue(act.getEndTime().isUndefined());
+	}
+
+	@Test
+	void dropsFirstActivityOfAgentStuckInIt() {
+		var backpackPlan = new BackpackPlan(Map.of());
+		var home = Id.createLinkId("l1");
+
+		backpackPlan.startWithActivity(PopulationUtils.createActivityFromLinkId("home", home));
+		backpackPlan.handleEvent(new PersonStuckEvent(20., Id.createPersonId("1"), home, null));
+
+		assertTrue(backpackPlan.finishPlan().getPlanElements().isEmpty());
+	}
+
+	@Test
 	void testCreatesLegWithRoute_withoutEnteringTraffic() {
 		var scenario = EventsToLegsTest.createTriangularNetwork();
 		var backpackPlan = new BackpackPlan(Map.of(TransportMode.car, new BackpackNetworkRouteProvider(scenario.getNetwork())));

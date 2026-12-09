@@ -187,21 +187,7 @@ public final class LPTask implements SimTask {
 		long t = System.nanoTime();
 
 		manager.setContext(partition);
-		ManyToOneConcurrentLinkedQueue<Message> queue = phase.get() ? queueEven : queueOdd;
-
-		Message msg;
-		while ((msg = queue.poll()) != null) {
-			incoming.add(msg);
-		}
-
-		if (incoming.size() > 1) {
-			incoming.sort(DELIVERY_ORDER);
-		}
-
-		for (Message incomingMsg : incoming) {
-			process(incomingMsg);
-		}
-		incoming.clear();
+		processIncoming();
 
 		if (!initialized) {
 			lp.onPrepareSim();
@@ -218,10 +204,36 @@ public final class LPTask implements SimTask {
 		SimTask.addRuntime(runtimes, time, rt);
 	}
 
+	/**
+	 * Delivers the messages of the last time step before the LP cleans up. They would be processed at the start of the next time step, which
+	 * never comes, so whatever they carry would leave the simulation unnoticed: a vehicle that crossed into this partition in the last time
+	 * step, with its driver and passengers, would not be stuck at the end and their backpacks would never be scored.
+	 */
 	@Override
 	public void cleanup() {
 		manager.setContext(partition);
+		// switch to the buffer the last time step's messages were added to, as before every time step
+		beforeExecution();
+		processIncoming();
 		lp.onCleanupSim();
+	}
+
+	private void processIncoming() {
+		ManyToOneConcurrentLinkedQueue<Message> queue = phase.get() ? queueEven : queueOdd;
+
+		Message msg;
+		while ((msg = queue.poll()) != null) {
+			incoming.add(msg);
+		}
+
+		if (incoming.size() > 1) {
+			incoming.sort(DELIVERY_ORDER);
+		}
+
+		for (Message incomingMsg : incoming) {
+			process(incomingMsg);
+		}
+		incoming.clear();
 	}
 
 	private void process(Message msg) {

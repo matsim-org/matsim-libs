@@ -107,11 +107,16 @@ class BackpackPlan {
 		currentActivity = null;
 	}
 
+	/**
+	 * Treats a stuck agent as the events-based scoring of the QSim does ({@code EventsToLegs}, {@code EventsToActivities}): the leg in
+	 * progress is not part of the experienced plan. An activity the agent started stays, and is closed when the plan is finished, like the
+	 * last activity of any plan. The first activity of a plan, which the agent never left, has no start and stays out.
+	 */
 	void handleStuck() {
-		// discard what is currently going on, so that we don't put
-		// unfinished plan elements into the experienced plan.
 		this.currentLeg = null;
-		this.currentActivity = null;
+		if (this.currentActivity != null && !this.currentActivity.isStarted()) {
+			this.currentActivity = null;
+		}
 	}
 
 	void dispatchToBuilders(Event e) {
