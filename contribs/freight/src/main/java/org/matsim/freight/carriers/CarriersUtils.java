@@ -577,14 +577,6 @@ public class CarriersUtils {
 	}
 
 	/**
-	 * @deprecated -- please inline.  Reason: move syntax closer to how it is done in {@link ConfigUtils}.
-	 */
-	@Deprecated
-	public static Carriers getOrCreateCarriers(Scenario scenario) {
-		return addOrGetCarriers(scenario);
-	}
-
-	/**
 	 * Will return the {@link Carriers} container of the scenario.
 	 * If it does not exist, it will be created.
 	 *
