@@ -226,6 +226,13 @@ public class TransitScheduleWriterV2 extends MatsimXmlWriter implements MatsimSo
 			if (stop.getMinimumStopDuration() > 0.0) {
 				attributes.add(createTimeTuple(Constants.MINIMUM_STOP_DURATION, stop.getMinimumStopDuration()));
 			}
+			// only write out if set, so that schedules without these fields stay readable by older versions
+			if (stop.isRequestStop()) {
+				attributes.add(createTuple(Constants.REQUEST_STOP, String.valueOf(stop.isRequestStop())));
+			}
+			if (stop.getEarliestDepartureOffset().isDefined()) {
+				attributes.add(createTimeTuple(Constants.EARLIEST_DEPARTURE_OFFSET, stop.getEarliestDepartureOffset().seconds()));
+			}
 			this.writeStartTag(Constants.STOP, attributes, true);
 		}
 

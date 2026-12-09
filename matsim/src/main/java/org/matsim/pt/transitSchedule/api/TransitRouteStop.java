@@ -85,6 +85,36 @@ public interface TransitRouteStop {
 	 */
 	void setMinimumStopDuration(double minimumStopDuration);
 
+	/**
+	 * Returns whether this is a request stop: a stop that is only served if a passenger has requested it, e.g. by
+	 * booking in advance or by notifying the driver. This corresponds to GTFS <code>pickup_type</code> /
+	 * <code>drop_off_type</code> 2 ("must phone agency to arrange") and 3 ("must coordinate with driver to arrange").
+	 * Whether boarding and alighting are possible at all is still defined by {@link #isAllowBoarding()} and
+	 * {@link #isAllowAlighting()}.
+	 * <p>
+	 * The MATSim transit simulation does not evaluate this flag yet and serves request stops like regular stops.
+	 * Demand-responsive services that follow a schedule (e.g. flexible line services built on DRT) can use it to
+	 * decide which stops a vehicle only serves on demand. Defaults to <code>false</code>.
+	 *
+	 * @return <code>true</code> if the stop is only served on request
+	 */
+	boolean isRequestStop();
+
+	void setRequestStop(boolean requestStop);
+
+	/**
+	 * Returns the earliest time, as offset from the route's departure time, at which a vehicle may depart from this
+	 * stop. If defined, it should not be later than the departure offset. Together with the departure offset it forms a
+	 * time window for the departure, e.g. to hold a connection or to keep the headway, while the departure offset
+	 * remains the published (latest) departure time.
+	 * <p>
+	 * The MATSim transit simulation does not evaluate this value yet; there, {@link #isAwaitDepartureTime()} keeps its
+	 * meaning. Undefined by default.
+	 *
+	 * @return the earliest departure offset in seconds, or undefined
+	 */
+	OptionalTime getEarliestDepartureOffset();
+
 	interface Builder<B extends Builder<B>> {
 		Builder<B> stop(TransitStopFacility val);
 
@@ -99,6 +129,10 @@ public interface TransitRouteStop {
 		Builder<B> allowAlighting(boolean val);
 
 		Builder<B> minimumStopDuration(double val);
+
+		Builder<B> requestStop(boolean val);
+
+		Builder<B> earliestDepartureOffset(double val);
 
 		TransitRouteStop build();
 	}

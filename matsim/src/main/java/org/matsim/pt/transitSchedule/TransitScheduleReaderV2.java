@@ -185,6 +185,11 @@ public class TransitScheduleReaderV2 extends MatsimXmlParser {
 			if (minimumStopDuration != null) {
 				stopBuilder.minimumStopDuration(Time.parseTime(minimumStopDuration));
 			}
+			stopBuilder.requestStop(Boolean.parseBoolean(atts.getValue(Constants.REQUEST_STOP)));
+			String earliestDeparture = atts.getValue(Constants.EARLIEST_DEPARTURE_OFFSET);
+			if (earliestDeparture != null) {
+				Time.parseOptionalTime(earliestDeparture).ifDefined(stopBuilder::earliestDepartureOffset);
+			}
 			this.currentTransitRoute.stopBuilders.add(stopBuilder);
 		} else if (Constants.RELATION.equals(name)) {
 			Id<TransitStopFacility> fromStop = Id.create(atts.getValue(Constants.FROM_STOP), TransitStopFacility.class);
