@@ -902,7 +902,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 									  double sumServiceDurationsJobs, double sumMaxTourDurationsVehicles, double effectiveTravelBufferFactor,
 									  int maxVehicleSetsToAdd) {
 		CarrierCapabilities carrierCapabilities = nonCompleteSolvedCarrier.getCarrierCapabilities();
-		int planedJobs = nonCompleteSolvedCarrier.getServices().size();
+		int plannedJobs = nonCompleteSolvedCarrier.getServices().size();
 		int addedVehicles = 0;
 
 		int runningIndex = carrierCapabilities.getCarrierVehicles().size();
@@ -973,7 +973,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 		}
 
 		log.info("Added {} vehicles to carrier '{}' to handle {} non-handled jobs ({} planned, {} handled).",
-			addedVehicles, nonCompleteSolvedCarrier.getId(), nonHandledJobs.size(), planedJobs, handledServices);
+			addedVehicles, nonCompleteSolvedCarrier.getId(), nonHandledJobs.size(), plannedJobs, handledServices);
 		nonCompleteSolvedCarrier.setCarrierCapabilities(carrierCapabilities);
 		return addedVehicles;
 	}

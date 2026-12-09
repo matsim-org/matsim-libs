@@ -179,38 +179,38 @@ public class JspritIterationHistogram {
 	/**
 	 * Writes the graphic to a PNG file.
 	 *
-	 * @param aggegatedJspritAnalysisCSVPath Path to the CSV file where the aggregated jsprit analysis is written to. The PNG file will be created in the same directory.
+	 * @param aggregatedJspritAnalysisCSVPath Path to the CSV file where the aggregated jsprit analysis is written to. The PNG file will be created in the same directory.
 	 * @param sumSelectedCostBefore          selected costs of the jsprit run before this analyzed run.
 	 * @param runCarrierCountBefore          running carrier count of the jsprit run before this analyzed run.
 	 */
-	public void writeGraphic(Path aggegatedJspritAnalysisCSVPath, NavigableMap<Integer, Double> sumSelectedCostBefore,
+	public void writeGraphic(Path aggregatedJspritAnalysisCSVPath, NavigableMap<Integer, Double> sumSelectedCostBefore,
 							 NavigableMap<Integer, Integer> runCarrierCountBefore) {
-		Path aggegatedJspritAnalysisPNGPath = Path.of(aggegatedJspritAnalysisCSVPath.toString().replace(".csv", ".png"));
+		Path aggregatedJspritAnalysisPNGPath = Path.of(aggregatedJspritAnalysisCSVPath.toString().replace(".csv", ".png"));
 
 		try {
-			Files.createDirectories(aggegatedJspritAnalysisPNGPath.getParent());
-			ChartUtils.saveChartAsPNG(aggegatedJspritAnalysisPNGPath.toFile(), createGraphic(sumSelectedCostBefore, runCarrierCountBefore), 1200, 800);
+			Files.createDirectories(aggregatedJspritAnalysisPNGPath.getParent());
+			ChartUtils.saveChartAsPNG(aggregatedJspritAnalysisPNGPath.toFile(), createGraphic(sumSelectedCostBefore, runCarrierCountBefore), 1200, 800);
 		} catch (IOException e) {
-			log.warn("IOException occurred while writing jsprit iteration graphic to {}", aggegatedJspritAnalysisPNGPath, e);
+			log.warn("IOException occurred while writing jsprit iteration graphic to {}", aggregatedJspritAnalysisPNGPath, e);
 		}
 	}
 
 	/**
 	 * Writes the aggregated jsprit analysis to a CSV file.
 	 *
-	 * @param aggegatedJspritAnalysisCSVPath Path to the CSV file where the aggregated jsprit analysis is written to.
+	 * @param aggregatedJspritAnalysisCSVPath Path to the CSV file where the aggregated jsprit analysis is written to.
 	 * @param sumSelectedCostBefore          selected costs of the jsprit run before this analyzed run.
 	 * @param delimiter                      Delimiter used in the CSV file.
 	 */
-	public void writeAggregatedCsv(Path aggegatedJspritAnalysisCSVPath, NavigableMap<Integer, Double> sumSelectedCostBefore, String delimiter) {
+	public void writeAggregatedCsv(Path aggregatedJspritAnalysisCSVPath, NavigableMap<Integer, Double> sumSelectedCostBefore, String delimiter) {
 		try {
 
-			Path dir = aggegatedJspritAnalysisCSVPath.getParent();
+			Path dir = aggregatedJspritAnalysisCSVPath.getParent();
 			if (dir != null) {
 				Files.createDirectories(dir);
 			}
 
-			try (BufferedWriter writer = IOUtils.getAppendingBufferedWriter(aggegatedJspritAnalysisCSVPath.toString())) {
+			try (BufferedWriter writer = IOUtils.getAppendingBufferedWriter(aggregatedJspritAnalysisCSVPath.toString())) {
 				if (sumSelectedCostBefore.isEmpty()) {
 					writer.write(String.join(delimiter, "jsprit_iteration", "runCarrier", "sumJspritScores"));
 					writer.newLine();
@@ -222,7 +222,7 @@ public class JspritIterationHistogram {
 				}
 			}
 		} catch (IOException e) {
-			log.error("Error writing aggregated jsprit analysis CSV to {}", aggegatedJspritAnalysisCSVPath, e);
+			log.error("Error writing aggregated jsprit analysis CSV to {}", aggregatedJspritAnalysisCSVPath, e);
 		}
 	}
 }

@@ -275,7 +275,7 @@ public class CarrierControllerUtilsTest{
 
 
 	@Test
-	void convertionOfServicesIsDoneCorrectly() {
+	void conversionOfServicesIsDoneCorrectly() {
 		boolean foundService1 = false;
 		boolean foundService2 = false;
 		CarrierShipment carrierShipment1 = CarriersUtils.getShipment(carrierWShipmentsOnlyFromCarrierWServices, Id.create("Service1", CarrierShipment.class));
@@ -411,7 +411,7 @@ public class CarrierControllerUtilsTest{
 		String vraFile= IOUtils.extendUrl(scenarioUrl, "algorithm_v2.xml" ).toString();
 
 		FreightCarriersConfigGroup freightConfig = ConfigUtils.addOrGetModule( config, FreightCarriersConfigGroup.class ) ;
-		freightConfig.setVehicleRoutingAlgorithmFileFile(vraFile);
+		freightConfig.setVehicleRoutingAlgorithmFile(vraFile);
 
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 
