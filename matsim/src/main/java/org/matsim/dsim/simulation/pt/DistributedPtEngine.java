@@ -152,11 +152,10 @@ public class DistributedPtEngine implements DistributedMobsimEngine, Distributed
 	}
 
 	private void dispatchStuckEvents(DistributedMobsimVehicle veh) {
-		var mode = veh.getDriver().getMode();
 		var linkId = veh.getCurrentLinkId();
-		em.processEvent(new PersonStuckEvent(now, veh.getDriver().getId(), linkId, mode));
+		em.processEvent(new PersonStuckEvent(now, veh.getDriver().getId(), linkId, veh.getDriver().getMode()));
 		for (var p : veh.getPassengers()) {
-			em.processEvent(new PersonStuckEvent(now, p.getId(), linkId, mode));
+			em.processEvent(new PersonStuckEvent(now, p.getId(), linkId, p.getMode()));
 		}
 	}
 

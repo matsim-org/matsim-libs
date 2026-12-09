@@ -14,6 +14,7 @@ import org.matsim.core.mobsim.dsim.DistributedMobsimVehicle;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.framework.MobsimDriverAgent;
 import org.matsim.core.mobsim.framework.MobsimTimer;
+import org.matsim.core.mobsim.framework.PassengerAgent;
 import org.matsim.core.mobsim.qsim.InternalInterface;
 import org.matsim.core.mobsim.qsim.agents.PersonDriverAgentImpl;
 import org.matsim.core.mobsim.qsim.interfaces.DepartureHandler;
@@ -140,6 +141,10 @@ class NetworkTrafficEngineTest {
 		when(vehicle2.getCurrentLinkId()).thenReturn(linkId2);
 		when(agent2.getId()).thenReturn(Id.createPersonId("p2"));
 		when(agent2.getMode()).thenReturn("car");
+		var passenger = mock(PassengerAgent.class);
+		when(passenger.getId()).thenReturn(Id.createPersonId("passenger"));
+		when(passenger.getMode()).thenReturn("pt");
+		doReturn(List.of(passenger)).when(vehicle2).getPassengers();
 
 		when(link1.removeAllVehicles()).thenReturn(List.of(vehicle1));
 		when(link2.removeAllVehicles()).thenReturn(List.of(vehicle2));
@@ -147,9 +152,11 @@ class NetworkTrafficEngineTest {
 		engine.afterMobsim();
 
 		verify(wait2Link, times(1)).afterMobsim();
-		verify(eventsManager, times(2)).processEvent(any(PersonStuckEvent.class));
+		verify(eventsManager, times(3)).processEvent(any(PersonStuckEvent.class));
 		verify(eventsManager).processEvent(argThat(event -> event instanceof PersonStuckEvent e && e.getPersonId().equals(Id.createPersonId("p1"))));
 		verify(eventsManager).processEvent(argThat(event -> event instanceof PersonStuckEvent e && e.getPersonId().equals(Id.createPersonId("p2"))));
+		verify(eventsManager).processEvent(argThat(event -> event instanceof PersonStuckEvent e
+			&& e.getPersonId().equals(Id.createPersonId("passenger")) && e.getLegMode().equals("pt")));
 	}
 
 	private static List<Event> createExpectedEvents() {
