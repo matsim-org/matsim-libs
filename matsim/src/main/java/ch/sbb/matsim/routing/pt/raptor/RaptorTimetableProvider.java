@@ -6,15 +6,13 @@ import org.matsim.utils.objectattributes.attributable.Attributes;
 /**
  * Chooses the timetable that {@link SwissRailRaptor} routes on, once per request. The default
  * ({@link DefaultRaptorTimetableProvider}) returns the times of the transit schedule. With
- * {@code useTimetableUpdates}, an implementation may return a {@link VersionedRaptorTimetable} instead, e.g. the
- * version that the routing attributes name.
+ * {@code useTimetableUpdates}, an implementation may return, e.g. a {@link VersionedRaptorTimetable} instead.
  * <p>
  * It is called from many threads at the same time, so implementations must be thread-safe. They should not block:
  * a caller that has to wait for a version waits before it routes.
  */
 @FunctionalInterface
 public interface RaptorTimetableProvider {
-
 	/**
 	 * @param person            may be null
 	 * @param routingAttributes may be null

@@ -111,8 +111,12 @@ public class SwissRailRaptorCore {
     }
 
     private void useTimetable(RaptorTimetable timetable) {
+		// Note that normally the timetable belongs to the data. A situation in which this might not be the case is when the data changed due to a
+		// TransitScheduleChangedEvent. If the TimetableProvider returned (for whatever reason) a timetable that doesn't belong to the data of this
+		// Raptor instance, then this function would raise an exception.
         if (!timetable.belongsTo(this.data)) {
-            throw new IllegalArgumentException("SwissRailRaptor: the timetable belongs to other SwissRailRaptorData.");
+            throw new IllegalArgumentException("SwissRailRaptor: the timetable belongs to other SwissRailRaptorData. You probably have changed the " +
+				"transit schedule, but the timetable provider returned a timetable that doesn't fit any more.");
         }
         this.timetable = timetable;
     }
