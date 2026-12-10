@@ -3,6 +3,7 @@ package org.matsim.application.analysis.population;
 import com.google.inject.ImplementedBy;
 import com.google.inject.Inject;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.core.router.TripStructureUtils.Trip;
 import org.matsim.core.scoring.functions.ScoringParametersForPerson;
 
 /**
@@ -21,7 +22,7 @@ public interface VttsParameters {
 	 * Direct traveling coefficient in score/hour; excludes PT waiting and access time.
 	 * Return NaN when this mode has no supported linear conversion, rather than substituting zero.
 	 */
-	double marginalUtilityOfTraveling(Person person, String mode);
+	double marginalUtilityOfTraveling(Person person, String mode, Trip trip);
 }
 
 final class PersonScoringVttsParameters implements VttsParameters {
@@ -41,7 +42,7 @@ final class PersonScoringVttsParameters implements VttsParameters {
 	}
 
 	@Override
-	public double marginalUtilityOfTraveling(Person person, String mode) {
+	public double marginalUtilityOfTraveling(Person person, String mode, Trip trip) {
 		var modeParameters = parameters.getScoringParameters(person).modeParams.get(mode);
 		// Core scoring stores this coefficient per second; MUSE and the exports use per hour.
 		return modeParameters == null ? Double.NaN : 3600 * modeParameters.marginalUtilityOfTraveling_s;

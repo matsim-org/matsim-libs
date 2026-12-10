@@ -100,7 +100,7 @@ public final class VttsAnalysis {
 			// VSE monetizes the activity effect alone. A missing travel coefficient must not
 			// discard this valid result, so compute it before checking the mode parameters.
 			destination.getAttributes().putAttribute(VSE, value / moneyUtility);
-			double travelUtility = mode == null ? Double.NaN : parameters.marginalUtilityOfTraveling(person, mode);
+			double travelUtility = mode == null ? Double.NaN : parameters.marginalUtilityOfTraveling(person, mode, trip);
 			if (!Double.isFinite(travelUtility)) {
 				destination.getAttributes().putAttribute(STATUS, "unsupported_mode");
 				continue;

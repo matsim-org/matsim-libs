@@ -180,14 +180,15 @@ class VttsAnalysisTest {
 		var parameters = new PersonScoringVttsParameters(new SubpopulationScoringParameters(scenario));
 
 		assertEquals(4, parameters.marginalUtilityOfMoney(person));
-		assertEquals(-12, parameters.marginalUtilityOfTraveling(person, "car"));
-		assertTrue(Double.isNaN(parameters.marginalUtilityOfTraveling(person, "missing")));
+		var trip = TripStructureUtils.getTrips(person.getSelectedPlan()).getFirst();
+		assertEquals(-12, parameters.marginalUtilityOfTraveling(person, "car", trip));
+		assertTrue(Double.isNaN(parameters.marginalUtilityOfTraveling(person, "missing", trip)));
 	}
 
 	static VttsParameters parameters(double moneyUtility, double travelUtilityPerHour) {
 		return new VttsParameters() {
 			@Override public double marginalUtilityOfMoney(Person person) { return moneyUtility; }
-			@Override public double marginalUtilityOfTraveling(Person person, String mode) { return travelUtilityPerHour; }
+			@Override public double marginalUtilityOfTraveling(Person person, String mode, TripStructureUtils.Trip trip) { return travelUtilityPerHour; }
 		};
 	}
 }
