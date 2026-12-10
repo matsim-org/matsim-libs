@@ -40,8 +40,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 	private boolean allowBoarding = true;
 	private boolean allowAlighting = true;
 	private double minimumStopDuration = 0.0;
-	private boolean requestStop = false;
-	private final OptionalTime earliestDepartureOffset;
+	private boolean onDemand = false;
+	private final OptionalTime latestDepartureOffset;
 
 	private TransitRouteStopImpl(Builder builder) {
 		this.stop = builder.stop;
@@ -50,8 +50,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		this.allowBoarding = builder.allowBoarding;
 		this.allowAlighting = builder.allowAlighting;
 		this.minimumStopDuration = builder.minimumStopDuration;
-		this.requestStop = builder.requestStop;
-		this.earliestDepartureOffset = builder.earliestDepartureOffset;
+		this.onDemand = builder.onDemand;
+		this.latestDepartureOffset = builder.latestDepartureOffset;
 		setAwaitDepartureTime(builder.awaitDepartureTime);
 	}
 
@@ -116,18 +116,18 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 	}
 
 	@Override
-	public boolean isRequestStop() {
-		return this.requestStop;
+	public boolean isOnDemand() {
+		return this.onDemand;
 	}
 
 	@Override
-	public void setRequestStop(boolean requestStop) {
-		this.requestStop = requestStop;
+	public void setOnDemand(boolean onDemand) {
+		this.onDemand = onDemand;
 	}
 
 	@Override
-	public OptionalTime getEarliestDepartureOffset() {
-		return this.earliestDepartureOffset;
+	public OptionalTime getLatestDepartureOffset() {
+		return this.latestDepartureOffset;
 	}
 
 	/**
@@ -166,10 +166,10 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		if (this.minimumStopDuration != other.getMinimumStopDuration()) {
 			return false;
 		}
-		if (this.requestStop != other.isRequestStop()) {
+		if (this.onDemand != other.isOnDemand()) {
 			return false;
 		}
-		if (!this.earliestDepartureOffset.equals(other.getEarliestDepartureOffset())) {
+		if (!this.latestDepartureOffset.equals(other.getLatestDepartureOffset())) {
 			return false;
 		}
 		return true;
@@ -193,8 +193,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		private boolean allowAlighting = true;
 		private boolean awaitDepartureTime;
 		private double minimumStopDuration = 0.0;
-		private boolean requestStop = false;
-		private OptionalTime earliestDepartureOffset = OptionalTime.undefined();
+		private boolean onDemand = false;
+		private OptionalTime latestDepartureOffset = OptionalTime.undefined();
 
 		public Builder() {
 		}
@@ -207,8 +207,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			this.allowBoarding = copy.isAllowBoarding();
 			this.allowAlighting = copy.isAllowAlighting();
 			this.minimumStopDuration = copy.getMinimumStopDuration();
-			this.requestStop = copy.isRequestStop();
-			this.earliestDepartureOffset = copy.getEarliestDepartureOffset();
+			this.onDemand = copy.isOnDemand();
+			this.latestDepartureOffset = copy.getLatestDepartureOffset();
 		}
 
 		public Builder stop(TransitStopFacility val) {
@@ -256,17 +256,25 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			return this;
 		}
 
-		public Builder requestStop(boolean val) {
-			this.requestStop = val;
+		public Builder onDemand(boolean val) {
+			this.onDemand = val;
 			return this;
 		}
 
-		public Builder earliestDepartureOffset(double val) {
-			this.earliestDepartureOffset = OptionalTime.defined(val);
+		public Builder latestDepartureOffset(double val) {
+			this.latestDepartureOffset = OptionalTime.defined(val);
 			return this;
 		}
 
 		public TransitRouteStopImpl build() {
+			if (latestDepartureOffset.isDefined()) {
+				OptionalTime planned = departureOffset.isDefined() ? departureOffset : arrivalOffset;
+				if (planned.isDefined() && latestDepartureOffset.seconds() < planned.seconds()) {
+					throw new IllegalArgumentException("latestDepartureOffset (" + latestDepartureOffset.seconds()
+							+ ") must not be earlier than the planned departure (or, at the last stop, arrival) offset ("
+							+ planned.seconds() + ") at stop " + (stop == null ? null : stop.getId()));
+				}
+			}
 			return new TransitRouteStopImpl(this);
 		}
 	}

@@ -55,8 +55,8 @@ abstract class Constants {
 	static final String ALLOW_ALIGHTING = "allowAlighting";
 	static final String AWAIT_DEPARTURE = "awaitDeparture";
 	static final String MINIMUM_STOP_DURATION = "minimumStopDuration";
-	static final String REQUEST_STOP = "requestStop";
-	static final String EARLIEST_DEPARTURE_OFFSET = "earliestDepartureOffset";
+	static final String ON_DEMAND = "onDemand";
+	static final String LATEST_DEPARTURE_OFFSET = "latestDepartureOffset";
 	static final String IS_BLOCKING = "isBlocking";
 	static final String STOP_AREA_ID = "stopAreaId";
 	static final String ATTRIBUTES = "attributes";

@@ -21,13 +21,16 @@ package org.matsim.pt.transitSchedule;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,37 +48,37 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 
 /**
- * Tests the optional route stop fields {@code requestStop} and {@code earliestDepartureOffset}.
+ * Tests the optional route stop fields {@code onDemand} and {@code latestDepartureOffset}.
  */
-public class RequestStopAndEarliestDepartureTest {
+public class OnDemandAndLatestDepartureTest {
 
 	private static final Id<TransitLine> LINE = Id.create("line", TransitLine.class);
 	private static final Id<TransitRoute> ROUTE = Id.create("route", TransitRoute.class);
 
 	@Test
-	void defaultsAreRegularStopWithoutEarliestDeparture() {
+	void defaultsAreRegularStopWithoutLatestDeparture() {
 		TransitRouteStop stop = new TransitRouteStopImpl.Builder()
 				.stop(facility("a"))
 				.arrivalOffset(0)
 				.departureOffset(60)
 				.build();
 
-		assertFalse(stop.isRequestStop());
-		assertTrue(stop.getEarliestDepartureOffset().isUndefined());
+		assertFalse(stop.isOnDemand());
+		assertTrue(stop.getLatestDepartureOffset().isUndefined());
 	}
 
 	@Test
 	void equalsAndCopyBuilderConsiderNewFields() {
 		TransitStopFacility facility = facility("a");
 		TransitRouteStopImpl regular = new TransitRouteStopImpl.Builder().stop(facility).departureOffset(60).build();
-		TransitRouteStopImpl request = new TransitRouteStopImpl.Builder().stop(facility).departureOffset(60)
-				.requestStop(true).build();
+		TransitRouteStopImpl onDemand = new TransitRouteStopImpl.Builder().stop(facility).departureOffset(60)
+				.onDemand(true).build();
 		TransitRouteStopImpl window = new TransitRouteStopImpl.Builder().stop(facility).departureOffset(60)
-				.earliestDepartureOffset(30).build();
+				.latestDepartureOffset(90).build();
 
-		assertNotEquals(regular, request);
+		assertNotEquals(regular, onDemand);
 		assertNotEquals(regular, window);
-		assertEquals(request, new TransitRouteStopImpl.Builder(request).build());
+		assertEquals(onDemand, new TransitRouteStopImpl.Builder(onDemand).build());
 		assertEquals(window, new TransitRouteStopImpl.Builder(window).build());
 	}
 
@@ -84,16 +87,16 @@ public class RequestStopAndEarliestDepartureTest {
 		TransitSchedule schedule = scheduleWithStops(
 				builder -> builder.stop(facility("a")).arrivalOffset(0).departureOffset(60),
 				builder -> builder.stop(facility("b")).arrivalOffset(120).departureOffset(180)
-						.requestStop(true).earliestDepartureOffset(150));
+						.onDemand(true).latestDepartureOffset(240));
 		Path file = tempDir.resolve("transitSchedule.xml");
 		new TransitScheduleWriterV2(schedule).write(file.toString());
 
 		List<TransitRouteStop> stops = readStops(file);
 
-		assertFalse(stops.get(0).isRequestStop());
-		assertTrue(stops.get(0).getEarliestDepartureOffset().isUndefined());
-		assertTrue(stops.get(1).isRequestStop());
-		assertEquals(150.0, stops.get(1).getEarliestDepartureOffset().seconds(), MatsimTestUtils.EPSILON);
+		assertFalse(stops.get(0).isOnDemand());
+		assertTrue(stops.get(0).getLatestDepartureOffset().isUndefined());
+		assertTrue(stops.get(1).isOnDemand());
+		assertEquals(240.0, stops.get(1).getLatestDepartureOffset().seconds(), MatsimTestUtils.EPSILON);
 	}
 
 	@Test
@@ -106,8 +109,64 @@ public class RequestStopAndEarliestDepartureTest {
 
 		String content = Files.readString(file, StandardCharsets.UTF_8);
 
-		assertFalse(content.contains(Constants.REQUEST_STOP));
-		assertFalse(content.contains(Constants.EARLIEST_DEPARTURE_OFFSET));
+		assertFalse(content.contains(Constants.ON_DEMAND));
+		assertFalse(content.contains(Constants.LATEST_DEPARTURE_OFFSET));
+	}
+
+	@Test
+	void readerHandlesHandWrittenAttributesPresentAndAbsent(@TempDir Path tempDir) throws IOException {
+		String xml = """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<!DOCTYPE transitSchedule SYSTEM "http://www.matsim.org/files/dtd/transitSchedule_v2.dtd">
+				<transitSchedule>
+					<transitStops>
+						<stopFacility id="a" x="0" y="0" linkRefId="link"/>
+						<stopFacility id="b" x="0" y="0" linkRefId="link"/>
+						<stopFacility id="c" x="0" y="0" linkRefId="link"/>
+					</transitStops>
+					<transitLine id="line">
+						<transitRoute id="route">
+							<transportMode>bus</transportMode>
+							<routeProfile>
+								<stop refId="a" departureOffset="00:01:00"/>
+								<stop refId="b" arrivalOffset="00:02:00" departureOffset="00:03:00" awaitDeparture="true"
+									onDemand="true" latestDepartureOffset="00:04:00"/>
+								<stop refId="c" arrivalOffset="00:05:00" onDemand="false" latestDepartureOffset="00:07:00"/>
+							</routeProfile>
+							<departures>
+								<departure id="d1" departureTime="08:00:00"/>
+							</departures>
+						</transitRoute>
+					</transitLine>
+				</transitSchedule>
+				""";
+		Path file = tempDir.resolve("handWritten.xml");
+		Files.writeString(file, xml, StandardCharsets.UTF_8);
+
+		List<TransitRouteStop> stops = readStops(file);
+
+		assertFalse(stops.get(0).isOnDemand());
+		assertTrue(stops.get(0).getLatestDepartureOffset().isUndefined());
+		assertTrue(stops.get(1).isOnDemand());
+		assertTrue(stops.get(1).isAwaitDepartureTime());
+		assertEquals(240.0, stops.get(1).getLatestDepartureOffset().seconds(), MatsimTestUtils.EPSILON);
+		assertFalse(stops.get(2).isOnDemand());
+		assertEquals(420.0, stops.get(2).getLatestDepartureOffset().seconds(), MatsimTestUtils.EPSILON);
+	}
+
+	@Test
+	void latestDepartureMustNotBeEarlierThanPlannedDeparture() {
+		TransitStopFacility facility = facility("a");
+
+		assertThrows(IllegalArgumentException.class, () -> new TransitRouteStopImpl.Builder().stop(facility)
+				.arrivalOffset(0).departureOffset(60).latestDepartureOffset(59).build());
+		// at the last stop there is no departure, so the latest departure is compared with the arrival
+		assertThrows(IllegalArgumentException.class, () -> new TransitRouteStopImpl.Builder().stop(facility)
+				.arrivalOffset(120).latestDepartureOffset(119).build());
+
+		TransitRouteStop sameTime = new TransitRouteStopImpl.Builder().stop(facility).arrivalOffset(0)
+				.departureOffset(60).latestDepartureOffset(60).build();
+		assertEquals(60.0, sameTime.getLatestDepartureOffset().seconds(), MatsimTestUtils.EPSILON);
 	}
 
 	private static TransitStopFacility facility(String id) {
@@ -119,10 +178,10 @@ public class RequestStopAndEarliestDepartureTest {
 
 	@SafeVarargs
 	private static TransitSchedule scheduleWithStops(
-			java.util.function.UnaryOperator<TransitRouteStopImpl.Builder>... stopDefinitions) {
+			UnaryOperator<TransitRouteStopImpl.Builder>... stopDefinitions) {
 		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
 		TransitSchedule schedule = scenario.getTransitSchedule();
-		List<TransitRouteStop> stops = new java.util.ArrayList<>();
+		List<TransitRouteStop> stops = new ArrayList<>();
 		for (var definition : stopDefinitions) {
 			TransitRouteStop stop = definition.apply(new TransitRouteStopImpl.Builder()).build();
 			if (!schedule.getFacilities().containsKey(stop.getStopFacility().getId())) {

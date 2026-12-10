@@ -86,34 +86,42 @@ public interface TransitRouteStop {
 	void setMinimumStopDuration(double minimumStopDuration);
 
 	/**
-	 * Returns whether this is a request stop: a stop that is only served if a passenger has requested it, e.g. by
-	 * booking in advance or by notifying the driver. This corresponds to GTFS <code>pickup_type</code> /
+	 * Returns whether this stop is only served on demand, i.e. if passengers want to board or alight there, e.g.
+	 * after booking in advance or after notifying the driver. This corresponds to GTFS <code>pickup_type</code> /
 	 * <code>drop_off_type</code> 2 ("must phone agency to arrange") and 3 ("must coordinate with driver to arrange").
 	 * Whether boarding and alighting are possible at all is still defined by {@link #isAllowBoarding()} and
 	 * {@link #isAllowAlighting()}.
 	 * <p>
-	 * The MATSim transit simulation does not evaluate this flag yet and serves request stops like regular stops.
-	 * Demand-responsive services that follow a schedule (e.g. flexible line services built on DRT) can use it to
-	 * decide which stops a vehicle only serves on demand. Defaults to <code>false</code>.
+	 * Without demand, a service on a fixed route would pass the stop without stopping, while a flexible service
+	 * (e.g. a line service built on DRT) would not approach it at all. The MATSim transit simulation does not
+	 * evaluate this flag yet and serves on-demand stops like regular stops. Defaults to <code>false</code>.
 	 *
-	 * @return <code>true</code> if the stop is only served on request
+	 * @return <code>true</code> if the stop is only served on demand
 	 */
-	boolean isRequestStop();
+	default boolean isOnDemand() {
+		return false;
+	}
 
-	void setRequestStop(boolean requestStop);
+	default void setOnDemand(boolean onDemand) {
+		throw new UnsupportedOperationException("on-demand stops are not supported by " + getClass().getName());
+	}
 
 	/**
-	 * Returns the earliest time, as offset from the route's departure time, at which a vehicle may depart from this
-	 * stop. If defined, it should not be later than the departure offset. Together with the departure offset it forms a
-	 * time window for the departure, e.g. to hold a connection or to keep the headway, while the departure offset
-	 * remains the published (latest) departure time.
+	 * Returns the latest time, as offset from the route's departure time, at which a vehicle may depart from this
+	 * stop. The departure offset stays the planned departure, which is also the earliest one if
+	 * {@link #isAwaitDepartureTime()} is <code>true</code>. Together they form a time window for the departure, e.g.
+	 * for a flexible service that may make detours to on-demand stops. If defined, it is not earlier than the
+	 * departure offset. At the last stop of a route, which has no departure, it is the latest arrival and not earlier
+	 * than the arrival offset.
 	 * <p>
-	 * The MATSim transit simulation does not evaluate this value yet; there, {@link #isAwaitDepartureTime()} keeps its
-	 * meaning. Undefined by default.
+	 * Routers can keep using the departure offset: passengers who are at the stop by then do not miss the vehicle.
+	 * The MATSim transit simulation does not evaluate this value yet. Undefined by default.
 	 *
-	 * @return the earliest departure offset in seconds, or undefined
+	 * @return the latest departure offset in seconds, or undefined
 	 */
-	OptionalTime getEarliestDepartureOffset();
+	default OptionalTime getLatestDepartureOffset() {
+		return OptionalTime.undefined();
+	}
 
 	interface Builder<B extends Builder<B>> {
 		Builder<B> stop(TransitStopFacility val);
@@ -130,9 +138,13 @@ public interface TransitRouteStop {
 
 		Builder<B> minimumStopDuration(double val);
 
-		Builder<B> requestStop(boolean val);
+		default Builder<B> onDemand(boolean val) {
+			throw new UnsupportedOperationException("on-demand stops are not supported by " + getClass().getName());
+		}
 
-		Builder<B> earliestDepartureOffset(double val);
+		default Builder<B> latestDepartureOffset(double val) {
+			throw new UnsupportedOperationException("latest departure offsets are not supported by " + getClass().getName());
+		}
 
 		TransitRouteStop build();
 	}
