@@ -85,6 +85,44 @@ public interface TransitRouteStop {
 	 */
 	void setMinimumStopDuration(double minimumStopDuration);
 
+	/**
+	 * Returns whether this stop is only served on demand, i.e. if passengers want to board or alight there, e.g.
+	 * after booking in advance or after notifying the driver. This corresponds to GTFS <code>pickup_type</code> /
+	 * <code>drop_off_type</code> 2 ("must phone agency to arrange") and 3 ("must coordinate with driver to arrange").
+	 * Whether boarding and alighting are possible at all is still defined by {@link #isAllowBoarding()} and
+	 * {@link #isAllowAlighting()}.
+	 * <p>
+	 * Without demand, a service on a fixed route would pass the stop without stopping, while a flexible service
+	 * (e.g. a line service built on DRT) would not approach it at all. The MATSim transit simulation does not
+	 * evaluate this flag yet and serves on-demand stops like regular stops. Defaults to <code>false</code>.
+	 *
+	 * @return <code>true</code> if the stop is only served on demand
+	 */
+	default boolean isOnDemand() {
+		return false;
+	}
+
+	default void setOnDemand(boolean onDemand) {
+		throw new UnsupportedOperationException("on-demand stops are not supported by " + getClass().getName());
+	}
+
+	/**
+	 * Returns the latest time, as offset from the route's departure time, at which a vehicle may depart from this
+	 * stop. The departure offset stays the planned departure, which is also the earliest one if
+	 * {@link #isAwaitDepartureTime()} is <code>true</code>. Together they form a time window for the departure, e.g.
+	 * for a flexible service that may make detours to on-demand stops. If defined, it is not earlier than the
+	 * departure offset. At the last stop of a route, which has no departure, it is the latest arrival and not earlier
+	 * than the arrival offset.
+	 * <p>
+	 * Routers can keep using the departure offset: passengers who are at the stop by then do not miss the vehicle.
+	 * The MATSim transit simulation does not evaluate this value yet. Undefined by default.
+	 *
+	 * @return the latest departure offset in seconds, or undefined
+	 */
+	default OptionalTime getLatestDepartureOffset() {
+		return OptionalTime.undefined();
+	}
+
 	interface Builder<B extends Builder<B>> {
 		Builder<B> stop(TransitStopFacility val);
 
@@ -99,6 +137,14 @@ public interface TransitRouteStop {
 		Builder<B> allowAlighting(boolean val);
 
 		Builder<B> minimumStopDuration(double val);
+
+		default Builder<B> onDemand(boolean val) {
+			throw new UnsupportedOperationException("on-demand stops are not supported by " + getClass().getName());
+		}
+
+		default Builder<B> latestDepartureOffset(double val) {
+			throw new UnsupportedOperationException("latest departure offsets are not supported by " + getClass().getName());
+		}
 
 		TransitRouteStop build();
 	}

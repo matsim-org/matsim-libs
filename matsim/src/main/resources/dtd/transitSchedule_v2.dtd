@@ -57,12 +57,19 @@
           minimumStopDuration CDATA   #IMPLIED
           allowBoarding    (true|false)  "true"
           allowAlighting   (true|false)  "true"
-          awaitDeparture   (true|false)  "false">
+          awaitDeparture   (true|false)  "false"
+          onDemand         (true|false)  "false"
+          latestDepartureOffset CDATA #IMPLIED>
 <!--
  * stop.departureOffset is required for all stops but the last.
    The offsets are to be added to the departure times of the single
    departures listed in the transitRoute.
- * stop.refId are id-references to facilities. -->
+ * stop.refId are id-references to facilities.
+ * stop.onDemand: the stop is only served if passengers want to board or alight there
+   (cf. GTFS pickup_type/drop_off_type 2 and 3). Not evaluated by the transit simulation yet.
+ * stop.latestDepartureOffset: latest departure from the stop, as offset like departureOffset. departureOffset
+   stays the planned departure (the earliest one if awaitDeparture is true), so both form a departure time
+   window. At the last stop, it is the latest arrival. Not evaluated by the transit simulation yet. -->
 
 <!ELEMENT route            (link)*>
 
