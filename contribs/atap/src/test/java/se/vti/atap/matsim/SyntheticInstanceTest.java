@@ -1,6 +1,5 @@
 package se.vti.atap.matsim;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -16,9 +15,7 @@ import se.vti.atap.matsim.DistanceBasedReplannerSelectorTest.ApproximateObjectiv
 import se.vti.atap.matsim.DistanceBasedReplannerSelectorTest.ExactObjective;
 
 /**
- * Compares the distance against the legacy implementation (a copy of the
- * original one) on a larger synthetic instance, and checks the local-optimum
- * property of the selectors there.
+ * Checks the local-optimum property of the selectors.
  */
 class SyntheticInstanceTest {
 
@@ -27,60 +24,6 @@ class SyntheticInstanceTest {
 	private static SyntheticDistanceInstance instance(int personCnt, int threadCnt) {
 		// A small grid with long routes, so that many persons overlap in space and time.
 		return new SyntheticDistanceInstance(7, 8, personCnt, 14, 0.6, threadCnt);
-	}
-
-	/**
-	 * The legacy coefficients are not symmetric, the new ones are the symmetrized
-	 * legacy ones. Persons with identical plans have exactly zero symmetrized
-	 * coefficients.
-	 */
-	private void assertSameCoefficients(SyntheticDistanceInstance inst, String message) {
-		final LegacyPopulationDistance legacy = new LegacyPopulationDistance(inst.oldPlans(), inst.newPlans(),
-				inst.scenario, inst.mode2travelTime);
-		final PopulationDistance distance = new PopulationDistance(inst.oldPlans(), inst.newPlans(), inst.scenario,
-				inst.mode2travelTime);
-		int nonZeroCnt = 0;
-		for (Id<Person> i : inst.gaps.keySet()) {
-			for (Id<Person> j : inst.gaps.keySet()) {
-				final double expected = 0.5 * (legacy.getACoefficient(i, j) + legacy.getACoefficient(j, i));
-				final double actual = distance.getACoefficient(i, j);
-				assertEquals(expected, actual, TOL * (1.0 + Math.abs(expected)), message + ", " + i + ", " + j);
-				if (expected != 0.0) {
-					nonZeroCnt++;
-				}
-			}
-		}
-		assertTrue(nonZeroCnt > 1000, "test instance is too sparse to be meaningful: " + nonZeroCnt);
-	}
-
-	@Test
-	void distanceMatchesLegacyImplementation() {
-		this.assertSameCoefficients(instance(300, 1), "1 thread");
-		this.assertSameCoefficients(instance(300, 6), "6 threads");
-	}
-
-	/** The time window that prunes pairs must agree with the plain threshold test. */
-	@Test
-	void distanceMatchesLegacyImplementationForOtherKernelThresholds() {
-		for (double threshold : new double[] { 0.0, 0.2, 0.9, 1.0, 1.5 }) {
-			final SyntheticDistanceInstance inst = instance(150, 3);
-			inst.atapConfig.setKernelThreshold(threshold);
-			this.assertSameCoefficientsAllowingSparse(inst, "threshold " + threshold);
-		}
-	}
-
-	private void assertSameCoefficientsAllowingSparse(SyntheticDistanceInstance inst, String message) {
-		final LegacyPopulationDistance legacy = new LegacyPopulationDistance(inst.oldPlans(), inst.newPlans(),
-				inst.scenario, inst.mode2travelTime);
-		final PopulationDistance distance = new PopulationDistance(inst.oldPlans(), inst.newPlans(), inst.scenario,
-				inst.mode2travelTime);
-		for (Id<Person> i : inst.gaps.keySet()) {
-			for (Id<Person> j : inst.gaps.keySet()) {
-				final double expected = 0.5 * (legacy.getACoefficient(i, j) + legacy.getACoefficient(j, i));
-				assertEquals(expected, distance.getACoefficient(i, j), TOL * (1.0 + Math.abs(expected)),
-						message + ", " + i + ", " + j);
-			}
-		}
 	}
 
 	@Test

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.Config;
@@ -53,6 +54,7 @@ import se.vti.emulation.EmulationParameters;
  * comparison {@code comparison_gap.png}, {@code comparison_quality.png} and
  * {@code comparison_summary.txt}.
  */
+@Disabled // long running tests without automatic assertions
 class ReplanningComparisonRuns {
 
 	/** Number of replanning cycles per iteration in the gap measurement. */

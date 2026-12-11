@@ -4,6 +4,7 @@ import java.net.URL;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.Config;
@@ -48,6 +49,7 @@ import se.vti.emulation.EmulationParameters;
  * {@code emulationGap.png}) goes to {@code target/emulation-gap-runs/<scenario>}
  * of the atap module.
  */
+@Disabled // long running tests without automatic assertions
 class EmulationGapRuns {
 
 	static final int ITERATIONS = 100;
