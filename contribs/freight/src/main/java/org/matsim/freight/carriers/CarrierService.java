@@ -103,23 +103,6 @@ public final class CarrierService implements CarrierJob {
 		}
 
 		/**
-		 * Sets a time-window for the beginning of  the service
-		 * When not set, it is by default [0.0., Integer.MAX_VALUE].
-		 * <p>
-		 * Note that the time-window restricts the start-time of the service (i.e. serviceActivity). If one works with hard time-windows (which means that
-		 * time-windows must be met) than the service is allowed to start between startTimeWindow.getStart() and startTimeWindow.getEnd().
-		 *
-		 * @deprecated since jan'25, use {@link #setServiceStartingTimeWindow(TimeWindow)} instead
-		 *
-		 * @param startTimeWindow 	time-window for the beginning of the service activity
-		 * @return 					the builder
-		 */
-		@Deprecated(since = "jan'25")
-		public Builder setServiceStartTimeWindow(TimeWindow startTimeWindow){
-			return setServiceStartingTimeWindow(startTimeWindow);
-		}
-
-		/**
 		 *  Sets the duration for the pickup activity.
 		 *  When not set, it is by default 0.0.
 		 *
@@ -178,28 +161,25 @@ public final class CarrierService implements CarrierJob {
 		return serviceLinkId;
 	}
 
-	/**
-	 * @deprecated please inline and use {@link #getServiceLinkId()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public Id<Link> getLocationLinkId() {
-		return getServiceLinkId();
-	}
-
 	public double getServiceDuration() {
 		return serviceDuration;
 	}
 
-	public TimeWindow getServiceStaringTimeWindow(){
+	/**
+	 * Returns the time window for starting the service.
+	 *
+	 * @return the earliest and latest allowed service start times
+	 */
+	public TimeWindow getServiceStartingTimeWindow(){
 		return serviceStartingTimeWindow;
 	}
 
 	/**
-	 * @deprecated please use {@link #getServiceStaringTimeWindow()} instead
+	 * @deprecated please use {@link #getServiceStartingTimeWindow()} instead
 	 */
 	@Deprecated(since = "jan'25")
 	public TimeWindow getServiceStartTimeWindow(){
-		return getServiceStaringTimeWindow();
+		return getServiceStartingTimeWindow();
 	}
 
 	/**

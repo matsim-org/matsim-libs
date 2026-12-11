@@ -54,7 +54,7 @@ public class CarrierVehicleTypeReaderTest {
 	}
 
 	@Test
-	void test_whenReadingTypes_itReadyExactlyTheTypesFromFile(){
+	void test_whenReadingTypes_itReadsExactlyTheTypesFromFile(){
 		assertTrue(types.getVehicleTypes().containsKey(Id.create("medium", org.matsim.vehicles.VehicleType.class ) ) );
 		assertTrue(types.getVehicleTypes().containsKey(Id.create("light", org.matsim.vehicles.VehicleType.class ) ) );
 		assertTrue(types.getVehicleTypes().containsKey(Id.create("heavy", org.matsim.vehicles.VehicleType.class ) ) );

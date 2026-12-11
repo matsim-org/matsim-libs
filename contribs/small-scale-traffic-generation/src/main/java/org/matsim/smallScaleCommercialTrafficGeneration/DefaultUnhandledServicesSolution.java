@@ -146,7 +146,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 			}
 			CarrierService.Builder builder = CarrierService.Builder.newInstance(service.getId(), service.getServiceLinkId(), 0)
 				.setServiceDuration(newServiceDuration);
-			CarrierService redrawnService = builder.setServiceStartingTimeWindow(service.getServiceStaringTimeWindow()).build();
+			CarrierService redrawnService = builder.setServiceStartingTimeWindow(service.getServiceStartingTimeWindow()).build();
 			service.getAttributes().getAsMap().forEach((s, o) -> redrawnService.getAttributes().putAttribute(s, o));
 			carrier.getServices().put(redrawnService.getId(), redrawnService);
 			changedServiceDurations++;
@@ -681,7 +681,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 	private Optional<ServiceTourFeasibility> calculateFallbackServiceTimeWindow(CarrierVehicle vehicle, CarrierService service,
 	                                                                           GenerateSmallScaleCommercialTrafficDemand.CarrierAttributes carrierAttributes,
 	                                                                           NetworkBasedTransportCosts transportCosts) {
-		double latestServiceStartTime = service.getServiceStaringTimeWindow().getEnd();
+		double latestServiceStartTime = service.getServiceStartingTimeWindow().getEnd();
 		if (!Double.isFinite(latestServiceStartTime)) {
 			return calculateServiceTourFeasibility(vehicle, service, transportCosts, Math.max(0., vehicle.getEarliestStartTime()));
 		}
@@ -866,8 +866,8 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 		Location serviceLocation = Location.newInstance(service.getServiceLinkId().toString());
 		com.graphhopper.jsprit.core.problem.vehicle.Vehicle jspritVehicle = createJspritVehicle(vehicle);
 		double outboundTravelTime = transportCosts.getTransportTime(depot, serviceLocation, vehicleDepartureTime, null, jspritVehicle);
-		double serviceStartTime = Math.max(vehicleDepartureTime + outboundTravelTime, service.getServiceStaringTimeWindow().getStart());
-		if (serviceStartTime > service.getServiceStaringTimeWindow().getEnd()) {
+		double serviceStartTime = Math.max(vehicleDepartureTime + outboundTravelTime, service.getServiceStartingTimeWindow().getStart());
+		if (serviceStartTime > service.getServiceStartingTimeWindow().getEnd()) {
 			return Optional.empty();
 		}
 		double serviceEndTime = serviceStartTime + service.getServiceDuration();
@@ -902,7 +902,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 									  double sumServiceDurationsJobs, double sumMaxTourDurationsVehicles, double effectiveTravelBufferFactor,
 									  int maxVehicleSetsToAdd) {
 		CarrierCapabilities carrierCapabilities = nonCompleteSolvedCarrier.getCarrierCapabilities();
-		int planedJobs = nonCompleteSolvedCarrier.getServices().size();
+		int plannedJobs = nonCompleteSolvedCarrier.getServices().size();
 		int addedVehicles = 0;
 
 		int runningIndex = carrierCapabilities.getCarrierVehicles().size();
@@ -973,7 +973,7 @@ class DefaultUnhandledServicesSolution implements UnhandledServicesSolution {
 		}
 
 		log.info("Added {} vehicles to carrier '{}' to handle {} non-handled jobs ({} planned, {} handled).",
-			addedVehicles, nonCompleteSolvedCarrier.getId(), nonHandledJobs.size(), planedJobs, handledServices);
+			addedVehicles, nonCompleteSolvedCarrier.getId(), nonHandledJobs.size(), plannedJobs, handledServices);
 		nonCompleteSolvedCarrier.setCarrierCapabilities(carrierCapabilities);
 		return addedVehicles;
 	}

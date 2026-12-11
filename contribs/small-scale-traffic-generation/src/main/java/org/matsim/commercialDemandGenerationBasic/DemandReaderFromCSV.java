@@ -1315,7 +1315,7 @@ final class DemandReaderFromCSV {
 								CarrierService thisService = thisCarrier.getServices().get(thisServiceId);
 								if (baseService.getId() != thisService.getId()
 									&& baseService.getServiceLinkId() == thisService.getServiceLinkId() && baseService
-									.getServiceStaringTimeWindow() == thisService.getServiceStaringTimeWindow())
+									.getServiceStartingTimeWindow() == thisService.getServiceStartingTimeWindow())
 									servicesToConnect.put(thisServiceId, thisService);
 							}
 						}
@@ -1332,7 +1332,7 @@ final class DemandReaderFromCSV {
 								CarrierService.Builder builder = CarrierService.Builder
 									.newInstance(idNewService, baseService.getServiceLinkId(), demandForThisLink)
 									.setServiceDuration(serviceTimeService);
-								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStaringTimeWindow()).build();
+								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStartingTimeWindow()).build();
 								servicesToAdd.add(newService);
 								demandForThisLink = 0;
 								serviceTimeService = 0;
@@ -1347,7 +1347,7 @@ final class DemandReaderFromCSV {
 								CarrierService.Builder builder = CarrierService.Builder
 									.newInstance(idNewService, baseService.getServiceLinkId(), demandForThisLink)
 									.setServiceDuration(serviceTimeService);
-								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStaringTimeWindow()).build();
+								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStartingTimeWindow()).build();
 								servicesToAdd.add(newService);
 							}
 						}

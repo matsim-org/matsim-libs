@@ -265,7 +265,7 @@ public class CarrierConsistencyCheckers {
 			 */
 			//see for-loop above. This loop does the same but for services instead of shipments
 			for (CarrierService service : carrier.getServices().values()) {
-				serviceWindows.put(service.getId(), new ServiceInfo(service.getServiceStaringTimeWindow(), service.getCapacityDemand()));
+				serviceWindows.put(service.getId(), new ServiceInfo(service.getServiceStartingTimeWindow(), service.getCapacityDemand()));
 			}
 
 			for (Id<? extends CarrierJob> serviceID : serviceWindows.keySet()) {

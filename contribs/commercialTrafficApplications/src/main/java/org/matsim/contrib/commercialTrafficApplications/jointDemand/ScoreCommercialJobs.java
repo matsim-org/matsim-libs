@@ -112,9 +112,9 @@ class ScoreCommercialJobs implements ActivityStartEventHandler, ActivityEndEvent
     }
 
     private double calcDifference(CarrierService service, double time) {
-        if (time < service.getServiceStaringTimeWindow().getStart()) return (service.getServiceStaringTimeWindow().getStart() - time);
-        else if (time >= service.getServiceStaringTimeWindow().getStart() && time <= service.getServiceStaringTimeWindow().getEnd()) return 0;
-        else return (time - service.getServiceStaringTimeWindow().getEnd());
+        if (time < service.getServiceStartingTimeWindow().getStart()) return (service.getServiceStartingTimeWindow().getStart() - time);
+        else if (time >= service.getServiceStartingTimeWindow().getStart() && time <= service.getServiceStartingTimeWindow().getEnd()) return 0;
+        else return (time - service.getServiceStartingTimeWindow().getEnd());
     }
 
     @Override
