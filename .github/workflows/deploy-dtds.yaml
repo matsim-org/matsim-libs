@@ -1,15 +1,17 @@
 name: deploy-dtds-on-website
 
 on:
-  pull_request:
-    types:
-      - closed
+  push:
+    branches:
+      - main
     paths:
       - 'matsim/src/main/resources/dtd/**'
+  workflow_dispatch:
 
 jobs:
   rsync-dtds:
-    if: github.event.pull_request.merged == true  # only if PR closed by merging
+    # forks have no deploy secrets
+    if: github.repository == 'matsim-org/matsim-libs'
     name: sync DTDs to website
     runs-on: ubuntu-latest
 
