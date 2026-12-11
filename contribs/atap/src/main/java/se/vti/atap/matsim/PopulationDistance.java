@@ -28,7 +28,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.logging.log4j.LogManager;
 import org.matsim.api.core.v01.Id;
@@ -451,7 +450,13 @@ class PopulationDistance {
 		final double kernelMu_1_s = Math.log(2.0) / this.kernelHalfTime_s;
 		final double radius_s = this.windowRadius_s(kernelMu_1_s);
 
-		final AtomicInteger nextTask = new AtomicInteger(0);
+		/*
+		 * Tasks are assigned to threads statically (greedy by estimated cost, ties
+		 * broken by index) and every thread processes its tasks in index order. The
+		 * floating point summation order is therefore independent of thread
+		 * scheduling, which makes the result reproducible for a given thread count.
+		 */
+		final List<List<Task>> tasksOfThread = this.assignTasksToThreads(tasks);
 		final List<LongDoubleMap[]> results = new ArrayList<>();
 		final List<Runnable> workers = new ArrayList<>();
 		for (int t = 0; t < this.threadCnt; t++) {
@@ -460,15 +465,53 @@ class PopulationDistance {
 				result[p] = new LongDoubleMap();
 			}
 			results.add(result);
+			final List<Task> myTasks = tasksOfThread.get(t);
 			workers.add(() -> {
-				int i;
-				while ((i = nextTask.getAndIncrement()) < tasks.size()) {
-					this.process(tasks.get(i), kernelMu_1_s, radius_s, result);
+				for (Task task : myTasks) {
+					this.process(task, kernelMu_1_s, radius_s, result);
 				}
 			});
 		}
 		runInParallel(workers);
 		return results;
+	}
+
+	private List<List<Task>> assignTasksToThreads(final List<Task> tasks) {
+		final Integer[] byCostDescending = new Integer[tasks.size()];
+		final long[] cost = new long[tasks.size()];
+		for (int i = 0; i < tasks.size(); i++) {
+			byCostDescending[i] = i;
+			final Task task = tasks.get(i);
+			cost[i] = ((long) (task.to() - task.from())) * task.side2().size;
+		}
+		Arrays.sort(byCostDescending, (i, j) -> cost[i] != cost[j] ? Long.compare(cost[j], cost[i]) : Integer.compare(i, j));
+
+		final long[] load = new long[this.threadCnt];
+		final List<List<Integer>> indicesOfThread = new ArrayList<>();
+		for (int t = 0; t < this.threadCnt; t++) {
+			indicesOfThread.add(new ArrayList<>());
+		}
+		for (int i : byCostDescending) {
+			int lightest = 0;
+			for (int t = 1; t < this.threadCnt; t++) {
+				if (load[t] < load[lightest]) {
+					lightest = t;
+				}
+			}
+			indicesOfThread.get(lightest).add(i);
+			load[lightest] += cost[i];
+		}
+
+		final List<List<Task>> result = new ArrayList<>();
+		for (List<Integer> indices : indicesOfThread) {
+			Collections.sort(indices);
+			final List<Task> threadTasks = new ArrayList<>(indices.size());
+			for (int i : indices) {
+				threadTasks.add(tasks.get(i));
+			}
+			result.add(threadTasks);
+		}
+		return result;
 	}
 
 	private static void runInParallel(final List<Runnable> workers) {

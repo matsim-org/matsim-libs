@@ -177,6 +177,24 @@ class PopulationDistanceTest {
 		}
 	}
 
+	/**
+	 * With a fixed thread count the matrix is bitwise identical from run to run,
+	 * independent of thread scheduling (tasks are assigned to threads statically).
+	 */
+	@Test
+	void matrixIsBitwiseReproducibleForFixedThreadCount() {
+		final SyntheticDistanceInstance inst = new SyntheticDistanceInstance(11, 6, 6000, 14, 0.6, 4);
+		final PopulationDistance first = new PopulationDistance(inst.oldPlans(), inst.newPlans(), inst.scenario,
+				inst.mode2travelTime);
+		for (int run = 0; run < 5; run++) {
+			final PopulationDistance again = new PopulationDistance(inst.oldPlans(), inst.newPlans(), inst.scenario,
+					inst.mode2travelTime);
+			org.junit.jupiter.api.Assertions.assertArrayEquals(first.getRowStarts(), again.getRowStarts());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(first.getColumns(), again.getColumns());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(first.getSymmetricValues(), again.getSymmetricValues());
+		}
+	}
+
 	// -------------------- NAIVE ORACLE --------------------
 
 	private record Entry(Id<Link> linkId, double time_s) {
