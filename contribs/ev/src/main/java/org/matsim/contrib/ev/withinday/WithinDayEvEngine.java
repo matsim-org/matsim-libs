@@ -685,7 +685,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 
 				// add vehicle to charger, it will be either queued or plugged
 				ChargingStrategy chargingStrategy = chargingStrategyFactory
-					.createStrategy(process.currentSlot.charger().getSpecification(), process.vehicle);
+					.createStrategy(now, process.currentSlot.charger().getSpecification(), process.vehicle);
 				process.currentSlot.charger().getLogic().addVehicle(process.vehicle, chargingStrategy, now);
 				process.latestPlugTime = now + personMaximumQueueWaitTime;
 				process.isSubmitted = true;

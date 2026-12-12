@@ -6,6 +6,48 @@ https://github.com/matsim-org/matsim-libs/pull/3635 introduced two major package
 
 - *Strategic electric vehicle charging (SEVC)* provides high-level functionality for simulating rich charging behavior of agents. It adds a second replanning layer (with dedicated *charging plans*) on top of MATSim's standard replanning, which optimizes charging decisions (when, where, ...) in an evolutionary way. Charging plans are scored like regular MATSim plans, reacting to zero SoC events, minimum reached SoCs, charging costs, and other components. The package provides rich functionality to analyze in detail the scoring components, define access rules (subscriptions) between persons and chargers, and detailed tariffs for chargers. 
 
+### Power and energy conventions
+
+Charging power is positive when energy enters the vehicle battery and negative
+when the vehicle feeds energy back to the infrastructure. Strategy power is in
+watts (W); battery energy and `EnergyChargedEvent.energy` are in joules (J).
+
+An `EnergyChargedEvent` at time `t` represents the energy applied over
+`[t, t + chargeTimeStep)`. The battery is updated immediately. Unplugging during
+that interval does not prorate the already-applied energy.
+
+### Charger feeding power
+
+The optional charger attribute `feedingPlugPower_W` defines the maximum feeding
+power **per plug**, in watts, as a finite nonnegative number. If absent, it defaults
+to the charging plug power; `0` disables feeding. For example, inside a charger's
+`<attributes>` element:
+
+```xml
+<attribute name="feedingPlugPower_W" class="java.lang.Double">7400.0</attribute>
+```
+
+`DefaultChargerPower` applies this limit to received energy each charging tick.
+
+### Vehicle feeding power
+
+The optional **vehicle** attribute `maximumFeedingPower_W` defines a finite,
+nonnegative maximum export power in watts; `0` disables feeding without affecting
+charging or traction consumption. Inside the vehicle's `<attributes>` element:
+
+```xml
+<attribute name="maximumFeedingPower_W" class="java.lang.Double">7400.0</attribute>
+```
+
+Use `ElectricFleetUtils.setMaximumFeedingPower(vehicle, power_W)` to set it in code.
+If absent, feeding retains the legacy approximation based on the vehicle's
+`calcChargingPower(charger)`, including any charging-curve and charging-plug limits.
+An explicit attribute replaces that approximation and can exceed charging power.
+The effective export power is the minimum of the vehicle capability and the
+charger's `feedingPlugPower_W`, with any additional infrastructure limits still
+applying. The common charging execution logic enforces these limits, including
+for custom strategies.
+
 ### WEVC: Within-day electric vehicle charging
 
 The core of WEVC is the `WithinDayEvEngine` which manages the charging behavior of agents. The system is based on the concept of *charging slots*. There are *activity-based* charging slots and *leg-based* charging slots. An *activity-based* charging slot is defined by a sequence of (main) activities during which the agent intends to charge. The engine will make sure that the agent drives to the selected charger before starting the first main activity in the sequence, then walks to the main activity, performs the sequence of (or only one) main activities, walks back to the charger, and picks up the vehicle again. The *leg-based* charging slots divert the initially planned leg such that a period of charging is inserted during a specified period.

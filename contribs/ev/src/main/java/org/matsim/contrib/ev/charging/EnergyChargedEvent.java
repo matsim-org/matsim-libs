@@ -29,6 +29,9 @@ import org.matsim.vehicles.Vehicle;
 import java.util.Map;
 
 /**
+ * Energy applied for [event time, event time + charging interval). Battery state
+ * is updated immediately; unplugging does not prorate the already-applied interval.
+ *
  * @author Michal Maciejewski (michalm)
  */
 public class EnergyChargedEvent extends Event {

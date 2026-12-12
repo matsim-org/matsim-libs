@@ -59,6 +59,7 @@ public class ChargerReaderWriterTest {
 
         AttributesImpl attributes1 = new AttributesImpl();
         attributes1.putAttribute("attribute1", "value1");
+        attributes1.putAttribute(ChargingInfrastructureUtils.FEEDING_PLUG_POWER_ATTRIBUTE, 740.0);
 
         infrastructure.addChargerSpecification(ImmutableChargerSpecification.newBuilder()
                 .id(Id.create("charger1", Charger.class)) //
@@ -95,6 +96,7 @@ public class ChargerReaderWriterTest {
         assertEquals(1000.0, spec1.getPlugPower());
 
         assertEquals("value1", (String) spec1.getAttributes().getAttribute("attribute1"));
+        assertEquals(740.0, ChargingInfrastructureUtils.getFeedingPlugPower(spec1));
 
         ChargerSpecification spec2 = readInfrastructure.getChargerSpecifications()
                 .get(Id.create("charger2", Charger.class));
