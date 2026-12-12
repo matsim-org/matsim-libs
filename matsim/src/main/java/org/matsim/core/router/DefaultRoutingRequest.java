@@ -28,8 +28,8 @@ public class DefaultRoutingRequest implements RoutingRequest {
 	}
 
 	@Override
-	public Attributes getAttributes() {
-		return attributes;
+		public Attributes getAttributes() {
+			return attributes;
 	}
 
 	@Override

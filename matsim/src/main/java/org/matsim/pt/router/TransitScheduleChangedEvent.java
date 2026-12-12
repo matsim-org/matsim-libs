@@ -23,6 +23,14 @@
 
 import org.matsim.api.core.v01.events.Event;
 
+/**
+ * Event indicating that the transit schedule has changed. For the Swiss Rail Raptor, this triggers fresh preprocessing of the transit schedule.
+ * Throw this event in case the structure of the transit schedule has changed (changed lines, routes, or departures).
+ * Note, that this normally needs some time.
+ *
+ * However, changes in the time profile of a departure (especially delays) can be reflected by implementing
+ * the {@link ch.sbb.matsim.routing.pt.raptor.RaptorTimetableProvider}.
+ */
 public class TransitScheduleChangedEvent extends Event {
     public TransitScheduleChangedEvent(double time) {
         super(time);
