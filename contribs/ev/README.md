@@ -2,19 +2,25 @@
 
 https://github.com/matsim-org/matsim-libs/pull/3635 introduced two major packages into the `ev` contrib:
 
-- *Within-day electric vehicle charging (WEVC)* provides a comprehensive framework for letting MATSim agents charge during the simulation. On the one hand, it allows users to implement planned charging activities into the schedules at the beginning of the day, on the other hand, it allows to define a custom logic regarding how agents change their plans during the day, receact to occupied chargers, etc. The package is meant as a backing package that required substantial code-based configuration.
+- *Within-day electric vehicle charging (WEVC)* provides a comprehensive framework for letting MATSim agents charge during the simulation. It supports planned charging activities and custom logic for changing plans during the day, reacting to occupied chargers, etc. It is a low-level framework that requires code-based configuration.
 
 - *Strategic electric vehicle charging (SEVC)* provides high-level functionality for simulating rich charging behavior of agents. It adds a second replanning layer (with dedicated *charging plans*) on top of MATSim's standard replanning, which optimizes charging decisions (when, where, ...) in an evolutionary way. Charging plans are scored like regular MATSim plans, reacting to zero SoC events, minimum reached SoCs, charging costs, and other components. The package provides rich functionality to analyze in detail the scoring components, define access rules (subscriptions) between persons and chargers, and detailed tariffs for chargers. 
+
+See the [SEVC guide](src/main/java/org/matsim/contrib/ev/strategic/README.md) for
+configuration, tariffs, and extension APIs.
 
 ### Power and energy conventions
 
 Charging power is positive when energy enters the vehicle battery and negative
 when the vehicle feeds energy back to the infrastructure. Strategy power is in
 watts (W); battery energy and `EnergyChargedEvent.energy` are in joules (J).
+Tariff energy prices are monetary units per kWh; 1 kWh = 3,600,000 J.
 
 An `EnergyChargedEvent` at time `t` represents the energy applied over
 `[t, t + chargeTimeStep)`. The battery is updated immediately. Unplugging during
-that interval does not prorate the already-applied energy.
+that interval does not prorate the already-applied energy, and energy billing
+includes the full applied tick. Plug-duration charges still use the session's
+actual duration.
 
 ### Charger feeding power
 
@@ -58,7 +64,7 @@ On top of the planned charging activities, *WEVC* allows to define online behavi
 
 - If a certain queue time is passed at a charger without success, the agent will attempt to charge elsewhere. The engine then makes sure that the *plug* activity is ended, and a new one at dynamically chosen charger is inserted.
 - If an agent goes on a leg that leads to / contains a charging slot, an online decision can be made. This is useful, for instance, for simulation behaviors in which the agent checks charger availability on a map and updates his initial choice of charger.
-- Optionally (since more time consuming), *spntaneous charging* can be enabled which will allow an agent to dynamically decide when starting any *vehicle leg* whether the agent wants to charge along that leg or not.
+- Optionally (since more time consuming), *spontaneous charging* can be enabled which will allow an agent to dynamically decide when starting any *vehicle leg* whether the agent wants to charge along that leg or not.
 
 Code-wise *WEVC* is based on two main interfaces that need to be implemented:
 
@@ -70,8 +76,8 @@ Code-wise *WEVC* is based on two main interfaces that need to be implemented:
 
 `WithinDayChargingStrategyProvider` creates the `ChargingStrategy` and optional
 `ChargingListener` for each attempt. The default provider charges up to the
-vehicle's `wevc:maximumSoc` (default `1.0`), and leaves unplugging to the engine.
-Use `WithinDayEvUtils.getMaximumSoc(...)` and `setMaximumSoc(...)` for that attribute.
+vehicle's `wevc:maximumSoc` (default `1.0`); SEVC installs a provider that uses
+the selected charging plan's power strategy and the slot's tariff.
 
 Providers receive a `ChargingAgentContext`, not a simulation-agent interface.
 It exposes the runtime `Plan` and `estimateDepartureTime(now)`, reevaluated when
@@ -82,14 +88,14 @@ planning information, not automatic synchronization with a remote driver's live
 state. Enroute estimates follow the plug/wait/unplug lifecycle: `now + duration`
 while plugging, the scheduled deadline while waiting, and `now` when unplugging.
 
-`ChargingSlot` and `ChargingAlternative` are interfaces with `get...()` accessors.
-Use `DefaultActivityBasedChargingSlot`, `DefaultLegBasedChargingSlot`, and
-`DefaultChargingAlternative` for simple implementations. Use the injected
-`ChargingSlotFactory` when constructing/replacing executable slots, passing the
-originating slot and alternative where available, so extensions can retain their
-metadata. Both engines use the configured strategy provider and slot factory;
-the distributed engine also resolves the charger's live local instance before
-creating a policy.
+Use the injected `ChargingSlotFactory` when constructing/replacing executable
+slots, passing the originating slot and alternative where available. In SEVC,
+`StrategicChargingSlotFactory` preserves the charging-opportunity reference and
+tariff metadata, including tariff updates from online alternatives. Directly
+constructing a default slot bypasses this metadata handling.
+
+Both `WithinDayEvEngine` and `DistributedWithinDayEvEngine` use the configured
+strategy provider. Multi-node/MPI parity remains unverified.
 
 #### Events
 
@@ -106,13 +112,13 @@ StartChargingProcessEvent
 
 #### Analysis
 
-*WEVC* provides some standard *CSV* analysis output that tracks all the charging processes and attempts in detail (start time, queue time, plug time, charged energy, ...). Furthermore, it is thoroughly tested with ~25 unit tests covering the different scheduling situations that can arise.
+*WEVC* provides standard *CSV* analysis output that tracks charging processes and attempts in detail (start time, queue time, plug time, charged energy, ...). Unit and integration tests cover scheduling, power control, and distributed execution scenarios.
 
 #### Usage
 
-To use *WEVC*, the `WithinDayEvModule` needs to be added to the controler. It must be configured using the `WithinDayEvConfigGroup`, which allows, for instance, to choose the mode that is covered by the charging logic. Furthermore, every agent that is supposed to take part in witin-day event charging needs be activated by setting the `wevc:active` attribute to `true`. Some convenience functions are provided in `WithinDayEvUtls` that allow to easily set up a scenario, in particular `WithinDayEvUtils.activate(Person)`.
+To use *WEVC*, add `WithinDayEvModule` to the controller and configure `WithinDayEvConfigGroup`, including the mode covered by charging. Activate each participating person by setting `wevc:active` to `true`, preferably through `WithinDayEvUtils.activate(Person)`.
 
-When implementing `ChargingSlotProvider` and `ChargingAlternativeProvider`, it is advise to make use of `ChargingSlotFinder`, which is a convenience class that allows to identify all viable activity-based and leg-based charging slots along an agent's plan. A viable activity-based charging slot is any sequence of main activities with a leading and following vehicular leg (or start/end of day) that does not contain an intermediate vehicular leg. A viable leg-based charging slot is any vehicular leg. Note that both types may conflict, so `ChargingSlotFinder` also provides the functionaltiy to remove items of either type from a list of slot candidates, given on a set of already selected candidates from the other type. Various examples are given in in the unit tests. An example will be provided in *matsim-code-examples*.
+When implementing `ChargingSlotProvider` and `ChargingAlternativeProvider`, use `ChargingSlotFinder` to identify viable activity-based and leg-based slots along an agent's plan. A viable activity-based slot is a sequence of main activities with a leading and following vehicular leg (or start/end of day) and no intermediate vehicular leg. A viable leg-based slot is any vehicular leg. Both types may conflict, so the finder can remove candidates that conflict with already selected slots of the other type. Examples are available in the within-day tests.
 
 ### SEVC: Strategic electric vehicle charging
 
@@ -122,29 +128,31 @@ The purpose of *SEVC* is to provide an easy-to-use and feature-rich package for 
 
 A charging plan describes the slots that, at some point in time, were used by the agent. For instance, activity-based charging slots are described by indices over the main activities. The `ChargingSlotProvider` of *SEVC* then examines the saved charging slots of the selected charging plan and compares them to the viable slots of the current main plan (in which modes may have changed due to mode choice and other strategies meanwhile). So if a recorded charging slot is still valid for the current plan configuration, it is implemented in the beginning of the day.
 
-During the simulation, everything that has to do with charging is scored separately from the regular scoring to establish a *charging score* for the selected *charging plan*. This scroring (see below for the individual components) penalizes reaching zero SoC, reaching a minimal SoC, and other events.
+During the simulation, everything that has to do with charging is scored separately from regular scoring to establish a *charging score* for the selected *charging plan*. This scoring (see below for the individual components) penalizes reaching zero SoC, reaching a minimum SoC, and other events.
 
-Furthermore, *SEVC* defines a standardized `ChargingAlternativeProvider` which provides alternative chargers if the planned one is already occupied. In particular, different overall planning scenarios can be defined via configuration, which (1) let agents go and queue at charger naively with a maximum queue time, (2) check occupancy in an anticipatory way, or (3) resere the initial (or an alternative) charger when approaching the planned charging activity.
+Furthermore, *SEVC* defines a standardized `ChargingAlternativeProvider` which provides alternative chargers if the planned one is already occupied. Configuration can make agents (1) queue naively with a maximum queue time, (2) check occupancy proactively, or (3) reserve the initial (or an alternative) charger when approaching the planned charging activity.
 
 #### Charger selection
 
 When constructing new *charging plan*s, the default approach randomly selects viable charging slot candidates (activity-based and leg-based). For each candidate, a charger needs to be selected. This task is handled by a list of `ChargerProvider`s in *SEVC*. All providers try to find chargers that are close enough to the planned activity/leg and fulfill certain other criteria. For performance reasons, it does not make sense to always test all chargers in the vicinity of every agent. Additionally, it may make sense to only propose specific chargers in certain situations. By default, chargers are provided simultaneously by three strategies in *SEVC*:
 
-- *Person* chargers are assigned to a specific list of persons. This means, that they are only proposed when a charger for a specific person (by ID) is searched and if the charger is close enough to the search location. Technically, relevant chargers should have the `sevc:persons` attribute, which can also be set using `StrategicChargingUtils.setChargerPersons()`.
-- *Facility* chargers are assigned to a spefici list of facilities. Whenever a charger is searched, the provider will examine the facility of the start activity of the slot and check whether there are chargers that have been assigned to that facility. This allows, for instance, to define chargers that belong to a specific workplace or supermarket. The relevant chargers should have the `sevc:facilities` attribute, which can also be set using `StrategicChargingUtils.setChargerFacilities`.
+- *Person* chargers are assigned to a specific list of persons. They are proposed when a charger for a specific person (by ID) is searched and the charger is close enough to the search location. Set `sevc:persons` using `StrategicChargingUtils.assignChargerPersons()`.
+- *Facility* chargers are assigned to a specific list of facilities. The provider examines the facility of the start activity of the slot and finds chargers assigned to it, such as workplace or supermarket chargers. Set `sevc:facilities` using `StrategicChargingUtils.assignChargerFacilities()`.
 - *Public* chargers are the most general chargers that are considered by *SEVC*. They are queried using a spatial index based on the search location. They are identified by having their charger attribute `sevc:public` set to `true`.
 
 #### Charger access
 
-*SEVC* provides flexible interfaces to control in detail the access of individual persons to chargers. The default implementation makes use of *subscriptions*. Each charger can have none, one or multiple required subscriptions. Analogously, persons can have a list of available subscriptions. While chargers without required subscriptions are avaialble to all agents, only agents that have the right subscription are allowed at those chargers that required them.
+*SEVC* provides flexible interfaces to control access to chargers. The default implementation uses *subscriptions*. Chargers without required subscriptions are accessible to everyone; otherwise, the person must hold at least one of the charger's required subscriptions.
 
 Subscriptions are managed per-person and per-charger using the `sevc:subscriptions` attributes, which can also conveniently be set using the respective helper methods in `StrategicChargingUtils`.
 
 #### Charging costs and tariffs
 
-*SEVC* provides various ways of defining charging costs that can be set up using configuration. Charging costs can be set (1) globally by defining per-kWh, per-minute, per-use costs, (2) in an attribute-based way per charger, or (3) using a detailed tariff system.
-
-When working with the tariff-based cost calculator, the framework user defines a list of named tariffs with specific cost structures (kWh, minutes, ...) in configuration. Each charger then needs to have a list of tariffs defined through their `sevc:tariffs` attribute. Each tariff can also be restricted to a list of subscriptions. Whenever an agent uses a charger, the cost calculator then identifies the tariffs that are available to that person and selects the best.
+Charging costs are defined through tariffs: globally through a uniform tariff,
+per charger through tariff data, or through named tariffs in configuration.
+Tariff availability is separate from charger access. The chosen tariff is stored
+with the charging opportunity and can be updated by an online alternative.
+See the [SEVC tariff guide](src/main/java/org/matsim/contrib/ev/strategic/README.md).
 
 #### Scoring
 
@@ -154,11 +162,12 @@ The charging score tracks various events and observations during a simulation. V
 - Reaching a minimum SoC defined as a per-agent attribute
 - Observing a SoC at the end of the day that is below a per-person minimum end-of-day SoC
 - Charging costs
-- Charging duration
 - Wait/queue duration
 - Detour distance and detour travel time compared to a plan without charging
 - Experiencing a failed charging attempt
 - Experiencing a failed charging process
+- Experiencing a failed reservation
+- Deviation from a per-person target end-of-day SoC
 
 Other dimensions could be added in the future.
 
@@ -170,11 +179,11 @@ Furthermore, SEVC provides various high-level indicators by default. Each charge
 
 #### Usage
 
-To use *SEVC*, *WEVC* needs to be installed as well as the `StrategicChargingModule`. All configuration is contained in the `StrategicChargingConfigGroup`. It contains individual parameter sets for `scoring` and for `costs` along a range of different configuration options for which sensible default values have been chosen. A good entry point for preparing sceanrio data is `StrategicChargingUtils` which covers the main values that need to be set of persons and chargers.
+To use *SEVC*, install *WEVC* and `StrategicChargingModule`. `StrategicChargingConfigGroup` contains parameter sets for scoring, innovation, and tariffs, as well as selection and online-search options. `StrategicChargingUtils` provides helpers for preparing scenario attributes and configuration. See the [SEVC guide](src/main/java/org/matsim/contrib/ev/strategic/README.md) for details.
 
-Note that *SEVC* can be used in two ways. The config option `chargingScoreWeight` allows to feed back the *charging score* into the regular score of the MATSil plan, weighted by the defined value. This way, penalties that are observed with respect to charging can influence the general replanning behavior of MATSim, including mode choice. It is, hence, perfectly possible to set up a simulation in which agents switch away from mode because charging is inconvenient or too expenseive.
+*SEVC* can be used in two ways. The config option `chargingScoreWeight` feeds the *charging score* into the regular MATSim plan score, weighted by the defined value. Charging penalties can then influence general replanning, including mode choice: agents may switch away from a mode because charging is inconvenient or too expensive.
 
-On the other hand, MATSim can be configured such that only the *SEVC* replanning strategy (and thus only charging plan selection and innovation) is used. This means that in an already stabilized MATSim simulation, one can explore different deployment or pricing scenarios for electric charging infrastructure and observe how the (activated) car users respond to those scenarios. Such simulations are called *standalone SEVC* simulations and can be set up conventiently using `StrategicChargingUtils.configureStandalone`.
+Alternatively, MATSim can be configured to use only *SEVC* replanning (charging plan selection and innovation). In an already stabilized simulation, this allows exploring infrastructure deployment and pricing scenarios while observing how activated car users respond. Such *standalone SEVC* replanning can be set up using `StrategicChargingUtils.configureStandaloneReplanning`.
 
 #### Example
 
@@ -182,7 +191,7 @@ The following results are taken from a standalone SEVC simulation. The first plo
 
 ![Scores over iterations](docs/sevc/scores.png "Scores over iterations")
 
-Based on the SEVC output, we can plot in detail the individual components that consitute the charging score in each iteration. We can see how zero-SoC and minimum-SoC situations are reduced and how agents select chargers that minimize their charging costs:
+Based on the SEVC output, we can plot the individual components that constitute the charging score in each iteration. We can see how zero-SoC and minimum-SoC situations are reduced and how agents select chargers that minimize their charging costs:
 
 ![Distribution of scores](docs/sevc/score_distribution.png "Distribution of scores")
 

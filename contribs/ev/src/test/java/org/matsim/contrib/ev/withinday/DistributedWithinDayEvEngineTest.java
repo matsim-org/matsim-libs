@@ -23,6 +23,14 @@ import org.matsim.contrib.ev.fleet.ElectricFleet;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
+import org.matsim.contrib.ev.strategic.StrategicChargingSlotFactory;
+import org.matsim.contrib.ev.strategic.StrategicChargingAlternative;
+import org.matsim.contrib.ev.strategic.StrategicChargingSlotFactory.HasChargingPlanActivity;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.HasChargingTariff;
 import org.matsim.contrib.ev.withinday.events.StartChargingProcessEvent;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.ConfigUtils;
@@ -65,16 +73,6 @@ class DistributedWithinDayEvEngineTest {
     private Plan plan;
     private Activity home;
     private ChargingSlot slot;
-    private final Object opportunity = new Object();
-    private final ChargingSlotFactory slotFactory = new DefaultChargingSlotFactory() {
-        @Override
-        public ChargingSlot createActivityBased(Activity start, Activity end, Charger charger,
-                ChargingSlot initial, ChargingAlternative alternative) {
-            var source = (TestSlot) initial;
-            Object metadata = alternative instanceof TestAlternative proposal ? proposal.metadata() : source.metadata;
-            return new TestSlot(start, end, charger, source.opportunity, metadata);
-        }
-    };
 
     @BeforeEach
     void setUp() {
@@ -112,7 +110,7 @@ class DistributedWithinDayEvEngineTest {
         engine = new DistributedWithinDayEvEngine(new WithinDayEvConfigGroup(), provider, delegate, fleet,
                 scenario.getVehicles(), slots, scheduler, events, scenario, TimeInterpretation.create(scenario.getConfig()),
                 parked, transfer, mock(SimNetwork.class), alternatives, infrastructure,
-                mock(QVehicleFactory.class), slotFactory);
+                mock(QVehicleFactory.class), new StrategicChargingSlotFactory());
         var timer = new MobsimTimer(1);
         timer.setTime(100);
         var netsim = mock(Netsim.class);
@@ -122,13 +120,14 @@ class DistributedWithinDayEvEngineTest {
         engine.setInternalInterface(internal);
         when(provider.createChargingStrategy(anyDouble(), any(), any(), any(), any())).thenReturn(strategy);
         when(provider.createChargingListener(anyDouble(), any(), any(), any(), any())).thenReturn(listener);
+        var reference = new ChargingPlanActivity(0, 0, charger.getId(), Id.create("tariff", ChargingTariff.class), false);
         // Deliberately use a source-partition charger with the same ID.
         var staleCharger = mock(Charger.class, RETURNS_DEEP_STUBS);
         var chargerId = charger.getId();
         var chargerLinkId = charger.getLink().getId();
         when(staleCharger.getId()).thenReturn(chargerId);
         when(staleCharger.getLink().getId()).thenReturn(chargerLinkId);
-        slot = new TestSlot(home, home, staleCharger, opportunity, "initial-metadata");
+        slot = new StrategicChargingSlotFactory().createActivityBased(home, home, staleCharger, reference);
     }
 
     @Test
@@ -148,15 +147,15 @@ class DistributedWithinDayEvEngineTest {
     }
 
     @Test
-    void sameChargerMetadataChangeReachesTheConfiguredStrategyWithItsOpportunity() {
+    void sameChargerTariffChangeReachesTheConfiguredStrategyWithItsOpportunity() {
         var plug = PopulationUtils.createActivityFromLinkId(WithinDayEvEngine.PLUG_ACTIVITY_TYPE, charger.getLink().getId());
         plug.getAttributes().putAttribute(WithinDayEvEngine.CHARGING_SLOT_ATTRIBUTE, slot);
         plan.getPlanElements().add(2, plug);
         var leg = plan.getPlanElements().get(1);
         when(((PlanAgent) agent).getCurrentPlanElement()).thenReturn(leg);
         when(((PlanAgent) agent).getPreviousPlanElement()).thenReturn(home);
-        var metadata = "alternative-metadata";
-        var proposal = new TestAlternative(charger.getId(), 0, metadata);
+        var tariffId = Id.create("alternative-tariff", ChargingTariff.class);
+        var proposal = new StrategicChargingAlternative(charger.getId(), 0, tariffId);
         doAnswer(invocation -> {
             Consumer<Optional<ChargingAlternative>> callback = invocation.getArgument(4);
             callback.accept(Optional.of(proposal));
@@ -168,15 +167,19 @@ class DistributedWithinDayEvEngineTest {
         engine.handleActivity(agent);
         var liveSlot = ArgumentCaptor.forClass(ChargingSlot.class);
         verify(provider).createChargingStrategy(anyDouble(), same(person), same(ev), liveSlot.capture(), any(ChargingAgentContext.class));
-        assertEquals(metadata, ((TestSlot) liveSlot.getValue()).metadata);
-        assertSame(opportunity, ((TestSlot) liveSlot.getValue()).opportunity);
-        assertNotEquals(metadata, ((TestSlot) slot).metadata);
+        assertEquals(tariffId, ((HasChargingTariff) liveSlot.getValue()).getTariffId());
+        assertSame(((HasChargingPlanActivity) slot).getChargingPlanActivity(),
+                ((HasChargingPlanActivity) liveSlot.getValue()).getChargingPlanActivity());
+        assertNotEquals(tariffId, ((HasChargingTariff) slot).getTariffId());
     }
 
     @Test
-    void planMetadataSurvivesCoreAgentMessagesUsingTheEvTransferHooks() {
-        var metadata = new java.util.ArrayList<>(List.of(0.6));
-        plan.getAttributes().putAttribute("test:metadata", metadata);
+    void chargingMetadataSurvivesCoreAgentMessagesUsingTheEvTransferHooks() {
+        var chargingPlan = new ChargingPlan();
+        var opportunity = ((HasChargingPlanActivity) slot).getChargingPlanActivity();
+        chargingPlan.addChargingActivity(opportunity);
+        var metadata = ChargingPlans.get(plan);
+        metadata.addChargingPlan(chargingPlan);
         engine.onAgentLeavesPartition((DistributedMobsimAgent) agent, 1);
 
         var scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
@@ -185,20 +188,21 @@ class DistributedWithinDayEvEngineTest {
                 0, 1000, MobsimAgent.State.ACTIVITY, home.getLinkId(), 0);
         var restored = new BasicPlanAgentImpl(message, scenario, events, new MobsimTimer(1),
                 TimeInterpretation.create(scenario.getConfig()));
-        assertNull(restored.getModifiablePlan().getAttributes().getAttribute("test:metadata"));
+        assertNull(restored.getModifiablePlan().getAttributes().getAttribute(ChargingPlans.ATTRIBUTE));
 
         engine.onAgentEntersPartition(restored);
-        assertSame(metadata, restored.getModifiablePlan().getAttributes().getAttribute("test:metadata"));
-        assertEquals(0.6, metadata.getFirst());
+        assertSame(metadata, ChargingPlans.get(restored.getModifiablePlan()));
+        var selected = ChargingPlans.getSelected(restored.getModifiablePlan());
+        assertSame(opportunity, selected.getChargingActivities().getFirst());
 
         // A later transfer must carry the current agreement, not an earlier snapshot.
-        metadata.set(0, 0.7);
+        chargingPlan.setScore(0.7);
         engine.onAgentLeavesPartition(restored, 0);
         var next = new BasicPlanAgentImpl(restored.toMessage(), scenario, events, new MobsimTimer(1),
                 TimeInterpretation.create(scenario.getConfig()));
         engine.onAgentEntersPartition(next);
-        assertSame(metadata, next.getModifiablePlan().getAttributes().getAttribute("test:metadata"));
-        assertEquals(0.7, metadata.getFirst());
+        assertSame(chargingPlan, ChargingPlans.getSelected(next.getModifiablePlan()));
+        assertEquals(0.7, chargingPlan.getScore());
     }
 
     @Test
@@ -237,8 +241,9 @@ class DistributedWithinDayEvEngineTest {
         assertSame(plan, context.getValue().getPlan());
         assertEquals(1000, context.getValue().estimateDepartureTime(100).seconds());
         assertSame(charger, liveSlot.getValue().getCharger());
-        assertSame(opportunity, ((TestSlot) liveSlot.getValue()).opportunity);
-        assertEquals(((TestSlot) slot).metadata, ((TestSlot) liveSlot.getValue()).metadata);
+        assertSame(((HasChargingPlanActivity) slot).getChargingPlanActivity(),
+                ((HasChargingPlanActivity) liveSlot.getValue()).getChargingPlanActivity());
+        assertEquals(((HasChargingTariff) slot).getTariffId(), ((HasChargingTariff) liveSlot.getValue()).getTariffId());
         verify(provider).createChargingListener(eq(100.0), same(person), same(ev), same(liveSlot.getValue()), same(context.getValue()));
         verify(events).processEvent(isA(StartChargingProcessEvent.class));
     }
@@ -247,24 +252,5 @@ class DistributedWithinDayEvEngineTest {
         var callbacks = ArgumentCaptor.forClass(ChargingListener.class);
         verify(charger.getLogic()).addVehicle(same(ev), same(strategy), callbacks.capture(), eq(100.0));
         return callbacks.getValue();
-    }
-
-    private static class TestSlot extends DefaultActivityBasedChargingSlot {
-        private final Object opportunity;
-        private final Object metadata;
-
-        TestSlot(Activity start, Activity end, Charger charger, Object opportunity, Object metadata) {
-            super(start, end, charger);
-            this.opportunity = opportunity;
-            this.metadata = metadata;
-        }
-    }
-
-    private record TestAlternative(Id<Charger> getCharger, double getDuration, Object metadata)
-            implements ChargingAlternative {
-        @Override
-        public boolean isLegBased() {
-            return getDuration > 0;
-        }
     }
 }

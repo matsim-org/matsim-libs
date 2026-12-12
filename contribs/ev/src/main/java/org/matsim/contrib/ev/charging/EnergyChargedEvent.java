@@ -40,6 +40,7 @@ public class EnergyChargedEvent extends Event {
 	public static final String ATTRIBUTE_CHARGER = "charger";
 	public static final String ATTRIBUTE_ENERGY = "energy";
 	public static final String ATTRIBUTE_END_CHARGE = "endCharge";
+	public static final String ATTRIBUTE_POWER = "power";
 
 	private final Id<Charger> chargerId;
 	private final Id<Vehicle> vehicleId;

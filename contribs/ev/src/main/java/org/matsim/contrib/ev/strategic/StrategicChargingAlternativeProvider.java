@@ -15,10 +15,11 @@ import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup.AlternativeS
 import org.matsim.contrib.ev.strategic.access.ChargerAccess;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider.ChargerRequest;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffChooser;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
-import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 import org.matsim.core.mobsim.framework.PlanAgent;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.utils.geometry.CoordUtils;
@@ -28,6 +29,8 @@ import org.matsim.core.utils.timing.TimeTracker;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -53,6 +56,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 
 	private final CriticalAlternativeProvider criticalProvider;
 	private final int maximumAlternatives;
+	private final ChargingTariffChooser tariffChooser;
 
 	public StrategicChargingAlternativeProvider(Scenario scenario, ChargerProvider chargerProvider,
 	                                            ChargingInfrastructure infrastructure,
@@ -60,7 +64,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 	                                            AlternativeSearchStrategy onlineSearchStrategy, boolean useProactiveOnlineSearch,
 	                                            TimeInterpretation timeInterpretation,
 	                                            @Nullable DistributedChargerReservationManager reservationManager, CriticalAlternativeProvider criticalProvider,
-	                                            int maximumAlternatives) {
+	                                            int maximumAlternatives, ChargingTariffChooser tariffChooser) {
 		this.maximumAlternatives = maximumAlternatives;
 		this.chargerProvider = chargerProvider;
 		this.infrastruture = infrastructure;
@@ -71,6 +75,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		this.onlineSearchStrategy = onlineSearchStrategy;
 		this.useProactiveOnlineSearch = useProactiveOnlineSearch;
 		this.criticalProvider = criticalProvider;
+		this.tariffChooser = tariffChooser;
 	}
 
 	@Override
@@ -94,6 +99,8 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		candidates.remove(slot.getCharger());
 		trace.forEach(s -> candidates.removeIf(t -> t.getId().equals(s.getCharger())));
 		candidates.removeIf(candidate -> !access.hasAccess(person, candidate));
+		Map<Charger, ChargingTariff> tariffs = findTariffs(now, person, plan, vehicle, slot, candidates);
+		candidates.removeIf(c -> !tariffs.containsKey(c));
 
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.OccupancyBased)) {
 			// Is this needed from a modelling perspective? If we have a booking system, why does a user care about the current occupancy of a
@@ -117,15 +124,17 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.ReservationBased)) {
 			double reservationEndTime = estimateReservationEndTime(now, plan, slot);
-			tryReservation(sortedCandidates, 0, vehicle, now, reservationEndTime, duration, callback);
+			tryReservation(sortedCandidates, 0, vehicle, now, reservationEndTime, duration, tariffs, callback);
 		} else {
 			// Naive or OccupancyBased: no reservation needed, pick the closest
-			callback.accept(Optional.of(new DefaultChargingAlternative(sortedCandidates.getFirst().getId(), duration)));
+			Charger selected = sortedCandidates.getFirst();
+			callback.accept(Optional.of(new StrategicChargingAlternative(selected.getId(), duration, tariffs.get(selected).getId())));
 		}
 	}
 
 	private void tryReservation(List<Charger> candidates, int index, ElectricVehicle vehicle, double now,
 	                            double reservationEndTime, double duration,
+	                            Map<Charger, ChargingTariff> tariffs,
 	                            Consumer<Optional<ChargingAlternative>> callback) {
 		if (index >= candidates.size()) {
 			callback.accept(Optional.empty());
@@ -135,9 +144,9 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		Charger candidate = candidates.get(index);
 		reservationManager.addReservation(candidate.getSpecification().getId(), vehicle.getId(), now, reservationEndTime, reservation -> {
 			if (reservation.isPresent()) {
-				callback.accept(Optional.of(new DefaultChargingAlternative(candidate.getId(), duration)));
+				callback.accept(Optional.of(new StrategicChargingAlternative(candidate.getId(), duration, tariffs.get(candidate).getId())));
 			} else {
-				tryReservation(candidates, index + 1, vehicle, now, reservationEndTime, duration, callback);
+				tryReservation(candidates, index + 1, vehicle, now, reservationEndTime, duration, tariffs, callback);
 			}
 		});
 	}
@@ -166,6 +175,8 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 
 		// remove chargers to which the person has no access
 		candidates.removeIf(candidate -> !access.hasAccess(person, candidate));
+		Map<Charger, ChargingTariff> tariffs = findTariffs(now, person, plan, vehicle, slot, candidates);
+		candidates.removeIf(c -> !tariffs.containsKey(c));
 
 		// remove chargers that have no free spots
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.OccupancyBased)) {
@@ -196,7 +207,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 			}
 
 			double duration = slot.isLegBased() ? slot.getDuration() : 0.0;
-			return new DefaultChargingAlternative(selected.getId(), duration);
+			return new StrategicChargingAlternative(selected.getId(), duration, tariffs.get(selected).getId());
 		}
 
 		// no new candidate found
@@ -309,6 +320,23 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 			// keep initial slot
 			return null;
 		}
+	}
+
+	private Map<Charger, ChargingTariff> findTariffs(double now, Person person, Plan plan, ElectricVehicle vehicle,
+	                                                ChargingSlot slot, Collection<Charger> candidates) {
+		Map<Charger, ChargingTariff> tariffs = new HashMap<>();
+		double expectedEndTime = estimateReservationEndTime(now, plan, slot);
+
+		for (Charger charger : candidates) {
+			Optional<ChargingTariff> tariff = tariffChooser.chooseTariff(now, person, vehicle,
+					charger.getSpecification(), expectedEndTime);
+
+			if (tariff.isPresent()) {
+				tariffs.put(charger, tariff.get());
+			}
+		}
+
+		return tariffs;
 	}
 
 	private double estimateReservationEndTime(double startTime, Plan plan, ChargingSlot slot) {
