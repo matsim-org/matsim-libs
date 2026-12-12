@@ -1,6 +1,10 @@
 package org.matsim.contrib.ev.withinday;
 
-import com.google.common.base.Preconditions;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedList;
+import java.util.List;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
@@ -12,15 +16,31 @@ import org.matsim.api.core.v01.events.PersonDepartureEvent;
 import org.matsim.api.core.v01.events.handler.ActivityStartEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonDepartureEventHandler;
 import org.matsim.api.core.v01.network.Link;
-import org.matsim.api.core.v01.population.*;
-import org.matsim.contrib.ev.charging.*;
+import org.matsim.api.core.v01.population.Activity;
+import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.api.core.v01.population.Plan;
+import org.matsim.api.core.v01.population.PlanElement;
+import org.matsim.contrib.ev.charging.ChargingListener;
+import org.matsim.contrib.ev.charging.ChargingStartEvent;
+import org.matsim.contrib.ev.charging.ChargingStartEventHandler;
+import org.matsim.contrib.ev.charging.ChargingStrategy;
+import org.matsim.contrib.ev.charging.QueuedAtChargerEvent;
+import org.matsim.contrib.ev.charging.QueuedAtChargerEventHandler;
 import org.matsim.contrib.ev.fleet.ElectricFleet;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
-import org.matsim.contrib.ev.withinday.events.*;
+import org.matsim.contrib.ev.withinday.events.AbortChargingAttemptEvent;
+import org.matsim.contrib.ev.withinday.events.AbortChargingProcessEvent;
+import org.matsim.contrib.ev.withinday.events.FinishChargingAttemptEvent;
+import org.matsim.contrib.ev.withinday.events.FinishChargingProcessEvent;
+import org.matsim.contrib.ev.withinday.events.StartChargingAttemptEvent;
+import org.matsim.contrib.ev.withinday.events.StartChargingProcessEvent;
+import org.matsim.contrib.ev.withinday.events.UpdateChargingAttemptEvent;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.events.MobsimScopeEventHandler;
+import org.matsim.core.mobsim.framework.HasPerson;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.qsim.InternalInterface;
 import org.matsim.core.mobsim.qsim.agents.HasModifiablePlan;
@@ -40,10 +60,7 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleUtils;
 import org.matsim.vehicles.Vehicles;
 
-import java.util.Collections;
-import java.util.Iterator;
-import java.util.LinkedList;
-import java.util.List;
+import com.google.common.base.Preconditions;
 
 /**
  * This engine is the core of the within-day electric vehicle charging package.
@@ -59,7 +76,7 @@ import java.util.List;
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
 public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandler, ChargingStartEventHandler,
-	QueuedAtChargerEventHandler, PersonDepartureEventHandler, MobsimScopeEventHandler {
+		QueuedAtChargerEventHandler, PersonDepartureEventHandler, MobsimScopeEventHandler {
 	static public final String ACTIVE_PERSON_ATTRIBUTE = "wevc:active";
 	static public final String MAXIMUM_QUEUE_TIME_PERSON_ATTRIBUTE = "wevc:maximumQueueTime";
 
@@ -81,7 +98,6 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	private final Vehicles vehicles;
 	private final QVehicleFactory qVehicleFactory;
 	private final Scenario scenario;
-	private final WithinDayChargingStrategy.Factory chargingStrategyFactory;
 
 	private final ElectricFleet electricFleet;
 	private final ChargingAlternativeProvider alternativeProvider;
@@ -90,7 +106,8 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	private final TimeInterpretation timeInterpretation;
 	private ChargingScheduler chargingScheduler;
 	private final ChargingInfrastructure chargingInfrastructure;
-
+	private final WithinDayChargingStrategyProvider chargingStrategyProvider;
+	private final ChargingSlotFactory slotFactory;
 
 	private final boolean performAbort;
 	private final double maximumQueueWaitTime;
@@ -98,11 +115,13 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 
 	private final Logger logger = LogManager.getLogger(WithinDayEvEngine.class);
 
-	public WithinDayEvEngine(WithinDayEvConfigGroup config, Netsim netsim, TimeInterpretation timeInterpretation, ElectricFleet electricFleet,
-	                         ChargingAlternativeProvider onlineSlotProvider, ChargingSlotProvider offlineSlotProvider,
-	                         EventsManager eventsManager,
-	                         ChargingScheduler chargingScheduler, Vehicles vehicles, QVehicleFactory qVehicleFactory,
-	                         Scenario scenario, WithinDayChargingStrategy.Factory chargingStrategyFactory, ChargingInfrastructure chargingInfrastructure) {
+	public WithinDayEvEngine(WithinDayEvConfigGroup config, Netsim netsim, TimeInterpretation timeInterpretation,
+			ElectricFleet electricFleet,
+			ChargingAlternativeProvider onlineSlotProvider, ChargingSlotProvider offlineSlotProvider,
+			EventsManager eventsManager,
+			ChargingScheduler chargingScheduler, Vehicles vehicles, QVehicleFactory qVehicleFactory,
+			Scenario scenario, ChargingInfrastructure chargingInfrastructure, WithinDayChargingStrategyProvider chargingStrategyProvider,
+			ChargingSlotFactory slotFactory) {
 		this.netsim = netsim;
 		this.timeInterpretation = timeInterpretation;
 		this.electricFleet = electricFleet;
@@ -113,13 +132,13 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 		this.vehicles = vehicles;
 		this.qVehicleFactory = qVehicleFactory;
 		this.scenario = scenario;
-		this.chargingStrategyFactory = chargingStrategyFactory;
-
+		this.chargingStrategyProvider = chargingStrategyProvider;
 		this.chargingMode = config.getCarMode();
 		this.performAbort = config.isAbortAgents();
 		this.maximumQueueWaitTime = config.getMaximumQueueTime();
 		this.allowSpontaneousCharging = config.isAllowSpoantaneousCharging();
 		this.chargingInfrastructure = chargingInfrastructure;
+		this.slotFactory = slotFactory;
 	}
 
 	// INITIALIZATION
@@ -160,48 +179,48 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 					List<ChargingSlot> slots = slotProvider.findSlots(plan.getPerson(), plan, vehicle);
 					Collections.sort(slots, (first, second) -> {
 						int firstIndex = plan.getPlanElements()
-							.indexOf(first.isLegBased() ? first.leg() : first.startActivity());
+								.indexOf(first.isLegBased() ? first.getLeg() : first.getStartActivity());
 
 						int secondIndex = plan.getPlanElements()
-							.indexOf(second.isLegBased() ? second.leg() : second.startActivity());
+								.indexOf(second.isLegBased() ? second.getLeg() : second.getStartActivity());
 
 						return Integer.compare(firstIndex, secondIndex);
 					});
 
 					for (ChargingSlot slot : slots) {
-						if (slot.startActivity() == firstActivity && slot.endActivity() == lastActivity) {
+						if (slot.getStartActivity() == firstActivity && slot.getEndActivity() == lastActivity) {
 							// special case: this is a slot spanning the whole plan
-							Preconditions.checkState(slot.leg() == null);
+							Preconditions.checkState(slot.getLeg() == null);
 							Preconditions.checkState(!foundRegularSlot);
 							Preconditions.checkState(overnightSlot == null);
 							Preconditions.checkState(wholeDaySlot == null);
 							wholeDaySlot = slot;
 							wholeDayCount++;
-						} else if (slot.startActivity() == firstActivity && slot.endActivity() == overnightActivity) {
+						} else if (slot.getStartActivity() == firstActivity && slot.getEndActivity() == overnightActivity) {
 							// special case: this slot has started on the "previous day" and the vehicle
 							// only needs to be unplugged after the overnight activity. In order to simplify
 							// time calculation for scheduling, we treat this slot last
-							Preconditions.checkState(slot.leg() == null);
+							Preconditions.checkState(slot.getLeg() == null);
 							Preconditions.checkState(overnightSlot == null);
 							Preconditions.checkState(wholeDaySlot == null);
 							overnightSlot = slot;
 							overnightCount++;
-						} else if (slot.startActivity() != null && slot.endActivity() != null) {
+						} else if (slot.getStartActivity() != null && slot.getEndActivity() != null) {
 							// standard case: schedule a plug activity along the plan
-							Preconditions.checkState(slot.leg() == null);
+							Preconditions.checkState(slot.getLeg() == null);
 							Preconditions.checkState(wholeDaySlot == null);
 							Activity plugActivity = chargingScheduler.scheduleInitialPlugActivity(agent,
-								slot.startActivity(), slot.charger());
+									slot.getStartActivity(), slot.getCharger());
 							plugActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 							activityBasedCount++;
 						} else {
 							// leg case: schedule a plug activity along a leg
-							Preconditions.checkState(slot.startActivity() == null);
-							Preconditions.checkState(slot.endActivity() == null);
-							Preconditions.checkState(slot.leg() != null);
+							Preconditions.checkState(slot.getStartActivity() == null);
+							Preconditions.checkState(slot.getEndActivity() == null);
+							Preconditions.checkState(slot.getLeg() != null);
 
-							Activity plugActivity = chargingScheduler.scheduleOnroutePlugActivity(agent, slot.leg(),
-								slot.charger());
+							Activity plugActivity = chargingScheduler.scheduleOnroutePlugActivity(agent, slot.getLeg(),
+									slot.getCharger());
 							plugActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 							legBasedCount++;
 						}
@@ -221,7 +240,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 		}
 
 		logger.info(String.format("  activity: %d, leg: %d, overnight: %d, whole day: %d", activityBasedCount,
-			legBasedCount, overnightCount, wholeDayCount));
+				legBasedCount, overnightCount, wholeDayCount));
 	}
 
 	private Activity findOvernightActivity(Plan plan) {
@@ -231,7 +250,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 			if (mode.equals(chargingMode)) {
 				Id<Link> originLinkId = PopulationUtils.decideOnLinkIdForActivity(trip.getOriginActivity(), scenario);
 				Id<Link> destinationLinkId = PopulationUtils.decideOnLinkIdForActivity(trip.getDestinationActivity(),
-					scenario);
+						scenario);
 
 				if (!originLinkId.equals(destinationLinkId)) {
 					return trip.getOriginActivity();
@@ -248,7 +267,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 		if (vehicle == null) {
 			Vehicle vehicleData = vehicles.getVehicles().get(vehicleId);
 			vehicle = qVehicleFactory.createQVehicle(vehicleData);
-			netsim.addParkedVehicle(vehicle, slot.charger().getLink().getId());
+			netsim.addParkedVehicle(vehicle, slot.getCharger().getLink().getId());
 		}
 
 		Id<Link> initialLinkId = vehicle.getCurrentLinkId();
@@ -257,12 +276,12 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 		QVehicle qVehicle = originalLink.removeParkedVehicle(vehicleId);
 		Preconditions.checkNotNull(qVehicle);
 
-		QLinkI updatedLink = (QLinkI) netsim.getNetsimNetwork().getNetsimLink(slot.charger().getLink().getId());
+		QLinkI updatedLink = (QLinkI) netsim.getNetsimNetwork().getNetsimLink(slot.getCharger().getLink().getId());
 		updatedLink.addParkedVehicle(qVehicle);
 	}
 
 	private void startOvernightCharging(MobsimAgent agent, ChargingSlot slot) {
-		Activity endActivity = slot.endActivity();
+		Activity endActivity = slot.getEndActivity();
 		endActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 
 		double now = internalInterface.getMobsim().getSimTimer().getSimStartTime();
@@ -271,7 +290,8 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 
 		// Handle end time from here
 
-		OptionalTime endTime = timeInterpretation.decideOnActivityEndTimeAlongPlan(endActivity, WithinDayAgentUtils.getModifiablePlan(agent));
+		OptionalTime endTime = timeInterpretation.decideOnActivityEndTimeAlongPlan(endActivity,
+				WithinDayAgentUtils.getModifiablePlan(agent));
 		Preconditions.checkState(endTime.isDefined());
 
 		endActivity.getAttributes().putAttribute(INITIAL_ACTIVITY_END_TIME_ATTRIBUTE, endTime.seconds());
@@ -398,12 +418,12 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	}
 
 	private ChargingProcess createChargingProcessFromPlugActivity(Id<Person> personId, double now,
-	                                                              Activity plugActivity,
-	                                                              boolean isSpontaneous) {
+			Activity plugActivity,
+			boolean isSpontaneous) {
 		Preconditions.checkState(plugActivity.getType().equals(PLUG_ACTIVITY_TYPE));
 
 		ChargingProcess chargingProcess = (ChargingProcess) plugActivity.getAttributes()
-			.getAttribute(CHARGING_PROCESS_ATTRIBUTE);
+				.getAttribute(CHARGING_PROCESS_ATTRIBUTE);
 		if (chargingProcess != null) {
 			// we are continuing an ongoing search process
 			chargingProcess.isFirstAttempt = false;
@@ -417,8 +437,8 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	private final IdMap<Person, Integer> chargingProcessIndex = new IdMap<>(Person.class);
 
 	private ChargingProcess createChargingProcess(Id<Person> personId, double now, ChargingSlot slot,
-	                                              Activity plugActivity,
-	                                              boolean isSpontaneous) {
+			Activity plugActivity,
+			boolean isSpontaneous) {
 		MobsimAgent agent = netsim.getAgents().get(personId);
 		Plan plan = WithinDayAgentUtils.getModifiablePlan(agent);
 
@@ -435,11 +455,11 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 		process.initialSlot = slot;
 
 		eventsManager.processEvent(new StartChargingProcessEvent(now, process.agent.getId(), process.vehicle.getId(),
-			process.processIndex));
+				process.processIndex));
 		eventsManager.processEvent(
-			new StartChargingAttemptEvent(now, personId, vehicleId, process.currentSlot.charger().getId(),
-				process.attemptIndex, process.processIndex, process.currentSlot.isLegBased(), isSpontaneous,
-				process.currentSlot.duration()));
+				new StartChargingAttemptEvent(now, personId, vehicleId, process.currentSlot.getCharger().getId(),
+						process.attemptIndex, process.processIndex, process.currentSlot.isLegBased(), isSpontaneous,
+						process.currentSlot.getDuration()));
 
 		if (plugActivity != null) {
 			plugActivity.getAttributes().putAttribute(CHARGING_PROCESS_ATTRIBUTE, process);
@@ -458,7 +478,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 
 			if (element instanceof Activity activity) {
 				if (!TripStructureUtils.isStageActivityType(activity.getType())
-					|| isManagedActivityType(activity.getType())) {
+						|| isManagedActivityType(activity.getType())) {
 					if (activity.getType().equals(PLUG_ACTIVITY_TYPE)) {
 						return activity;
 					} else {
@@ -584,49 +604,41 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 						// a plug activity was found and we may implement an alternative proposal
 
 						ChargingAlternative alternative = alternativeProvider.findEnrouteAlternative(time,
-							plan.getPerson(),
-							plan,
-							process.vehicle, process.currentSlot);
+								plan.getPerson(),
+								plan,
+								process.vehicle, process.currentSlot);
 
 						if (alternative != null) {
 							if (process.currentSlot.isLegBased() && !alternative.isLegBased()) {
 								throw new IllegalStateException(
-									"Cannot switch from a leg-based charging slot to an activity-based alternative because activities are not known");
+										"Cannot switch from a leg-based charging slot to an activity-based alternative because activities are not known");
 							}
 
-							if (alternative.charger() != process.currentSlot.charger()) {
+							if (!alternative.getCharger().equals(process.currentSlot.getCharger().getId())) {
 								Activity followingPlugActivity = findFollowingPlugActivity(agent, plan);
-								var alternativeCharger = getLiveCharger(alternative.charger());
+								var alternativeCharger = getLiveCharger(alternative.getCharger());
 
 								// drive to different charger and schedule a plug activity
 								Activity plugActivity = chargingScheduler.changePlugActivity(process.agent,
-									followingPlugActivity, alternativeCharger,
-									time);
+										followingPlugActivity, alternativeCharger,
+										time);
 								plugActivity.getAttributes().putAttribute(CHARGING_PROCESS_ATTRIBUTE, process);
 
 								// update slot
-								var charger = getLiveCharger(alternative.charger());
-								process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-									process.currentSlot.endActivity(),
-									process.currentSlot.leg(), alternative.duration(),
-									charger);
+								process.currentSlot = updateSlot(process.currentSlot, alternative);
 
 								// send event for scoring
 								eventsManager.processEvent(new UpdateChargingAttemptEvent(time, process.agent.getId(),
-									process.vehicle.getId(), alternative.charger(),
-									alternative.isLegBased(), alternative.duration()));
-							} else if (alternative.duration() != process.currentSlot.duration()) {
-								// update slot with custom duration (either switch between leg- and
-								// activity-based slot, or change of duration)
-								process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-									process.currentSlot.endActivity(),
-									process.currentSlot.leg(), alternative.duration(),
-									process.currentSlot.charger());
+										process.vehicle.getId(), alternative.getCharger(),
+										alternative.isLegBased(), alternative.getDuration()));
+							} else {
+								// Preserve alternative metadata even if only the tariff changed.
+								process.currentSlot = updateSlot(process.currentSlot, alternative);
 
 								// send event for scoring
 								eventsManager.processEvent(new UpdateChargingAttemptEvent(time, process.agent.getId(),
-									process.vehicle.getId(), alternative.charger(),
-									alternative.isLegBased(), alternative.duration()));
+										process.vehicle.getId(), alternative.getCharger(),
+										alternative.isLegBased(), alternative.getDuration()));
 							}
 						}
 					} else if (process == null && allowSpontaneousCharging) {
@@ -636,15 +648,15 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 						ElectricVehicle vehicle = getElectricVehicle(plan);
 
 						ChargingAlternative alternative = alternativeProvider.findEnrouteAlternative(time,
-							plan.getPerson(), plan, vehicle, null);
+								plan.getPerson(), plan, vehicle, null);
 
 						if (alternative != null) {
-							var alternativeCharger = getLiveCharger(alternative.charger());
-							ChargingSlot slot = new ChargingSlot(leg, alternative.duration(),
-								alternativeCharger);
+							var alternativeCharger = getLiveCharger(alternative.getCharger());
+							ChargingSlot slot = slotFactory.createLegBased(leg, alternative.getDuration(),
+								alternativeCharger, null, alternative);
 
 							Activity plugActivity = chargingScheduler.insertPlugActivity(agent,
-								alternativeCharger, time);
+									alternativeCharger, time);
 							plugActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 
 							createChargingProcessFromPlugActivity(personId, time, plugActivity, true);
@@ -660,9 +672,11 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	private ElectricVehicle getElectricVehicle(Plan plan) {
 		Id<Vehicle> vehicleId = VehicleUtils.getVehicleId(plan.getPerson(), chargingMode);
 		if (!electricFleet.hasVehicle(vehicleId)) {
-			throw new IllegalArgumentException("You have configured agent " + plan.getPerson().getId() + " to be active for charging" +
-				", and the mode " + chargingMode + " to be an electric vehicle mode, but the vehicle " + vehicleId + " is not an electric vehicle. " +
-				"In order to change that, you can call VehicleUtils.setHbefaTechnology(vehicle.getType().getEngineInformation(), ElectricFleetUtils.EV_ENGINE_HBEFA_TECHNOLOGY (see ElectricFleetUtils).");
+			throw new IllegalArgumentException("You have configured agent " + plan.getPerson().getId()
+					+ " to be active for charging" +
+					", and the mode " + chargingMode + " to be an electric vehicle mode, but the vehicle " + vehicleId
+					+ " is not an electric vehicle. " +
+					"In order to change that, you can call VehicleUtils.setHbefaTechnology(vehicle.getType().getEngineInformation(), ElectricFleetUtils.EV_ENGINE_HBEFA_TECHNOLOGY (see ElectricFleetUtils).");
 		}
 		;
 		return electricFleet.getVehicle(vehicleId);
@@ -683,10 +697,19 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 					personMaximumQueueWaitTime = maximumQueueWaitTime;
 				}
 
+				// construct charging strategy
+				Person person = ((HasPerson) process.agent).getPerson();
+				ChargingAgentContext context = ChargingAgentContext.forAgent(process.agent, process.currentSlot, timeInterpretation);
+				ChargingStrategy chargingStrategy = chargingStrategyProvider.createChargingStrategy(now, person, process.vehicle, process.currentSlot, context);
+				ChargingListener chargingListener = chargingStrategyProvider.createChargingListener(now, person, process.vehicle, process.currentSlot, context);
+
 				// add vehicle to charger, it will be either queued or plugged
-				ChargingStrategy chargingStrategy = chargingStrategyFactory
-					.createStrategy(now, process.currentSlot.charger().getSpecification(), process.vehicle);
-				process.currentSlot.charger().getLogic().addVehicle(process.vehicle, chargingStrategy, now);
+				if (chargingListener == null) {
+					process.currentSlot.getCharger().getLogic().addVehicle(process.vehicle, chargingStrategy, now);
+				} else {
+					process.currentSlot.getCharger().getLogic().addVehicle(process.vehicle, chargingStrategy, chargingListener, now);
+				}
+
 				process.latestPlugTime = now + personMaximumQueueWaitTime;
 				process.isSubmitted = true;
 			} else if (process.isPlugged) {
@@ -697,16 +720,16 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 				} else if (process.isOvernight) {
 					// vehicle was plugged overnight, reset end time of the first activity after
 					// which the vehilce will be picked up and schedule the pickup walk
-					double plannedEndTime = (Double) process.currentSlot.endActivity().getAttributes()
+					double plannedEndTime = (Double) process.currentSlot.getEndActivity().getAttributes()
 						.getAttribute(INITIAL_ACTIVITY_END_TIME_ATTRIBUTE);
-					process.currentSlot.endActivity().setEndTime(Math.max(now, plannedEndTime));
+					process.currentSlot.getEndActivity().setEndTime(Math.max(now, plannedEndTime));
 
 					// following only necessary if this is the very first activity of the day
 					WithinDayAgentUtils.resetCaches(process.agent);
 					WithinDayAgentUtils.rescheduleActivityEnd(process.agent, netsim);
 
 					chargingScheduler.scheduleUnplugActivityAfterOvernightCharge(process.agent,
-						process.currentSlot.endActivity(), process.currentSlot.charger());
+						process.currentSlot.getEndActivity(), process.currentSlot.getCharger());
 				} else {
 					// stadard case, we are in a plug activity, need to end it, and let agent to to
 					// main activity
@@ -721,12 +744,12 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 					if (process.currentSlot.isLegBased()) {
 						// schedule unplug at the charger then continue to main activity
 						chargingScheduler.scheduleUnplugActivityAtCharger(process.agent,
-							process.currentSlot.duration());
+							process.currentSlot.getDuration());
 					} else {
 						// walk to main activity, perform it, walk back to charger and unplug
 						chargingScheduler.scheduleUntilUnplugActivity(process.agent,
-							process.currentSlot.startActivity(),
-							process.currentSlot.endActivity());
+							process.currentSlot.getStartActivity(),
+							process.currentSlot.getEndActivity());
 					}
 				}
 
@@ -735,7 +758,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 			} else if (process.isQueued) {
 				if (now > process.latestPlugTime) {
 					// remove vehicle from charger
-					process.currentSlot.charger().getLogic().removeVehicle(process.vehicle, now);
+					process.currentSlot.getCharger().getLogic().removeVehicle(process.vehicle, now);
 
 					// remove from plugging processes
 					iterator.remove();
@@ -754,14 +777,14 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 
 						if (performAbort) {
 							// abort the agent
-							process.currentSlot.endActivity().setEndTime(Double.POSITIVE_INFINITY);
+							process.currentSlot.getEndActivity().setEndTime(Double.POSITIVE_INFINITY);
 							WithinDayAgentUtils.resetCaches(process.agent);
 							WithinDayAgentUtils.rescheduleActivityEnd(process.agent, netsim);
 
 							process.agent.setStateToAbort(now);
 							internalInterface.arrangeNextAgentState(process.agent);
 						} else if (process.isOvernight) {
-							Activity endActivity = process.currentSlot.endActivity();
+							Activity endActivity = process.currentSlot.getEndActivity();
 							double initialEndTime = (Double) endActivity.getAttributes()
 								.getAttribute(INITIAL_ACTIVITY_END_TIME_ATTRIBUTE);
 
@@ -771,8 +794,8 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 							WithinDayAgentUtils.rescheduleActivityEnd(process.agent, netsim);
 
 							chargingScheduler.scheduleAccessAfterOvernightCharge(process.agent,
-								process.currentSlot.endActivity(),
-								process.currentSlot.charger());
+								process.currentSlot.getEndActivity(),
+								process.currentSlot.getCharger());
 						}
 					} else {
 						// stadnard case
@@ -803,16 +826,13 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 							WithinDayAgentUtils.rescheduleActivityEnd(process.agent, netsim);
 
 							// drive to the next charger and schedule a plug activity
-							var charger = getLiveCharger(alternative.charger());
+							var charger = getLiveCharger(alternative.getCharger());
 							plugActivity = chargingScheduler.scheduleSubsequentPlugActivity(process.agent,
 								plugActivity, charger, now);
 							plugActivity.getAttributes().putAttribute(CHARGING_PROCESS_ATTRIBUTE, process);
 
 							// reset process for next attempt
-							process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-								process.currentSlot.endActivity(),
-								process.currentSlot.leg(), alternative.duration(),
-								charger);
+							process.currentSlot = updateSlot(process.currentSlot, alternative);
 							process.isSubmitted = false;
 							process.isPlugged = false;
 							process.isQueued = false;
@@ -821,8 +841,8 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 							// send event for scoring
 							eventsManager.processEvent(
 								new StartChargingAttemptEvent(now, process.agent.getId(), process.vehicle.getId(),
-									alternative.charger(), process.attemptIndex, process.processIndex,
-									alternative.isLegBased(), false, alternative.duration()));
+									alternative.getCharger(), process.attemptIndex, process.processIndex,
+									alternative.isLegBased(), false, alternative.getDuration()));
 						} else {
 							// send event for scoring
 							eventsManager.processEvent(
@@ -859,14 +879,14 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 			ChargingProcess process = iterator.next();
 
 			// remove vehicle from charger, but may already be done
-			if (process.currentSlot.charger().getLogic().getPluggedVehicles().stream()
-				.anyMatch(candiate -> process.vehicle.getId().equals(candiate.ev().getId()))) {
-				process.currentSlot.charger().getLogic().removeVehicle(process.vehicle, now);
+			if (process.currentSlot.getCharger().getLogic().getPluggedVehicles().stream()
+					.anyMatch(candiate -> process.vehicle.getId().equals(candiate.ev().getId()))) {
+				process.currentSlot.getCharger().getLogic().removeVehicle(process.vehicle, now);
 			} else {
 				logger.warn(String.format(
-					"Agent %s tried to unplug vehicle %s at charger %s, but was already unplugged. Is the correct ChargingStrategy configured?",
-					process.agent.getId().toString(), process.vehicle.getId().toString(),
-					process.currentSlot.charger().getId().toString()));
+						"Agent %s tried to unplug vehicle %s at charger %s, but was already unplugged. Is the correct ChargingStrategy configured?",
+						process.agent.getId().toString(), process.vehicle.getId().toString(),
+						process.currentSlot.getCharger().getId().toString()));
 			}
 
 			Activity unplugActivity = (Activity) WithinDayAgentUtils.getCurrentPlanElement(process.agent);
@@ -879,9 +899,9 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 			chargingScheduler.scheduleDriveToNextActivity(process.agent);
 
 			eventsManager
-				.processEvent(new FinishChargingAttemptEvent(now, process.agent.getId(), process.vehicle.getId()));
+					.processEvent(new FinishChargingAttemptEvent(now, process.agent.getId(), process.vehicle.getId()));
 			eventsManager
-				.processEvent(new FinishChargingProcessEvent(now, process.agent.getId(), process.vehicle.getId()));
+					.processEvent(new FinishChargingProcessEvent(now, process.agent.getId(), process.vehicle.getId()));
 
 			iterator.remove();
 		}
@@ -936,10 +956,18 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	 */
 	static public boolean isManagedActivityType(String activityType) {
 		return activityType.equals(PLUG_ACTIVITY_TYPE) || activityType.equals(UNPLUG_ACTIVITY_TYPE)
-			|| activityType.equals(WAIT_ACTIVITY_TYPE) || activityType.equals(ACCESS_ACTIVITY_TYPE);
+				|| activityType.equals(WAIT_ACTIVITY_TYPE) || activityType.equals(ACCESS_ACTIVITY_TYPE);
 	}
 
 	private Charger getLiveCharger(Id<Charger> chargerId) {
 		return chargingInfrastructure.getChargers().get(chargerId);
+	}
+
+	private ChargingSlot updateSlot(ChargingSlot current, ChargingAlternative alternative) {
+		if (alternative.getDuration() > 0.0) {
+			return slotFactory.createLegBased(current.getLeg(), alternative.getDuration(), getLiveCharger(alternative.getCharger()), current, alternative);
+		} else {
+			return slotFactory.createActivityBased(current.getStartActivity(), current.getEndActivity(), getLiveCharger(alternative.getCharger()), current, alternative);
+		}
 	}
 }

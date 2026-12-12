@@ -66,6 +66,31 @@ Code-wise *WEVC* is based on two main interfaces that need to be implemented:
 
 - The `ChargingAlternativeProvider` is used for any dynamic decision. In the default case, it provides a new *charger* given a `ChargingSlot`. When updating a leg-based charging slot, also a new duration can be given. For every decision, the trace of all previously visited alternatives in the current search process is given to avoid visiting two chargers twice. For activity-based charging slots *enroute* decisions can be made when approaching the first main activity. In that case, providing a *duration* can also transform an initially activity-based slot into a leg-based charging activity.
 
+#### Power control and extension APIs
+
+`WithinDayChargingStrategyProvider` creates the `ChargingStrategy` and optional
+`ChargingListener` for each attempt. The default provider charges up to the
+vehicle's `wevc:maximumSoc` (default `1.0`), and leaves unplugging to the engine.
+Use `WithinDayEvUtils.getMaximumSoc(...)` and `setMaximumSoc(...)` for that attribute.
+
+Providers receive a `ChargingAgentContext`, not a simulation-agent interface.
+It exposes the runtime `Plan` and `estimateDepartureTime(now)`, reevaluated when
+queried without imposing a customer planning horizon. `forAgent(...)` supports
+live activity-based and enroute sessions. `forPlan(...)` supports already-connected
+activity-based sessions and rejects leg-based slots. A plan-backed context is
+planning information, not automatic synchronization with a remote driver's live
+state. Enroute estimates follow the plug/wait/unplug lifecycle: `now + duration`
+while plugging, the scheduled deadline while waiting, and `now` when unplugging.
+
+`ChargingSlot` and `ChargingAlternative` are interfaces with `get...()` accessors.
+Use `DefaultActivityBasedChargingSlot`, `DefaultLegBasedChargingSlot`, and
+`DefaultChargingAlternative` for simple implementations. Use the injected
+`ChargingSlotFactory` when constructing/replacing executable slots, passing the
+originating slot and alternative where available, so extensions can retain their
+metadata. Both engines use the configured strategy provider and slot factory;
+the distributed engine also resolves the charger's live local instance before
+creating a policy.
+
 #### Events
 
 When following the life cycle of the charging agents, they generate `StartChargingProcessEvent`s when they start a search process. Inside each charging process, multiple `StartChargingAttemptEvent`s can be observed with each *attempt* representing one try to make use of a charger. An *attempt* can either fail which is indicated by a `AbortChargingAttemptEvent`. At that point, either a new decision is made using the `ChargingAlternativeProvider` and a new *attempt* will start, or a `AbortChargingProcessEvent` is raised. In that case, *WEVC* can be configured to let the agent get *stuck* or simply follow the daily plan. In case an online decision is made when approaching a charging slot before the first *attempt*, an `UpdateChargingAttemptEvent` is generate to document the change. A standard event sequence (including the standard `ev` events) is, hence:

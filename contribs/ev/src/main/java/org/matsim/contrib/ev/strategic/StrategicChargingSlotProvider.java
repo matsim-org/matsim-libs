@@ -18,6 +18,8 @@ import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.LegBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
+import org.matsim.contrib.ev.withinday.DefaultActivityBasedChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultLegBasedChargingSlot;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.router.TripStructureUtils.StageActivityHandling;
 
@@ -66,7 +68,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 						if (activities.indexOf(candidate.endActivity()) == chargingActivity.getEndActivityIndex()) {
 							// we found a matching candidate
 							Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-							slots.add(new ChargingSlot(candidate.startActivity(),
+							slots.add(new DefaultActivityBasedChargingSlot(candidate.startActivity(),
 									candidate.endActivity(), charger));
 						}
 					}
@@ -79,7 +81,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 							.getFollowingActivityIndex()) {
 						// we found a matching candidate
 						Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-						slots.add(new ChargingSlot(candidate.leg(), chargingActivity.getDuration(), charger));
+						slots.add(new DefaultLegBasedChargingSlot(candidate.leg(), chargingActivity.getDuration(), charger));
 
 						Preconditions.checkState(!foundMatch);
 						foundMatch = true;

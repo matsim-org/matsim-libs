@@ -18,6 +18,7 @@ import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider.ChargerReq
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 import org.matsim.core.mobsim.framework.PlanAgent;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.utils.geometry.CoordUtils;
@@ -83,15 +84,15 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		var plan = agent.getCurrentPlan();
 		var person = plan.getPerson();
 
-		Coord initialLocation = slot.isLegBased() ? slot.charger().getCoord()
-			: PopulationUtils.decideOnCoordForActivity(slot.startActivity(), scenario);
+		Coord initialLocation = slot.isLegBased() ? slot.getCharger().getCoord()
+			: PopulationUtils.decideOnCoordForActivity(slot.getStartActivity(), scenario);
 
 		Collection<Charger> candidates = chargerProvider.findChargers(person, plan,
-				new ChargerRequest(slot.startActivity(), slot.endActivity(), slot.leg(), slot.duration())).stream()
+				new ChargerRequest(slot.getStartActivity(), slot.getEndActivity(), slot.getLeg(), slot.getDuration())).stream()
 			.map(ChargerSpecification::getId).map(infrastruture.getChargers()::get).collect(Collectors.toList());
 
-		candidates.remove(slot.charger());
-		trace.forEach(s -> candidates.removeIf(t -> t.getId().equals(s.charger())));
+		candidates.remove(slot.getCharger());
+		trace.forEach(s -> candidates.removeIf(t -> t.getId().equals(s.getCharger())));
 		candidates.removeIf(candidate -> !access.hasAccess(person, candidate));
 
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.OccupancyBased)) {
@@ -112,14 +113,14 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 			return Double.compare(distanceA, distanceB);
 		}).collect(Collectors.toList());
 
-		double duration = slot.isLegBased() ? slot.duration() : 0.0;
+		double duration = slot.isLegBased() ? slot.getDuration() : 0.0;
 
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.ReservationBased)) {
 			double reservationEndTime = estimateReservationEndTime(now, plan, slot);
 			tryReservation(sortedCandidates, 0, vehicle, now, reservationEndTime, duration, callback);
 		} else {
 			// Naive or OccupancyBased: no reservation needed, pick the closest
-			callback.accept(Optional.of(new ChargingAlternative(sortedCandidates.getFirst().getId(), duration)));
+			callback.accept(Optional.of(new DefaultChargingAlternative(sortedCandidates.getFirst().getId(), duration)));
 		}
 	}
 
@@ -134,7 +135,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		Charger candidate = candidates.get(index);
 		reservationManager.addReservation(candidate.getSpecification().getId(), vehicle.getId(), now, reservationEndTime, reservation -> {
 			if (reservation.isPresent()) {
-				callback.accept(Optional.of(new ChargingAlternative(candidate.getId(), duration)));
+				callback.accept(Optional.of(new DefaultChargingAlternative(candidate.getId(), duration)));
 			} else {
 				tryReservation(candidates, index + 1, vehicle, now, reservationEndTime, duration, callback);
 			}
@@ -152,16 +153,16 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		}
 
 		// obtain possible other chargers within the search radius
-		Coord initialLocation = slot.isLegBased() ? slot.charger().getCoord()
-			: PopulationUtils.decideOnCoordForActivity(slot.startActivity(), scenario);
+		Coord initialLocation = slot.isLegBased() ? slot.getCharger().getCoord()
+			: PopulationUtils.decideOnCoordForActivity(slot.getStartActivity(), scenario);
 
 		Collection<Charger> candidates = chargerProvider.findChargers(person, plan,
-				new ChargerRequest(slot.startActivity(), slot.endActivity(), slot.leg(), slot.duration())).stream()
+				new ChargerRequest(slot.getStartActivity(), slot.getEndActivity(), slot.getLeg(), slot.getDuration())).stream()
 			.map(ChargerSpecification::getId).map(infrastruture.getChargers()::get).collect(Collectors.toList());
 
 		// remove chargers that have already been visited
-		candidates.remove(slot.charger());
-		trace.forEach(s -> candidates.removeIf(t -> t.getId().equals(s.charger())));
+		candidates.remove(slot.getCharger());
+		trace.forEach(s -> candidates.removeIf(t -> t.getId().equals(s.getCharger())));
 
 		// remove chargers to which the person has no access
 		candidates.removeIf(candidate -> !access.hasAccess(person, candidate));
@@ -194,8 +195,8 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 						reservationEndTime).isPresent());
 			}
 
-			double duration = slot.isLegBased() ? slot.duration() : 0.0;
-			return new ChargingAlternative(selected.getId(), duration);
+			double duration = slot.isLegBased() ? slot.getDuration() : 0.0;
+			return new DefaultChargingAlternative(selected.getId(), duration);
 		}
 
 		// no new candidate found
@@ -230,7 +231,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 			double reservationEndTime = estimateReservationEndTime(now, plan, slot);
 
 			// try to make a reservation
-			reservationManager.addReservation(slot.charger().getId(), vehicle.getId(), now, reservationEndTime, r -> {
+			reservationManager.addReservation(slot.getCharger().getId(), vehicle.getId(), now, reservationEndTime, r -> {
 				if (r.isPresent()) {
 					callback.accept(Optional.empty());
 				} else {
@@ -243,7 +244,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		var updateRequired = false;
 		// proactively react if planned charger is occupied
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.OccupancyBased)) {
-			updateRequired = slot.charger().getPlugCount() == slot.charger().getLogic().getPluggedVehicles()
+			updateRequired = slot.getCharger().getPlugCount() == slot.getCharger().getLogic().getPluggedVehicles()
 				.size();
 		}
 
@@ -284,9 +285,9 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 			double reservationEndTime = estimateReservationEndTime(now, plan, slot);
 
 			// if a reservation can be made now, keep the initial slot
-			if (reservationManager.isAvailable(slot.charger().getSpecification().getId(), vehicle.getId(), now,
+			if (reservationManager.isAvailable(slot.getCharger().getSpecification().getId(), vehicle.getId(), now,
 				reservationEndTime)) {
-				Verify.verify(reservationManager.addLocalReservation(slot.charger().getSpecification().getId(),
+				Verify.verify(reservationManager.addLocalReservation(slot.getCharger().getSpecification().getId(),
 					vehicle.getId(), now, reservationEndTime).isPresent());
 				return null;
 			} else {
@@ -296,7 +297,7 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 
 		// proactively react if planned charger is occupied
 		if (onlineSearchStrategy.equals(AlternativeSearchStrategy.OccupancyBased)) {
-			updateRequired = slot.charger().getPlugCount() == slot.charger().getLogic().getPluggedVehicles()
+			updateRequired = slot.getCharger().getPlugCount() == slot.getCharger().getLogic().getPluggedVehicles()
 				.size();
 		}
 
@@ -315,15 +316,15 @@ public class StrategicChargingAlternativeProvider implements ChargingAlternative
 		timeTracker.setTime(startTime);
 
 		if (!slot.isLegBased()) {
-			int startIndex = plan.getPlanElements().indexOf(slot.startActivity());
-			int endIndex = plan.getPlanElements().indexOf(slot.endActivity());
+			int startIndex = plan.getPlanElements().indexOf(slot.getStartActivity());
+			int endIndex = plan.getPlanElements().indexOf(slot.getEndActivity());
 
 			for (int i = startIndex; i <= endIndex; i++) {
 				timeTracker.addElement(plan.getPlanElements().get(i));
 			}
 		} else {
 			// TODO: estimate drive-to time
-			timeTracker.addDuration(slot.duration());
+			timeTracker.addDuration(slot.getDuration());
 		}
 
 		return timeTracker.getTime().orElse(Double.POSITIVE_INFINITY);

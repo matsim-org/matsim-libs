@@ -1,6 +1,8 @@
 package org.matsim.contrib.ev.withinday;
 
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.ev.fleet.ElectricVehicle;
+import org.matsim.vehicles.Vehicle;
 
 /**
  * This is a convenience class that helps preapring the relevant scenario
@@ -9,6 +11,8 @@ import org.matsim.api.core.v01.population.Person;
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
 public class WithinDayEvUtils {
+    static public final String MAXIMUM_SOC_VEHICLE_ATTRIBUTE = "wevc:maximumSoc";
+
     private WithinDayEvUtils() {
     }
 
@@ -45,5 +49,25 @@ public class WithinDayEvUtils {
      */
     static public void setMaximumQueueTime(Person person, double maximumQueueTime) {
         WithinDayEvEngine.setMaximumQueueTime(person, maximumQueueTime);
+    }
+
+    /**
+     * Returns the maximum SoC of a vehicle.
+     */
+    static public Double getMaximumSoc(Vehicle vehicle) {
+        return (Double) vehicle.getAttributes()
+                .getAttribute(MAXIMUM_SOC_VEHICLE_ATTRIBUTE);
+    }
+
+    /**
+     * Sets the maximum SoC of a vehicle.
+     */
+    static public void setMaximumSoc(Vehicle vehicle, double maximumSoc) {
+        vehicle.getAttributes().putAttribute(MAXIMUM_SOC_VEHICLE_ATTRIBUTE, maximumSoc);
+    }
+
+    static public Double getMaximumSoc(ElectricVehicle ev, double defaultValue) {
+        Double value = getMaximumSoc(ev.getVehicleSpecification().getMatsimVehicle());
+        return value == null ? defaultValue : value;
     }
 }

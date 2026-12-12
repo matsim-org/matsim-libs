@@ -51,6 +51,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	static public final String CHARGING_PROCESS_ATTRIBUTE = "ev:chargingProcess";
 	static public final String CHARGING_SLOT_ATTRIBUTE = "ev:chargingSlot";
 	static private final String INITIAL_ACTIVITY_END_TIME_ATTRIBUTE = "ev:initialActivityEndTime";
+	static private final String PLAN_ATTRIBUTES_ATTRIBUTE = "ev:planAttributes";
 
 	private final Map<Id<Person>, ChargingProcess> personsToProcess = new HashMap<>();
 	private final Map<Id<Vehicle>, ChargingProcess> vehiclesToProcess = new HashMap<>();
@@ -58,7 +59,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	private final Map<Id<Person>, MobsimAgent> personsAtCharger = new HashMap<>();
 	private final Set<Id<Vehicle>> queuedVehicles = new HashSet<>();
 
-	private final WithinDayChargingStrategy.Factory chargingStrategyFactory;
+	private final WithinDayChargingStrategyProvider chargingStrategyProvider;
 	private final ActivityEngine delegateEngine;
 	private final ElectricFleet electricFleet;
 	private final boolean performAbort;
@@ -79,10 +80,11 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	private final ChargingAlternativeProvider alternativeProvider;
 	private final ChargingInfrastructure chargingInfrastructure;
 	private final QVehicleFactory qVehicleFactory;
+	private final ChargingSlotFactory slotFactory;
 
 	@Inject
-	public DistributedWithinDayEvEngine(WithinDayEvConfigGroup config, WithinDayChargingStrategy.Factory chargingStrategyFactory, ActivityEngine delegateEngine, ElectricFleet electricFleet, Vehicles vehicles, ChargingSlotProvider slotProvider, ChargingScheduler chargingScheduler, EventsManager em, Scenario scenario, TimeInterpretation timeInterpretation, ParkedVehicles parkedVehicles, MobsimMessageCollector partitionTransfer, SimNetwork simNetwork, ChargingAlternativeProvider alternativeProvider, ChargingInfrastructure chargingInfrastructure, QVehicleFactory qVehicleFactory) {
-		this.chargingStrategyFactory = chargingStrategyFactory;
+	public DistributedWithinDayEvEngine(WithinDayEvConfigGroup config, WithinDayChargingStrategyProvider chargingStrategyProvider, ActivityEngine delegateEngine, ElectricFleet electricFleet, Vehicles vehicles, ChargingSlotProvider slotProvider, ChargingScheduler chargingScheduler, EventsManager em, Scenario scenario, TimeInterpretation timeInterpretation, ParkedVehicles parkedVehicles, MobsimMessageCollector partitionTransfer, SimNetwork simNetwork, ChargingAlternativeProvider alternativeProvider, ChargingInfrastructure chargingInfrastructure, QVehicleFactory qVehicleFactory, ChargingSlotFactory slotFactory) {
+		this.chargingStrategyProvider = chargingStrategyProvider;
 		this.delegateEngine = delegateEngine;
 		this.maximumQueueWaitTime = config.getMaximumQueueTime();
 		this.allowSpontaneousCharging = config.isAllowSpoantaneousCharging();
@@ -101,6 +103,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		this.alternativeProvider = alternativeProvider;
 		this.chargingInfrastructure = chargingInfrastructure;
 		this.qVehicleFactory = qVehicleFactory;
+		this.slotFactory = slotFactory;
 	}
 
 
@@ -161,41 +164,34 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 
 					var callbackTime = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
 
-					if (alternative.charger() != process.currentSlot.charger()) {
+					if (!alternative.getCharger().equals(process.currentSlot.getCharger().getId())) {
 
 						Activity followingPlugActivity = findFollowingPlugActivity(agent);
 
 						// drive to different charger and schedule a plug activity
-						var charger = getLiveCharger(alternative.charger());
+						var charger = getLiveCharger(alternative.getCharger());
 						Activity plugActivity = chargingScheduler.changePlugActivity(agent,
 							followingPlugActivity, charger,
 							callbackTime);
 						plugActivity.getAttributes().putAttribute(CHARGING_PROCESS_ATTRIBUTE, process);
 
 						// update slot
-						process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-							process.currentSlot.endActivity(),
-							process.currentSlot.leg(), alternative.duration(),
-							charger);
+						process.currentSlot = process.currentSlot = updateSlot(process.currentSlot, alternative);
 
 						// send event for scoring
 						em.processEvent(new UpdateChargingAttemptEvent(callbackTime, agent.getId(),
-							process.vehicleId, alternative.charger(),
-							alternative.isLegBased(), alternative.duration()));
+							process.vehicleId, alternative.getCharger(),
+							alternative.isLegBased(), alternative.getDuration()));
 
-					} else if (alternative.duration() != process.currentSlot.duration()) {
+					} else {
 
-						// update slot with custom duration (either switch between leg- and
-						// activity-based slot, or change of duration)
-						process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-							process.currentSlot.endActivity(),
-							process.currentSlot.leg(), alternative.duration(),
-							process.currentSlot.charger());
+						// Preserve alternative metadata even if only the tariff changed.
+						process.currentSlot = process.currentSlot = updateSlot(process.currentSlot, alternative);
 
 						// send event for scoring
 						em.processEvent(new UpdateChargingAttemptEvent(callbackTime, agent.getId(),
-							ev.getId(), alternative.charger(),
-							alternative.isLegBased(), alternative.duration()));
+							ev.getId(), alternative.getCharger(),
+							alternative.isLegBased(), alternative.getDuration()));
 					}
 				}
 			});
@@ -211,9 +207,8 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 					if (optAlternative.isPresent()) {
 						var callbackTime = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
 						var alternative = optAlternative.get();
-						var charger = getLiveCharger(alternative.charger());
-						ChargingSlot slot = new ChargingSlot(leg, alternative.duration(),
-							charger);
+						var charger = getLiveCharger(alternative.getCharger());
+						ChargingSlot slot = slotFactory.createLegBased(leg, alternative.getDuration(), charger, null, alternative);
 
 						Activity plugActivity = chargingScheduler.insertPlugActivity(agent,
 							charger, callbackTime);
@@ -251,7 +246,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		vehiclesToProcess.put(process.vehicleId, process);
 		personsToProcess.put(agent.getId(), process);
 
-		submitToCharger(process);
+		submitToCharger(process, ChargingAgentContext.forAgent(agent, process.currentSlot, timeInterpretation));
 		if (!delegateEngine.handleActivity(agent)) {
 			throw new RuntimeException("Activity engine is expected to accept agent");
 		}
@@ -326,12 +321,12 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 			if (process.currentSlot.isLegBased()) {
 				// schedule unplug at the charger then continue to main activity
 				chargingScheduler.scheduleUnplugActivityAtCharger(agent,
-					process.currentSlot.duration());
+					process.currentSlot.getDuration());
 			} else {
 				// walk to main activity, perform it, walk back to charger and unplug
 				chargingScheduler.scheduleUntilUnplugActivity(agent,
-					process.currentSlot.startActivity(),
-					process.currentSlot.endActivity());
+					process.currentSlot.getStartActivity(),
+					process.currentSlot.getEndActivity());
 			}
 		}
 		// all other options don't require any rescheduling
@@ -371,40 +366,40 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 			boolean foundRegularSlot = false;
 
 			for (var slot : slots) {
-				if (slot.startActivity() == firstActivity && slot.endActivity() == lastActivity) {
+				if (slot.getStartActivity() == firstActivity && slot.getEndActivity() == lastActivity) {
 					// special case: this is a slot spanning the whole plan
-					Preconditions.checkState(slot.leg() == null);
+					Preconditions.checkState(slot.getLeg() == null);
 					Preconditions.checkState(!foundRegularSlot);
 					Preconditions.checkState(overnightSlot == null);
 					Preconditions.checkState(wholeDaySlot == null);
 					wholeDaySlot = slot;
 					//wholeDayCount++;
-				} else if (slot.startActivity() == firstActivity && slot.endActivity() == overnightActivity) {
+				} else if (slot.getStartActivity() == firstActivity && slot.getEndActivity() == overnightActivity) {
 					// special case: this slot has started on the "previous day" and the vehicle
 					// only needs to be unplugged after the overnight activity. In order to simplify
 					// time calculation for scheduling, we treat this slot last
-					Preconditions.checkState(slot.leg() == null);
+					Preconditions.checkState(slot.getLeg() == null);
 					Preconditions.checkState(overnightSlot == null);
 					Preconditions.checkState(wholeDaySlot == null);
 					overnightSlot = slot;
 					//overnightCount++;
-				} else if (slot.startActivity() != null && slot.endActivity() != null) {
+				} else if (slot.getStartActivity() != null && slot.getEndActivity() != null) {
 					// standard case: schedule a plug activity along the plan
-					Preconditions.checkState(slot.leg() == null);
+					Preconditions.checkState(slot.getLeg() == null);
 					Preconditions.checkState(wholeDaySlot == null);
 					var charger = getLiveCharger(slot);
 					Activity plugActivity = chargingScheduler.scheduleInitialPlugActivity(agent,
-						slot.startActivity(), charger);
+						slot.getStartActivity(), charger);
 					plugActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 					//activityBasedCount++;
 				} else {
 					// leg case: schedule a plug activity along a leg
-					Preconditions.checkState(slot.startActivity() == null);
-					Preconditions.checkState(slot.endActivity() == null);
-					Preconditions.checkState(slot.leg() != null);
+					Preconditions.checkState(slot.getStartActivity() == null);
+					Preconditions.checkState(slot.getEndActivity() == null);
+					Preconditions.checkState(slot.getLeg() != null);
 
 					var charger = getLiveCharger(slot);
-					Activity plugActivity = chargingScheduler.scheduleOnroutePlugActivity(agent, slot.leg(), charger);
+					Activity plugActivity = chargingScheduler.scheduleOnroutePlugActivity(agent, slot.getLeg(), charger);
 					plugActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 					//legBasedCount++;
 				}
@@ -481,8 +476,8 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		var now = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
 		em.processEvent(new StartChargingProcessEvent(now, person.getId(), vehicleId, process.processIndex));
 		em.processEvent(new StartChargingAttemptEvent(now, person.getId(), vehicleId,
-			slot.charger().getId(), process.attemptIndex, process.processIndex,
-			slot.isLegBased(), isSpontaneous, slot.duration()));
+			slot.getCharger().getId(), process.attemptIndex, process.processIndex,
+			slot.isLegBased(), isSpontaneous, slot.getDuration()));
 
 		// store the process at various places
 		if (plugActivity != null) {
@@ -502,7 +497,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 
 		// everything planned here stays with the agent's plan. Therefore, it can be done
 		// regardless of which partition the plug activity is located on.
-		Activity endActivity = slot.endActivity();
+		Activity endActivity = slot.getEndActivity();
 		endActivity.getAttributes().putAttribute(CHARGING_SLOT_ATTRIBUTE, slot);
 
 		OptionalTime endTime = timeInterpretation.decideOnActivityEndTimeAlongPlan(endActivity, WithinDayAgentUtils.getModifiablePlan(agent));
@@ -518,19 +513,57 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		unplugActivity.setEndTime(unplugActivity.getStartTime().seconds());
 	}
 
-	private void submitToCharger(ChargingProcess process) {
+	private void submitToCharger(ChargingProcess process, ChargingAgentContext context) {
 
 		var charger = getLiveCharger(process.currentSlot);
-		var spec = charger.getSpecification();
+		var slot = process.currentSlot;
+		if (slot.getCharger() != charger) {
+			// Strategies may retain the charger (e.g. managed dispatch). Preserve the
+			// opportunity and tariff while replacing the source partition's instance.
+			process.currentSlot = slot.isLegBased()
+				? slotFactory.createLegBased(slot.getLeg(), slot.getDuration(), charger, slot, null)
+				: slotFactory.createActivityBased(slot.getStartActivity(), slot.getEndActivity(), charger, slot, null);
+		}
 		var ev = electricFleet.getVehicle(process.vehicleId);
-		var chargingLogic = charger.getLogic();
 		var now = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
-		var strategy = chargingStrategyFactory.createStrategy(now, spec, ev);
+		var person = context.getPlan().getPerson();
+		var strategy = chargingStrategyProvider.createChargingStrategy(now, person, ev, process.currentSlot, context);
+		var tariffListener = chargingStrategyProvider.createChargingListener(now, person, ev, process.currentSlot, context);
+
+		var chargingLogic = charger.getLogic();
 
 		// add vehicle to charger, it will be either queued or plugged
-		chargingLogic.addVehicle(ev, strategy, this, now);
+		chargingLogic.addVehicle(ev, strategy, tariffListener == null ? this : withListener(tariffListener), now);
 		process.latestPlugTime = now + process.maxQueueTime;
 		process.isSubmitted = true;
+	}
+
+	private ChargingListener withListener(ChargingListener listener) {
+		return new ChargingListener() {
+			@Override
+			public void notifyVehicleQueued(ElectricVehicle ev, double now) {
+				DistributedWithinDayEvEngine.this.notifyVehicleQueued(ev, now);
+				listener.notifyVehicleQueued(ev, now);
+			}
+
+			@Override
+			public void notifyChargingStarted(ElectricVehicle ev, double now) {
+				DistributedWithinDayEvEngine.this.notifyChargingStarted(ev, now);
+				listener.notifyChargingStarted(ev, now);
+			}
+
+			@Override
+			public void notifyChargingEnded(ElectricVehicle ev, double now) {
+				DistributedWithinDayEvEngine.this.notifyChargingEnded(ev, now);
+				listener.notifyChargingEnded(ev, now);
+			}
+
+			@Override
+			public void notifyVehicleQuitChargerQueue(ElectricVehicle ev, double now) {
+				DistributedWithinDayEvEngine.this.notifyVehicleQuitChargerQueue(ev, now);
+				listener.notifyVehicleQuitChargerQueue(ev, now);
+			}
+		};
 	}
 
 	private Activity findOvernightActivity(Plan plan) {
@@ -557,7 +590,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		process.isWholeDay = alreadyCharging == AlreadyCharging.WHOLE_DAY;
 
 		var mobsimVehicle = getOrCreateMobsimVehicle(agent, ev.getId());
-		var chargerLinkId = slot.charger().getLink().getId();
+		var chargerLinkId = slot.getCharger().getLink().getId();
 		mobsimVehicle.setCurrentLinkId(chargerLinkId);
 		// when things happen here, park the vehicle and put the process into the bookkeeping
 		if (partitionTransfer.isLocal(chargerLinkId)) {
@@ -565,13 +598,14 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 			parkedVehicles.park(mobsimVehicle, simLink);
 			personsToProcess.put(agent.getId(), process);
 			vehiclesToProcess.put(process.vehicleId, process);
-			submitToCharger(process);
+			submitToCharger(process, ChargingAgentContext.forAgent(agent, process.currentSlot, timeInterpretation));
 		} else {
 			// send charging process and vehicle to other partition
 			// Will this work? I guess the vehicle will only arrive one second after we schedule its sending.
 			// However, this method should usually be called when agents are put into activity engines before the simulation
 			// starts.
-			var msg = new OvernightChargingMessage(mobsimVehicle, chargerLinkId, process);
+			var msg = new OvernightChargingMessage(mobsimVehicle, chargerLinkId, process,
+				WithinDayAgentUtils.getModifiablePlan(agent));
 			var toPartition = partitionTransfer.getPartitionIndex(chargerLinkId);
 			internalInterface.notifyVehicleLeavesPartition(mobsimVehicle, toPartition);
 			partitionTransfer.collect(msg, chargerLinkId);
@@ -604,10 +638,10 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		// touch all the things in the contrib.
 		Comparator<ChargingSlot> slotComparator = (first, second) -> {
 			int firstIndex = plan.getPlanElements()
-				.indexOf(first.isLegBased() ? first.leg() : first.startActivity());
+				.indexOf(first.isLegBased() ? first.getLeg() : first.getStartActivity());
 
 			int secondIndex = plan.getPlanElements()
-				.indexOf(second.isLegBased() ? second.leg() : second.startActivity());
+				.indexOf(second.isLegBased() ? second.getLeg() : second.getStartActivity());
 
 			return Integer.compare(firstIndex, secondIndex);
 		};
@@ -668,16 +702,13 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 							delegateEngine.rescheduleActivityEnd(agent);
 
 							// drive to the next charger and schedule a plug activity
-							var alternativeCharger = getLiveCharger(alternative.charger());
+							var alternativeCharger = getLiveCharger(alternative.getCharger());
 							var nextPlugActivity = chargingScheduler.scheduleSubsequentPlugActivity(agent,
 								plugActivity, alternativeCharger, time);
 							nextPlugActivity.getAttributes().putAttribute(CHARGING_PROCESS_ATTRIBUTE, process);
 
 							// reset process for next attempt
-							process.currentSlot = new ChargingSlot(process.currentSlot.startActivity(),
-								process.currentSlot.endActivity(),
-								process.currentSlot.leg(), alternative.duration(),
-								alternativeCharger);
+							process.currentSlot = updateSlot(process.currentSlot, alternative);
 							process.isSubmitted = false;
 							process.isPlugged = false;
 							process.isQueued = false;
@@ -687,8 +718,8 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 							// send event for scoring
 							em.processEvent(
 								new StartChargingAttemptEvent(time, process.personId, process.vehicleId,
-									alternative.charger(), process.attemptIndex, process.processIndex,
-									alternative.isLegBased(), false, alternative.duration()));
+									alternative.getCharger(), process.attemptIndex, process.processIndex,
+									alternative.isLegBased(), false, alternative.getDuration()));
 						} else {
 							// send event for scoring
 							em.processEvent(
@@ -736,12 +767,21 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 			internalInterface.notifyVehicleEntersPartition(ocm.vehicle);
 			personsToProcess.put(ocm.process.personId, ocm.process);
 			vehiclesToProcess.put(ocm.process.vehicleId, ocm.process);
-			submitToCharger(ocm.process);
+			submitToCharger(ocm.process, ChargingAgentContext.forPlan(ocm.plan, ocm.process.currentSlot, timeInterpretation));
 		}
 	}
 
 	@Override
 	public void onAgentLeavesPartition(DistributedMobsimAgent agent, int toPartition) {
+		if (agent instanceof HasModifiablePlan planAgent) {
+			var plan = planAgent.getModifiablePlan();
+			if (isActive(plan.getPerson()) && !plan.getAttributes().getAsMap().isEmpty()) {
+				// DSim transfers plan elements but not plan attributes. Carry the
+				// runtime metadata needed by charging policies with the first element.
+				plan.getPlanElements().getFirst().getAttributes().putAttribute(PLAN_ATTRIBUTES_ATTRIBUTE,
+					new HashMap<>(plan.getAttributes().getAsMap()));
+			}
+		}
 		var process = personsToProcess.remove(agent.getId());
 		if (process == null) return;
 
@@ -780,7 +820,16 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	) implements Message {}
 
 	@Override
+	@SuppressWarnings("unchecked")
 	public void onAgentEntersPartition(DistributedMobsimAgent agent) {
+		if (agent instanceof HasModifiablePlan planAgent) {
+			var plan = planAgent.getModifiablePlan();
+			var attributes = (Map<String, Object>) plan.getPlanElements().getFirst().getAttributes()
+				.removeAttribute(PLAN_ATTRIBUTES_ATTRIBUTE);
+			if (attributes != null) {
+				attributes.forEach(plan.getAttributes()::putAttribute);
+			}
+		}
 		checkForFailedOvernightCharge(agent);
 	}
 
@@ -815,7 +864,7 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	 *  have this helper to obtain a live instance from the infrastructure for this partition
 	 */
 	private Charger getLiveCharger(ChargingSlot slot) {
-		return getLiveCharger(slot.charger().getId());
+		return getLiveCharger(slot.getCharger().getId());
 	}
 
 	private Charger getLiveCharger(Id<Charger> chargerId) {
@@ -862,7 +911,8 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		boolean isFirstAttempt() {return attemptIndex == 0;}
 	}
 
-	public record OvernightChargingMessage(DistributedMobsimVehicle vehicle, Id<Link> startLinkId, ChargingProcess process) implements Message {}
+	public record OvernightChargingMessage(DistributedMobsimVehicle vehicle, Id<Link> startLinkId,
+		ChargingProcess process, Plan plan) implements Message {}
 
 	private class InternalInterfaceDelegate implements InternalInterface {
 
@@ -921,5 +971,13 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 	static public boolean isManagedActivityType(String activityType) {
 		return activityType.equals(PLUG_ACTIVITY_TYPE) || activityType.equals(UNPLUG_ACTIVITY_TYPE)
 			|| activityType.equals(WAIT_ACTIVITY_TYPE) || activityType.equals(ACCESS_ACTIVITY_TYPE);
+	}
+
+	private ChargingSlot updateSlot(ChargingSlot current, ChargingAlternative alternative) {
+		if (alternative.getDuration() > 0.0) {
+			return slotFactory.createLegBased(current.getLeg(), alternative.getDuration(), getLiveCharger(alternative.getCharger()), current, alternative);
+		} else {
+			return slotFactory.createActivityBased(current.getStartActivity(), current.getEndActivity(), getLiveCharger(alternative.getCharger()), current, alternative);
+		}
 	}
 }
