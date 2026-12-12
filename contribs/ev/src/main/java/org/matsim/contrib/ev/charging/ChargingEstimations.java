@@ -30,26 +30,30 @@ import org.matsim.contrib.ev.infrastructure.Charger;
  */
 public class ChargingEstimations {
 	// TODO overestimates for short queues!!! (which is often the case for more advanced dispatch strategies)
-	public static double estimateMaxWaitTimeForNextVehicle(Charger charger) {
+	public static double estimateMaxWaitTimeForNextVehicle(Charger charger, double now) {
 		if (charger.getLogic().getPluggedVehicles().size() < charger.getPlugCount()) {
 			return 0;
 		}
-		return ChargingEstimations.estimateTotalTimeToCharge(charger.getLogic()) / charger.getPlugCount();
+		return ChargingEstimations.estimateTotalTimeToCharge(charger.getLogic(), now) / charger.getPlugCount();
 	}
 
-	public static double estimateTotalTimeToCharge(ChargingLogic logic) {
-		return estimateTotalTimeToCharge(Stream.concat(logic.getPluggedVehicles().stream(), logic.getQueuedVehicles().stream()));
+	public static double estimateTotalTimeToCharge(ChargingLogic logic, double now) {
+		return estimateTotalTimeToCharge(Stream.concat(logic.getPluggedVehicles().stream(), logic.getQueuedVehicles().stream()), now);
 	}
 
-	public static double estimateTotalEnergyToCharge(ChargingLogic logic) {
-		return estimateTotalEnergyToCharge(Stream.concat(logic.getPluggedVehicles().stream(), logic.getQueuedVehicles().stream()));
+	public static double estimateTotalEnergyToCharge(ChargingLogic logic, double now) {
+		return estimateTotalEnergyToCharge(Stream.concat(logic.getPluggedVehicles().stream(), logic.getQueuedVehicles().stream()), now);
 	}
 
-	public static double estimateTotalTimeToCharge(Stream<ChargingVehicle> vehicles) {
-		return vehicles.map(ChargingVehicle::strategy).mapToDouble(ChargingStrategy::calcRemainingTimeToCharge).sum();
+	public static double estimateTotalTimeToCharge(Stream<ChargingVehicle> vehicles, double now) {
+		return vehicles.map(ChargingVehicle::strategy).mapToDouble(s -> {
+			return s.calcRemainingTimeToCharge(now);
+		}).sum();
 	}
 
-	public static double estimateTotalEnergyToCharge(Stream<ChargingVehicle> vehicles) {
-		return vehicles.map(ChargingVehicle::strategy).mapToDouble(ChargingStrategy::calcRemainingEnergyToCharge).sum();
+	public static double estimateTotalEnergyToCharge(Stream<ChargingVehicle> vehicles, double now) {
+		return vehicles.map(ChargingVehicle::strategy).mapToDouble(s -> {
+			return s.calcRemainingEnergyToCharge(now);
+		}).sum();
 	}
 }

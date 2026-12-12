@@ -98,7 +98,7 @@ class UrbanVehicleChargingHandler
 
 						.findAny()
 						.get();
-					ChargingStrategy strategy = chargingStrategyFactory.createStrategy(charger.getSpecification(), ev);
+					ChargingStrategy strategy = chargingStrategyFactory.createStrategy(event.getTime(), charger.getSpecification(), ev);
 					charger.getLogic().addVehicle(ev, strategy, event.getTime());
 					Map<Id<Person>, Tuple<Id<Vehicle>, Id<Charger>>> proceduresOnLink = this.chargingProcedures.get(event.getLinkId());
 					if (proceduresOnLink != null && proceduresOnLink.containsKey(event.getPersonId())) {

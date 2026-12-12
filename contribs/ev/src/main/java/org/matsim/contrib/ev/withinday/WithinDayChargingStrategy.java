@@ -27,7 +27,7 @@ public class WithinDayChargingStrategy implements ChargingStrategy {
     }
 
     @Override
-    public double calcRemainingEnergyToCharge() {
+    public double calcRemainingEnergyToCharge(double now) {
         Double maximumSoc = getMaximumSoc(ev);
 
         if (maximumSoc == null) {
@@ -39,13 +39,18 @@ public class WithinDayChargingStrategy implements ChargingStrategy {
     }
 
     @Override
-    public double calcRemainingTimeToCharge() {
-        return ((BatteryCharging) ev.getChargingPower()).calcChargingTime(charger, calcRemainingEnergyToCharge());
+    public double calcRemainingTimeToCharge(double now) {
+        return ((BatteryCharging) ev.getChargingPower()).calcChargingTime(charger, calcRemainingEnergyToCharge(now));
     }
 
     @Override
-    public boolean isChargingCompleted() {
+    public boolean isChargingCompleted(double now) {
         return false;
+    }
+
+    @Override
+    public double getPower(double now, double chargeTimeStep) {
+        return ev.getChargingPower().calcChargingPower(charger);
     }
 
     private Double getMaximumSoc(ElectricVehicle ev) {
@@ -69,7 +74,7 @@ public class WithinDayChargingStrategy implements ChargingStrategy {
 
     public static class Factory implements ChargingStrategy.Factory {
         @Override
-        public ChargingStrategy createStrategy(ChargerSpecification charger, ElectricVehicle ev) {
+        public ChargingStrategy createStrategy(double startTime, ChargerSpecification charger, ElectricVehicle ev) {
             return new WithinDayChargingStrategy(charger, ev);
         }
     }

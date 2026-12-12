@@ -98,6 +98,11 @@ public class HysteresisChargerPower implements ChargerPower {
 		return EvUnits.kWh_to_J(energy_kWh);
 	}
 
+    @Override
+    public double calcMaximumEnergyToReceive(double now, ElectricVehicle vehicle) {
+        return 0.0; // TODO: May be extended for bidirectional battery-based chargers
+    }
+
 	@Override
 	public void consumeEnergy(double energy) {
 		// possible that more energy got drawn than battery

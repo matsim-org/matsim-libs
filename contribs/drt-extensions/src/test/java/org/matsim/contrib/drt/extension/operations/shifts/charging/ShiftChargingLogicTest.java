@@ -1,6 +1,9 @@
 package org.matsim.contrib.drt.extension.operations.shifts.charging;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.google.common.collect.ImmutableMap;
@@ -46,7 +49,7 @@ public class ShiftChargingLogicTest {
     public void testFindAvailableCharger_noChargersAtFacility() {
         when(facility.getChargers()).thenReturn(List.of());
         
-        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
         
         assertTrue(result.isEmpty());
     }
@@ -57,7 +60,7 @@ public class ShiftChargingLogicTest {
         chargingLogic = new ShiftChargingLogic(shiftsParams, null, chargingStrategyFactory);
         when(facility.getChargers()).thenReturn(List.of(Id.create("charger1", Charger.class)));
         
-        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
         
         assertTrue(result.isEmpty());
     }
@@ -71,7 +74,7 @@ public class ShiftChargingLogicTest {
         when(shiftsParams.getBreakChargerType()).thenReturn(CHARGER_TYPE);
 
 
-        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+        Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
         
         assertTrue(result.isEmpty());
     }
@@ -87,10 +90,10 @@ public class ShiftChargingLogicTest {
 
 
             // Simulate wait time
-            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1))
+            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1, 0.0))
                     .thenReturn(300.0); // 5 minutes wait time
             
-            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
             
             assertTrue(result.isEmpty());
         }
@@ -106,13 +109,13 @@ public class ShiftChargingLogicTest {
 
 
         try (MockedStatic<ChargingEstimations> mockedEstimations = mockStatic(ChargingEstimations.class)) {
-            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1))
+            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1, 0.0))
                     .thenReturn(0.0); // No wait time
                     
-            when(chargingStrategyFactory.createStrategy(any(), eq(ev))).thenReturn(chargingStrategy);
-            when(chargingStrategy.isChargingCompleted()).thenReturn(true); // Vehicle is fully charged
+            when(chargingStrategyFactory.createStrategy(anyDouble(), any(), eq(ev))).thenReturn(chargingStrategy);
+            when(chargingStrategy.isChargingCompleted(anyDouble())).thenReturn(true); // Vehicle is fully charged
             
-            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
             
             assertTrue(result.isEmpty());
         }
@@ -128,13 +131,13 @@ public class ShiftChargingLogicTest {
 
 
         try (MockedStatic<ChargingEstimations> mockedEstimations = mockStatic(ChargingEstimations.class)) {
-            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1))
+            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1, 0.0))
                     .thenReturn(0.0); // No wait time
                     
-            when(chargingStrategyFactory.createStrategy(any(), eq(ev))).thenReturn(chargingStrategy);
-            when(chargingStrategy.isChargingCompleted()).thenReturn(false); // Vehicle needs charging
+            when(chargingStrategyFactory.createStrategy(anyDouble(), any(), eq(ev))).thenReturn(chargingStrategy);
+            when(chargingStrategy.isChargingCompleted(anyDouble())).thenReturn(false); // Vehicle needs charging
             
-            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
             
             assertTrue(result.isPresent());
             assertEquals(charger1, result.get().charger());
@@ -158,15 +161,15 @@ public class ShiftChargingLogicTest {
 
         try (MockedStatic<ChargingEstimations> mockedEstimations = mockStatic(ChargingEstimations.class)) {
             // First charger has wait time, second doesn't
-            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1))
+            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger1, 0.0))
                     .thenReturn(300.0); // 5 minutes wait time
-            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger2))
+            mockedEstimations.when(() -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger2, 0.0))
                     .thenReturn(0.0); // No wait time
                     
-            when(chargingStrategyFactory.createStrategy(any(), eq(ev))).thenReturn(chargingStrategy);
-            when(chargingStrategy.isChargingCompleted()).thenReturn(false); // Vehicle needs charging
+            when(chargingStrategyFactory.createStrategy(anyDouble(), any(), eq(ev))).thenReturn(chargingStrategy);
+            when(chargingStrategy.isChargingCompleted(anyDouble())).thenReturn(false); // Vehicle needs charging
             
-            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(facility, ev);
+            Optional<ShiftChargingLogic.ChargerWithStrategy> result = chargingLogic.findAvailableCharger(0.0, facility, ev);
             
             assertTrue(result.isPresent());
             assertEquals(charger2, result.get().charger()); // Should select the second charger

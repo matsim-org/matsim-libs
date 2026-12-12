@@ -523,9 +523,9 @@ public class DistributedWithinDayEvEngine implements DistributedActivityHandler,
 		var charger = getLiveCharger(process.currentSlot);
 		var spec = charger.getSpecification();
 		var ev = electricFleet.getVehicle(process.vehicleId);
-		var strategy = chargingStrategyFactory.createStrategy(spec, ev);
 		var chargingLogic = charger.getLogic();
 		var now = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
+		var strategy = chargingStrategyFactory.createStrategy(now, spec, ev);
 
 		// add vehicle to charger, it will be either queued or plugged
 		chargingLogic.addVehicle(ev, strategy, this, now);

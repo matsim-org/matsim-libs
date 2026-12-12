@@ -73,7 +73,7 @@ class AssignmentChargerPlugData {
 			// does not include AUX+driving for assigned vehs
 			double assignedWorkload = ChargingEstimations.estimateTotalTimeToCharge(
 					Streams.concat(logic.getPluggedVehicles().stream(), logic.getQueuedVehicles().stream(),
-							logic.getAssignedVehicles().stream()));
+							logic.getAssignedVehicles().stream()), currentTime);
 
 			double chargeStart = currentTime + assignedWorkload / (c.getPlugCount() - unassignedPlugs);
 			for (int p = unassignedPlugs; p < assignableVehicles; p++) {
