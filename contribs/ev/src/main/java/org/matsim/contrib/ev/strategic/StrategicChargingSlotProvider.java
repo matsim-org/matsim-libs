@@ -18,8 +18,6 @@ import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.LegBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
-import org.matsim.contrib.ev.withinday.DefaultActivityBasedChargingSlot;
-import org.matsim.contrib.ev.withinday.DefaultLegBasedChargingSlot;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.router.TripStructureUtils.StageActivityHandling;
 
@@ -36,10 +34,12 @@ import com.google.common.base.Preconditions;
 public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 	private final ChargingInfrastructure infrastructure;
 	private final ChargingSlotFinder candidateFinder;
+	private final StrategicChargingSlotFactory slotFactory;
 
-	public StrategicChargingSlotProvider(ChargingInfrastructure infrastructure, ChargingSlotFinder candidateFinder) {
+	public StrategicChargingSlotProvider(ChargingInfrastructure infrastructure, ChargingSlotFinder candidateFinder, StrategicChargingSlotFactory slotFactory) {
 		this.infrastructure = infrastructure;
 		this.candidateFinder = candidateFinder;
+		this.slotFactory = slotFactory;
 	}
 
 	@Override
@@ -68,8 +68,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 						if (activities.indexOf(candidate.endActivity()) == chargingActivity.getEndActivityIndex()) {
 							// we found a matching candidate
 							Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-							slots.add(new DefaultActivityBasedChargingSlot(candidate.startActivity(),
-									candidate.endActivity(), charger));
+							slots.add(slotFactory.createActivityBased(candidate.startActivity(), candidate.endActivity(), charger, chargingActivity));
 						}
 					}
 				}
@@ -81,7 +80,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 							.getFollowingActivityIndex()) {
 						// we found a matching candidate
 						Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-						slots.add(new DefaultLegBasedChargingSlot(candidate.leg(), chargingActivity.getDuration(), charger));
+						slots.add(slotFactory.createLegBased(candidate.leg(), chargingActivity.getDuration(), charger, chargingActivity));
 
 						Preconditions.checkState(!foundMatch);
 						foundMatch = true;

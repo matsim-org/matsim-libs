@@ -5,17 +5,23 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.ev.EvUnits;
+import org.matsim.contrib.ev.charging.TimeSequence;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.reservation.ChargerReservability;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup.AlternativeSearchStrategy;
-import org.matsim.contrib.ev.strategic.costs.ChargingCostCalculator;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlansConverter;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.MinimalCostChargerSelector;
 import org.matsim.contrib.ev.strategic.reservation.StrategicChargingReservationEngine;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffSource;
+import org.matsim.contrib.ev.strategic.tariff.attribute_based.AttributeBasedChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder;
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder.TestScenario;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
@@ -27,7 +33,9 @@ import org.matsim.core.population.io.PopulationReader;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -49,6 +57,7 @@ public class StrategicChargingTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.setScoreTrackingInterval(1);
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge at work
 		((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters())
@@ -79,7 +88,7 @@ public class StrategicChargingTest {
 		Scenario ouptutScenario = ScenarioUtils.createScenario(outputConfig);
 
 		PopulationReader reader = new PopulationReader(ouptutScenario);
-		reader.putAttributeConverter(ChargingPlans.class, new ChargingPlansConverter());
+		reader.putAttributeConverter(ChargingPlans.class, new ChargingPlansConverter(Collections.emptyMap()));
 		reader.readFile(utils.getOutputDirectory() + "/output_plans.xml.gz");
 
 		Object value = ouptutScenario.getPopulation().getPersons().values().iterator().next().getSelectedPlan()
@@ -87,6 +96,45 @@ public class StrategicChargingTest {
 
 		assertTrue(value != null);
 		assertTrue(value instanceof ChargingPlans);
+	}
+
+	@Test
+	public void testChargingPrice() {
+		TestScenario scenario = new TestScenarioBuilder(utils) //
+			.enableStrategicCharging(1) //
+			.addWorkCharger(8, 8, 1, 0.1, "default") // avoid filling the battery during work
+			.setElectricVehicleRange(10000.0) //
+			.addPerson("person", 0.5) //
+			.addActivity("home", 0, 0, 10.0 * 3600.0) //
+			.addActivity("work", 8, 8, 18.0 * 3600.0) //
+			.addActivity("home", 0, 0) //
+			.build();
+
+		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.getScoringParameters().setZeroSoc(-1000.0);
+		config.getScoringParameters().setCost(-2.0);
+		((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters())
+			.setActivityInclusionProbability(1.0);
+		config.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
+
+		double pricePerKWh = 0.5;
+		UniformChargingTariffParameters costs = new UniformChargingTariffParameters();
+		costs.setChargingPrice_kWh(TimeSequence.of(pricePerKWh));
+		config.addParameterSet(costs);
+
+		scenario.controller().run();
+
+		assertEquals(1, scenario.tracker().chargingStartEvents.size());
+		assertEquals(1, scenario.tracker().chargingEndEvents.size());
+		assertEquals(0, scenario.tracker().abortCharingProcessEvents.size());
+
+		double chargedEnergy = scenario.tracker().chargingEndEvents.getFirst().getCharge()
+			- scenario.tracker().chargingStartEvents.getFirst().getCharge();
+		assertTrue(chargedEnergy > 0.0);
+		double expectedCost = EvUnits.J_to_kWh(chargedEnergy) * pricePerKWh;
+		Person person = scenario.scenario().getPopulation().getPersons().get(Id.createPersonId("person"));
+		assertEquals(expectedCost * config.getScoringParameters().getCost(),
+			ChargingPlans.get(person.getSelectedPlan()).getSelectedPlan().getScore(), 1e-10);
 	}
 
 	@Test
@@ -102,6 +150,7 @@ public class StrategicChargingTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge
 		((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters())
 			.setLegInclusionProbability(1.0);
@@ -148,6 +197,7 @@ public class StrategicChargingTest {
 		wdConfig.setAllowSpoantaneousCharging(true);
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge
 
 		// disallow enroute and activity charging
@@ -177,7 +227,7 @@ public class StrategicChargingTest {
 	}
 
 	@Test
-	public void testMinimalCostChargerSelector() {
+	public void testMinimalCostChargerSelector() throws Exception {
 		TestScenario scenario = new TestScenarioBuilder(utils) //
 			.enableStrategicCharging(1) //
 			.addPublicCharger("chargerA", 8, 8, 1, 1.0, "default") //
@@ -203,27 +253,13 @@ public class StrategicChargingTest {
 
 		Controler controller = scenario.controller();
 
-		Map<String, Double> offset = new HashMap<>();
-		offset.put("charger:publicchargerA", 100.0); // more expensive
-		offset.put("charger:publicchargerB", 0.0);
-
-		controller.addOverridingModule(new AbstractModule() {
-			@Override
-			public void install() {
-				bind(ChargingCostCalculator.class).toInstance(new ChargingCostCalculator() {
-					@Override
-					public double calculateChargingCost(Id<Person> personId, Id<Charger> charger,
-					                                    double startTime, double duration, double energy) {
-						return energy + offset.get(charger.toString());
-					}
-
-					@Override
-					public double calculateReservationCost(Id<Person> personId, Id<Charger> charger, double duration) {
-						return 0.0;
-					}
-				});
-			}
-		});
+		ChargingInfrastructureSpecification infrastructure = (ChargingInfrastructureSpecification) scenario.scenario()
+			.getScenarioElement("infrastructure");
+		for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {
+			var tariff = new AttributeBasedChargingTariff.TariffData();
+			tariff.costPerUse = charger.getId().toString().endsWith("chargerA") ? 100.0 : 0.0;
+			AttributeBasedChargingTariff.setTariff(charger, tariff);
+		}
 
 		controller.run();
 
@@ -245,6 +281,7 @@ public class StrategicChargingTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.setScoreTrackingInterval(1);
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge at work
 
@@ -289,6 +326,7 @@ public class StrategicChargingTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.setOnlineSearchStrategy(AlternativeSearchStrategy.ReservationBased);
 		config.setScoreTrackingInterval(1);
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge at work
@@ -333,6 +371,7 @@ public class StrategicChargingTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.setScoreTrackingInterval(1);
 		config.getScoringParameters().setZeroSoc(-1000.0); // incentivize agent to charge at work
 
