@@ -30,7 +30,7 @@ public class ReservationAlternativeProvider extends OrderedAlternativeProvider {
 	                                                  ElectricVehicle vehicle, @Nullable ChargingSlot initialSlot) {
 		if (person.getId().toString().equals("person2")) {
 			// ignore the results. We just want the reservation
-			manager.addLocalReservation(initialSlot.charger().getId(), vehicle.getId(), now, Double.POSITIVE_INFINITY);
+			manager.addLocalReservation(initialSlot.getCharger().getId(), vehicle.getId(), now, Double.POSITIVE_INFINITY);
 		}
 		return null;
 	}
@@ -40,7 +40,7 @@ public class ReservationAlternativeProvider extends OrderedAlternativeProvider {
 	                                        @Nullable ChargingSlot slot, Consumer<Optional<ChargingAlternative>> callback) {
 
 		if (agent.getCurrentPlan().getPerson().getId().toString().equals("person2")) {
-			manager.addReservation(slot.charger().getId(), vehicle.getId(), now, Double.POSITIVE_INFINITY, optResrvation -> {
+			manager.addReservation(slot.getCharger().getId(), vehicle.getId(), now, Double.POSITIVE_INFINITY, optResrvation -> {
 				// ignore the results. We just want the reservation
 				callback.accept(Optional.empty());
 			});

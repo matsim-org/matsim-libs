@@ -17,6 +17,7 @@ import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider.ChargerRequest;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.core.mobsim.framework.PlanAgent;
@@ -125,7 +126,7 @@ public class CriticalAlternativeProvider implements ChargingAlternativeProvider 
 					double duration = calculator.calcChargingTime(selected, fixedDeltaCharge);
 					duration = Math.max(minimumDuration, duration);
 
-					return new ChargingAlternative(selected.getId(), duration);
+					return new DefaultChargingAlternative(selected.getId(), duration);
 				}
 			}
 		}

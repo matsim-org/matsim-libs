@@ -11,6 +11,7 @@ import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 
 import java.util.LinkedList;
 import java.util.List;
@@ -34,18 +35,18 @@ public class OrderedAlternativeProvider implements ChargingAlternativeProvider {
 	                                           @Nullable ChargingSlot slot, List<ChargingAlternative> trace) {
 
 		List<Charger> chargers = new LinkedList<>(infrastructure.getChargers().values());
-		chargers.removeIf(c -> c.getId().equals(slot.charger().getId()));
+		chargers.removeIf(c -> c.getId().equals(slot.getCharger().getId()));
 		for (ChargingAlternative s : trace) {
-			chargers.removeIf(c -> c.getId().equals(s.charger()));
+			chargers.removeIf(c -> c.getId().equals(s.getCharger()));
 		}
 
 		chargers.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.getId().toString(), b.getId().toString()));
 
 		if (!chargers.isEmpty()) {
 			if (!slot.isLegBased()) {
-				return new ChargingAlternative(chargers.getFirst().getId());
+				return new DefaultChargingAlternative(chargers.getFirst().getId());
 			} else {
-				return new ChargingAlternative(chargers.getFirst().getId(), slot.duration());
+				return new DefaultChargingAlternative(chargers.getFirst().getId(), slot.getDuration());
 			}
 		}
 

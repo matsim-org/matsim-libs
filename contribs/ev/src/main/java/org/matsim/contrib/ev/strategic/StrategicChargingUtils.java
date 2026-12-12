@@ -21,7 +21,7 @@ import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanIn
 import org.matsim.contrib.ev.strategic.reservation.StrategicChargingReservationEngine;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoring;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters;
-import org.matsim.contrib.ev.withinday.WithinDayChargingStrategy;
+import org.matsim.contrib.ev.withinday.WithinDayEvUtils;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
 import org.matsim.contrib.ev.withinday.WithinDayEvEngine;
 import org.matsim.contrib.ev.withinday.WithinDayEvModule;
@@ -263,14 +263,14 @@ public class StrategicChargingUtils {
 	 * Returns the maximum SoC of a vehicle.
 	 */
 	static public Double getMaximumSoc(Vehicle vehicle) {
-		return WithinDayChargingStrategy.getMaximumSoc(vehicle);
+		return WithinDayEvUtils.getMaximumSoc(vehicle);
 	}
 
 	/**
 	 * Sets the maximum SoC of a vehicle.
 	 */
 	static public void setMaximumSoc(Vehicle vehicle, double maximumSoc) {
-		WithinDayChargingStrategy.setMaximumSoc(vehicle, maximumSoc);
+		WithinDayEvUtils.setMaximumSoc(vehicle, maximumSoc);
 	}
 
 	/**

@@ -1,8 +1,7 @@
 package org.matsim.contrib.ev.withinday.utils;
 
-import com.google.inject.Inject;
-import com.google.inject.Singleton;
-import jakarta.annotation.Nullable;
+import java.util.List;
+
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
@@ -10,8 +9,12 @@ import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 
-import java.util.List;
+import com.google.inject.Inject;
+import com.google.inject.Singleton;
+
+import jakarta.annotation.Nullable;
 
 @Singleton
 public class ChangeDurationAlternativeProvider implements ChargingAlternativeProvider {
@@ -23,7 +26,7 @@ public class ChangeDurationAlternativeProvider implements ChargingAlternativePro
 	public ChargingAlternative findEnrouteAlternative(double now, Person person, Plan plan,
 	                                                  ElectricVehicle vehicle,
 	                                                  @Nullable ChargingSlot initialSlot) {
-		return new ChargingAlternative(initialSlot.charger().getId(), 1800.0);
+		return new DefaultChargingAlternative(initialSlot.getCharger().getId(), 1800.0);
 	}
 
 	@Override
