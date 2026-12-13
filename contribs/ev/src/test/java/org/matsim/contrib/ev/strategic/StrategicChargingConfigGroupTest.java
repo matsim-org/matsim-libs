@@ -13,11 +13,39 @@ import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTa
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.ConfigWriter;
+import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.testcases.MatsimTestUtils;
 
 public class StrategicChargingConfigGroupTest {
 	@RegisterExtension
 	public MatsimTestUtils utils = new MatsimTestUtils();
+
+	@Test
+	public void testPlanningHorizonUsesFallbackOnlyWithoutQSimEndTime() {
+		var strategic = new StrategicChargingConfigGroup();
+		var qsim = new QSimConfigGroup();
+		assertEquals(30.0 * 3600.0, strategic.getPlanningEndTime(qsim));
+		strategic.setFallbackEndTime(36.0 * 3600.0);
+		assertEquals(36.0 * 3600.0, strategic.getPlanningEndTime(qsim));
+		for (double end : new double[] { 24.0 * 3600.0, 48.0 * 3600.0 }) {
+			qsim.setEndTime(end);
+			assertEquals(end, strategic.getPlanningEndTime(qsim));
+		}
+	}
+
+	@Test
+	public void testFallbackEndTimeRoundTrip() {
+		var strategic = new StrategicChargingConfigGroup();
+		strategic.setFallbackEndTime(36.0 * 3600.0);
+		var config = ConfigUtils.createConfig(strategic);
+		String path = utils.getOutputDirectory() + "config.xml";
+		new ConfigWriter(config).write(path);
+		var raw = ConfigUtils.loadConfig(path).getModules().get(StrategicChargingConfigGroup.GROUP_NAME);
+		assertEquals(Double.toString(36.0 * 3600.0), raw.getValue("fallbackEndTime"));
+		assertFalse(raw.getParams().containsKey("optimizationEndTime"));
+		var restored = StrategicChargingConfigGroup.get(ConfigUtils.loadConfig(path, new StrategicChargingConfigGroup()));
+		assertEquals(strategic.getFallbackEndTime(), restored.getFallbackEndTime());
+	}
 
 	@Test
 	public void testChargingPricesRoundTrip() {

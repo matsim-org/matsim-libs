@@ -3,7 +3,6 @@ package org.matsim.contrib.ev.strategic;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.google.common.base.Preconditions;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Population;
@@ -90,6 +89,7 @@ public class StrategicChargingModule extends AbstractModule {
 
 		install(new DefaultChargerProvidersModule());
 		installOverridingQSimModule(new StrategicChargingQSimModule());
+		bind(FallbackEndTimeWarning.class).in(Singleton.class);
 
 		addPlanStrategyBinding(StrategicChargingReplanningStrategy.STRATEGY)
 			.toProvider(StrategicChargingReplanningStrategy.class);
@@ -271,11 +271,9 @@ public class StrategicChargingModule extends AbstractModule {
 	                                                                   DriveEnergyConsumption.Factory driveEnergyConsumptionFactory, ChargingPower.Factory chargingPowerFactory,
 	                                                                   StrategicChargingConfigGroup sevcConfig, WithinDayEvConfigGroup wevcConfig,
 	                                                                   QSimConfigGroup qsimConfig) {
-		Preconditions.checkState(qsimConfig.getEndTime().isDefined(),
-			"QSim end time must be defined when using constrained charging innovation");
 		return new ChargingPlanCalculatorFactory(timeInterpretation, network, travelTime, electricFleetSpecification,
 			chargingInfrastructureSpecification, driveEnergyConsumptionFactory, chargingPowerFactory,
-			1.0, qsimConfig.getEndTime().seconds(), wevcConfig.getCarMode());
+			1.0, sevcConfig.getPlanningEndTime(qsimConfig), wevcConfig.getCarMode());
 	}
 
 	@Provides

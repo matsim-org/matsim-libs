@@ -11,6 +11,7 @@ import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTa
 import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ReflectiveConfigGroup.Parameter;
+import org.matsim.core.config.groups.QSimConfigGroup;
 
 import com.google.common.base.Verify;
 
@@ -165,6 +166,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	@Parameter
 	@Comment("Defines the charger selector that is used in the innovation strategy")
 	private String chargerSelector = RandomChargerSelector.NAME;
+
+	@Parameter
+	@Comment("End time in seconds used for strategic charging planning and optimization only when the QSim end time is undefined. Defaults to 30 hours. If the simulation runs beyond this fallback horizon, charging plans and power schedules may no longer cover it; a warning is logged once per iteration.")
+	private double fallbackEndTime = 30.0 * 3600.0;
 
 	@Parameter
 	@Comment("Defines whether a person's power strategy that doesn't exist anymore falls back to the default strategy or throws an error")
@@ -355,6 +360,19 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public void clearChargingTariffs() {
 		clearParameterSetsForType(ConfigBasedChargingTariffParameters.SET_NAME);
+	}
+
+	public double getFallbackEndTime() {
+		return fallbackEndTime;
+	}
+
+	public void setFallbackEndTime(double val) {
+		this.fallbackEndTime = val;
+	}
+
+	/** Planning horizon: the explicit QSim end time takes precedence over the fallback. */
+	public double getPlanningEndTime(QSimConfigGroup qsimConfig) {
+		return qsimConfig.getEndTime().orElse(fallbackEndTime);
 	}
 
 	public boolean getIgnoreMissingPowerStrategy() {
