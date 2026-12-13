@@ -25,3 +25,4 @@ output/
 #
 *.jar
 .profileconfig.json
+.Rproj.user
