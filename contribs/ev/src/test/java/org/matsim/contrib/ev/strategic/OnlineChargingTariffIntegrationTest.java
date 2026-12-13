@@ -18,6 +18,7 @@ import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.power.MyopicSmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargerWithTariff;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.ChargerSelector;
@@ -81,7 +82,7 @@ class OnlineChargingTariffIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "qsim", "dsim" })
-    void queuedSessionSwitchesTariffWithoutChangingItsPlannedTariff(String mobsim) throws Exception {
+    void queuedMyopicSessionSwitchesTariffWithoutChangingItsPlannedTariff(String mobsim) throws Exception {
         var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .addWorkCharger(8, 8, 1, 1, "default")
@@ -128,6 +129,7 @@ class OnlineChargingTariffIntegrationTest {
             }
         });
         var person = scenario.scenario().getPopulation().getPersons().get(Id.createPersonId("switch"));
+        StrategicChargingUtils.setPowerStrategy(person, MyopicSmartPowerStrategy.NAME);
         var collected = collect(scenario);
 
         scenario.controller().run();

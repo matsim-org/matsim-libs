@@ -180,7 +180,7 @@ class OnlineChargingTariffTest {
     }
 
     @Test
-    void liveTariffFeedsTheSettlementListener() {
+    void liveTariffFeedsMyopicPowerAndTheSettlementListener() {
         var person = person();
         WithinDayEvUtils.activate(person);
         var plan = person.getSelectedPlan();
@@ -196,12 +196,19 @@ class OnlineChargingTariffTest {
         var initial = factory.createActivityBased(work, work, charger, planned);
         var live = factory.createActivityBased(work, work, charger, initial,
                 new StrategicChargingAlternative(charger.getId(), 0, updatedTariff));
+        var updated = tariff("updated", 0.2, 0, true);
+        when(updated.getChargingPrice_kWh(any(), any())).thenReturn(TimeSequence.readDouble("3;180=1"));
+        var registry = ChargingTariffRegistry.build(List.of(() -> List.of(updated)));
         var time = TimeInterpretation.create(ConfigUtils.createConfig());
         var agent = mock(MobsimAgent.class, withSettings().extraInterfaces(HasModifiablePlan.class, PlanAgent.class));
         when(((HasModifiablePlan) agent).getModifiablePlan()).thenReturn(plan);
         when(((PlanAgent) agent).getCurrentPlan()).thenReturn(plan);
 
         var context = ChargingAgentContext.forAgent(agent, live, time);
+        var myopic = new MyopicSmartPowerStrategy(60, registry);
+        var myopicController = myopic.createChargingStrategy(60, person, vehicle, live, context, null);
+        assertEquals(5, myopicController.getPower(120, 60));
+        assertEquals(10, myopicController.getPower(180, 60));
         var events = mock(EventsManager.class);
         var provider = new StrategicChargingStrategyProvider(java.util.Map.of(), new DefaultPowerStrategy(), events, true);
         assertEquals(10, provider.createChargingStrategy(60, person, vehicle, live, context).getPower(120, 60));
@@ -210,6 +217,9 @@ class OnlineChargingTariffTest {
         var spontaneous = factory.createActivityBased(work, work, charger, null,
                 new StrategicChargingAlternative(charger.getId(), 0, updatedTariff));
         var spontaneousContext = ChargingAgentContext.forAgent(agent, spontaneous, time);
+        var spontaneousMyopic = myopic.createChargingStrategy(60, person, vehicle, spontaneous, spontaneousContext, null);
+        assertEquals(5, spontaneousMyopic.getPower(120, 60));
+        assertEquals(10, spontaneousMyopic.getPower(180, 60));
         provider.createChargingListener(60, person, vehicle, spontaneous, spontaneousContext).notifyChargingStarted(vehicle, 120);
         var event = ArgumentCaptor.forClass(ChargingTariffEvent.class);
         verify(events, times(2)).processEvent(event.capture());

@@ -11,6 +11,7 @@ import org.matsim.core.population.PopulationUtils;
 import org.matsim.contrib.ev.strategic.StrategicChargingUtils;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.power.DefaultPowerStrategy;
+import org.matsim.contrib.ev.strategic.power.MyopicSmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.PowerStrategy;
 
 class DefaultPowerStrategySelectorTest {
@@ -28,11 +29,11 @@ class DefaultPowerStrategySelectorTest {
     @Test
     void registeredPreferenceSelectsThatStrategy() {
         var person = PopulationUtils.getFactory().createPerson(Id.createPersonId("person"));
-        PowerStrategy custom = org.mockito.Mockito.mock(PowerStrategy.class);
-        var selector = new DefaultPowerStrategySelector(Map.of("custom", custom), new DefaultPowerStrategy());
-        StrategicChargingUtils.setPowerStrategy(person, "custom");
-        assertEquals("custom", StrategicChargingUtils.getPowerStrategy(person));
-        assertSame(custom, selector.choosePowerStrategy(person, new ChargingPlan(), new Random(0)));
+        PowerStrategy myopic = new MyopicSmartPowerStrategy(60.0, null);
+        var selector = new DefaultPowerStrategySelector(Map.of(MyopicSmartPowerStrategy.NAME, myopic), new DefaultPowerStrategy());
+        StrategicChargingUtils.setPowerStrategy(person, MyopicSmartPowerStrategy.NAME);
+        assertEquals(MyopicSmartPowerStrategy.NAME, StrategicChargingUtils.getPowerStrategy(person));
+        assertSame(myopic, selector.choosePowerStrategy(person, new ChargingPlan(), new Random(0)));
     }
 
     @Test
