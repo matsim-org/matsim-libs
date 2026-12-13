@@ -29,6 +29,7 @@ import org.matsim.contrib.ev.strategic.StrategicChargingSlotFactory.HasChargingP
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.power.DailySmartPowerStrategy.DailyInformation;
 import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 import org.matsim.contrib.ev.strategic.tariff.HasChargingTariff;
 import org.matsim.contrib.ev.withinday.events.StartChargingProcessEvent;
@@ -178,6 +179,9 @@ class DistributedWithinDayEvEngineTest {
         var chargingPlan = new ChargingPlan();
         var opportunity = ((HasChargingPlanActivity) slot).getChargingPlanActivity();
         chargingPlan.addChargingActivity(opportunity);
+        var information = new DailyInformation();
+        information.targetSocs.add(0.6);
+        chargingPlan.setPowerInformation(information);
         var metadata = ChargingPlans.get(plan);
         metadata.addChargingPlan(chargingPlan);
         engine.onAgentLeavesPartition((DistributedMobsimAgent) agent, 1);
@@ -194,15 +198,17 @@ class DistributedWithinDayEvEngineTest {
         assertSame(metadata, ChargingPlans.get(restored.getModifiablePlan()));
         var selected = ChargingPlans.getSelected(restored.getModifiablePlan());
         assertSame(opportunity, selected.getChargingActivities().getFirst());
+        assertSame(information, selected.getPowerInformation());
+        assertEquals(0.6, ((DailyInformation) selected.getPowerInformation()).targetSocs.getFirst());
 
         // A later transfer must carry the current agreement, not an earlier snapshot.
-        chargingPlan.setScore(0.7);
+        information.targetSocs.set(0, 0.7);
         engine.onAgentLeavesPartition(restored, 0);
         var next = new BasicPlanAgentImpl(restored.toMessage(), scenario, events, new MobsimTimer(1),
                 TimeInterpretation.create(scenario.getConfig()));
         engine.onAgentEntersPartition(next);
-        assertSame(chargingPlan, ChargingPlans.getSelected(next.getModifiablePlan()));
-        assertEquals(0.7, chargingPlan.getScore());
+        assertSame(information, ChargingPlans.getSelected(next.getModifiablePlan()).getPowerInformation());
+        assertEquals(0.7, information.targetSocs.getFirst());
     }
 
     @Test

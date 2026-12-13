@@ -18,6 +18,7 @@ import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.power.DailySmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.MyopicSmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargerWithTariff;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
@@ -43,7 +44,7 @@ class OnlineChargingTariffIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "qsim", "dsim" })
-    void spontaneousRecoveryHasATariffAndSettlesActualEnergy(String mobsim) {
+    void spontaneousDailyRecoveryHasATariffAndSettlesActualEnergy(String mobsim) {
         var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .addPublicCharger("recovery", 6, 6, 1, 1, "default")
@@ -65,6 +66,7 @@ class OnlineChargingTariffIntegrationTest {
         EvConfigGroup.get(scenario.config()).setChargeTimeStep(60);
         var person = scenario.scenario().getPopulation().getPersons().get(Id.createPersonId("daily"));
         CriticalAlternativeProvider.setCriticalSoC(person, 0.6);
+        StrategicChargingUtils.setPowerStrategy(person, DailySmartPowerStrategy.NAME);
         var collected = collect(scenario);
 
         scenario.controller().run();

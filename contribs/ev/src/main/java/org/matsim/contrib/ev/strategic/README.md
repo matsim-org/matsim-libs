@@ -14,7 +14,7 @@ the standalone helpers in that class.
 Charging-plan innovation chooses **where and when to plug**. A power strategy
 controls **how much power to transfer while plugged**. Choose the strategy used
 when generating new charging plans with
-`StrategicChargingUtils.setPowerStrategy(person, "myopic")` (person attribute
+`StrategicChargingUtils.setPowerStrategy(person, "daily")` (person attribute
 `sevc:powerStrategy`). Existing plans retain their stored power information until
 replaced/regenerated.
 
@@ -22,8 +22,32 @@ replaced/regenerated.
 | --- | --- |
 | `default` (also used when no strategy is selected) | Charge up to the vehicle's `wevc:maximumSoc`, default `1.0`. |
 | `myopic` | Minimize energy cost within the current session, targeting maximum SoC at the estimated departure. |
+| `daily` | Optimize energy acquisition over the day's planned charging opportunities, then use session targets for dispatch. |
 | `minmax` | Charge below a lower SoC bound, feed above an upper bound, and otherwise idle. Bounds are stored in power information; newly generated information defaults to `0.0` and `1.0`, not person attributes. |
 | `replay` | Replay the `schedule_W` time sequence in stored power information. Newly generated information contains a zero-power schedule; selecting this strategy alone does not supply a useful schedule. |
+
+Daily planning forecasts full-day driving consumption and activity/leg timing
+from the plan. It uses a constant charging-power approximation evaluated at the
+forecast vehicle's initial SoC, not a fully simulated charging curve throughout
+the optimization. It uses minimum SoC/end-SoC requirements and the vehicle's
+maximum SoC. The preferred terminal requirement is `sevc:targetSoc` if provided,
+otherwise `sevc:minimumEndSoc`, otherwise minimum SoC; it is never lower than an
+explicit minimum end-SoC requirement. Infeasible problems progressively relax
+the end requirement, then policy bounds, then energy constraints. Execution still
+enforces physical battery limits, but an impossible itinerary cannot be made
+feasible by the planner. Unplanned recovery sessions without a daily target use
+myopic full charging.
+
+At a daily charging decision, actual arrival energy is compared with the forecast.
+If they differ, only the remaining charging opportunities are reoptimized, using
+the customer's stored travel-consumption and availability forecasts. Forecasts
+are copied and serialized with daily power information. Legacy daily plans without
+forecasts continue using their stored targets until regenerated.
+
+Departure estimates are queried at dispatch time through `ChargingAgentContext`,
+not cached when the strategy is constructed. Daily planning bounds departures
+by its planning horizon. Myopic planning requires a defined departure and does
+not substitute that horizon for an undefined estimate.
 
 Myopic optimization is deferred to the first actual power query, after arrival
 energy has been applied. It obtains the live battery charge, compatible charging
@@ -42,11 +66,15 @@ times with breakpoints aligned to `chargeTimeStep`. Both keep unplugging under
 the within-day engine's control, including idle gaps.
 
 Custom tariff sources may implement `ManagedChargingTariff` to provide an
-explicitly managed charging service. Myopic dispatch delegates such a session
+explicitly managed charging service. Daily/myopic dispatch delegates such a session
 through the package-private `ChargingStrategyResolver`, supplying only the desired
 departure energy and a live departure-time callback, not the remaining itinerary.
 Targets must be resolved at dispatch, not while merely queueing. This is a tariff
 capability, not an inference from its ID. No built-in operator is installed here.
+Daily planning respects the service's advertised charging-power bound; that is
+not a reservation of shared capacity or a guarantee of delivery. It uses the
+customer tariff's per-kWh prices, not a full optimization of session, blocking
+or reservation fees; billing still applies the full cost model.
 
 Unknown `sevc:powerStrategy` values fail during innovation. Separately,
 `ignoreMissingPowerStrategy` controls execution of a stored plan whose strategy
@@ -73,6 +101,8 @@ A range of configuration options control the generation of new charging plans:
 - `legBasedChargerSearchRadius` (*Double*, default `1000`, meters): Euclidean search radius for leg-based charging
 
 - `chargerSelector` (*String*, default `Random`): charger selection during innovation; `MinimalCost` selects by estimated charging cost
+
+- `fallbackEndTime` (*Double*, default `108000`, seconds): planning/optimization horizon **only when QSim end time is undefined**. An explicit QSim end time takes precedence. This does not stop the simulation; if it exceeds the fallback, plans/schedules may no longer cover it and a warning is logged once per iteration.
 
 - `ignoreMissingPowerStrategy` (*Boolean*, default `true`): fall back to the default strategy when executing stored power information whose strategy is no longer installed
 
@@ -221,15 +251,15 @@ Some parameters relevant for the simulation dynamics:
 
 Some parameters are relevant for scoring of the charging plans:
 
-- `sevc:minimumSoc` (*Double*, optional): if provided, crossing below this SoC triggers the configurable scoring penalty
+- `sevc:minimumSoc` (*Double*, optional): if provided, crossing below this SoC triggers the configurable scoring penalty; also used as a daily planning requirement
 
-- `sevc:minimumEndSoc` (*Double*, optional): if provided, falling below this end-of-day SoC triggers the configurable scoring penalty
+- `sevc:minimumEndSoc` (*Double*, optional): if provided, falling below this end-of-day SoC triggers the configurable scoring penalty; also used as a daily planning requirement
 
-- `sevc:targetSoc` (*Double*, optional): target for the absolute end-of-day SoC deviation scoring component
+- `sevc:targetSoc` (*Double*, optional): target for the absolute end-of-day SoC deviation scoring component; also the daily planner's preferred terminal requirement, bounded below by an explicit `sevc:minimumEndSoc`
 
 ### Vehicles
 
-- `wevc:maximumSoc` (*Double*, default `1.0` for the default strategy): maximum charging SoC; set with `WithinDayEvUtils.setMaximumSoc(...)` or `StrategicChargingUtils.setMaximumSoc(...)`.
+- `wevc:maximumSoc` (*Double*, default `1.0` for default/myopic/daily strategies): maximum charging SoC; set with `WithinDayEvUtils.setMaximumSoc(...)` or `StrategicChargingUtils.setMaximumSoc(...)`.
 
 - `maximumFeedingPower_W` (*Double*, optional): finite nonnegative export capability in watts. `0` disables feeding. If absent, the legacy charging-power-based approximation is used. See the EV overview for interaction with per-plug limits.
 

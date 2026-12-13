@@ -180,7 +180,7 @@ class OnlineChargingTariffTest {
     }
 
     @Test
-    void liveTariffFeedsMyopicPowerAndTheSettlementListener() {
+    void liveTariffFeedsBothPowerStrategiesAndTheSettlementListener() {
         var person = person();
         WithinDayEvUtils.activate(person);
         var plan = person.getSelectedPlan();
@@ -209,10 +209,13 @@ class OnlineChargingTariffTest {
         var myopicController = myopic.createChargingStrategy(60, person, vehicle, live, context, null);
         assertEquals(5, myopicController.getPower(120, 60));
         assertEquals(10, myopicController.getPower(180, 60));
-        var events = mock(EventsManager.class);
-        var provider = new StrategicChargingStrategyProvider(java.util.Map.of(), new DefaultPowerStrategy(), events, true);
-        assertEquals(10, provider.createChargingStrategy(60, person, vehicle, live, context).getPower(120, 60));
-        provider.createChargingListener(60, person, vehicle, live, context).notifyChargingStarted(vehicle, 120);
+
+        var daily = new DailySmartPowerStrategy(null, null, null, "car", null, null, time, null, 60, 300, registry);
+        var info = new DailySmartPowerStrategy.DailyInformation();
+        info.targetSocs = List.of(0.5);
+        var dailyController = daily.createChargingStrategy(60, person, vehicle, live, context, info);
+        assertEquals(0, dailyController.getPower(120, 60));
+        assertEquals(5, dailyController.getPower(180, 60));
 
         var spontaneous = factory.createActivityBased(work, work, charger, null,
                 new StrategicChargingAlternative(charger.getId(), 0, updatedTariff));
@@ -220,10 +223,15 @@ class OnlineChargingTariffTest {
         var spontaneousMyopic = myopic.createChargingStrategy(60, person, vehicle, spontaneous, spontaneousContext, null);
         assertEquals(5, spontaneousMyopic.getPower(120, 60));
         assertEquals(10, spontaneousMyopic.getPower(180, 60));
+        var recovery = daily.createChargingStrategy(60, person, vehicle, spontaneous, spontaneousContext, info);
+        assertEquals(5, recovery.getPower(120, 60));
+        assertEquals(10, recovery.getPower(180, 60));
+        var events = mock(EventsManager.class);
+        var provider = new StrategicChargingStrategyProvider(java.util.Map.of(), new DefaultPowerStrategy(), events, true);
         provider.createChargingListener(60, person, vehicle, spontaneous, spontaneousContext).notifyChargingStarted(vehicle, 120);
         var event = ArgumentCaptor.forClass(ChargingTariffEvent.class);
-        verify(events, times(2)).processEvent(event.capture());
-        assertTrue(event.getAllValues().stream().allMatch(e -> e.getTariffId().equals(updatedTariff)));
+        verify(events).processEvent(event.capture());
+        assertEquals(updatedTariff, event.getValue().getTariffId());
     }
 
     private Person person() {

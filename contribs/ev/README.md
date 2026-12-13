@@ -95,8 +95,9 @@ tariff metadata, including tariff updates from online alternatives. Directly
 constructing a default slot bypasses this metadata handling.
 
 Both `WithinDayEvEngine` and `DistributedWithinDayEvEngine` use the configured
-strategy provider. Myopic smart charging has integration coverage under QSim
-and single-node, two-partition DSim. Multi-node/MPI parity remains unverified.
+strategy provider. Myopic and daily smart charging, tariff recovery, overnight
+and whole-day sessions have integration coverage under QSim and single-node,
+two-partition DSim. Multi-node/MPI parity remains unverified.
 
 #### Events
 

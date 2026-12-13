@@ -1,17 +1,11 @@
 package org.matsim.contrib.ev.strategic.replanning.innovator;
 
 import java.util.ArrayList;
-import java.util.LinkedList;
 import java.util.List;
 
-import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
-import org.matsim.api.core.v01.population.Activity;
-import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.contrib.ev.charging.BatteryCharging;
 import org.matsim.contrib.ev.charging.ChargingPower;
 import org.matsim.contrib.ev.discharging.DriveEnergyConsumption;
@@ -20,12 +14,10 @@ import org.matsim.contrib.ev.fleet.ElectricFleetUtils;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.fleet.ElectricVehicleSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
+import org.matsim.contrib.ev.strategic.PlanEnergyForecast;
 import org.matsim.contrib.ev.strategic.StrategicChargingUtils;
-import org.matsim.core.population.routes.NetworkRoute;
-import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.utils.timing.TimeInterpretation;
-import org.matsim.core.utils.timing.TimeTracker;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleUtils;
 
@@ -74,64 +66,18 @@ public class ChargingPlanCalculatorFactory {
                 .get(VehicleUtils.getVehicleId(person, chargingMode));
         Vehicle vehicle = electricVehicleSpecification.getMatsimVehicle();
 
-        // TODO: This is not very clean, but making this proper would require quite a
-        // bit of refactoring
+        // A private forecasting vehicle keeps mutable model state out of the live fleet.
         ElectricVehicle electricVehicle = ElectricFleetUtils.create(electricVehicleSpecification,
                 driveEnergyConsumptionFactory, ev -> (a, b, c) -> 0.0, chargingPowerFactory);
 
-        // CALCULATE TIMES AND ENERGY CONSUMPTION
-        DriveEnergyConsumption driveConsumption = electricVehicle.getDriveEnergyConsumption();
-
-        // after each actvity (index 2 describes activity consumed between activity 2
-        // and 3)
-        List<Double> consumedEnergy = new LinkedList<>();
-        List<Double> startTimes = new LinkedList<>();
-        List<Double> endTimes = new LinkedList<>();
-
-        TimeTracker timeTracker = new TimeTracker(timeInterpretation);
-
-        for (PlanElement element : plan.getPlanElements()) {
-            if (element instanceof Activity activity) {
-                if (!TripStructureUtils.isStageActivityType(activity.getType())) {
-                    startTimes.add(timeTracker.getTime().seconds());
-                    timeTracker.addActivity(activity);
-                    consumedEnergy.add(0.0);
-                    endTimes.add(timeTracker.getTime().orElse(Double.POSITIVE_INFINITY));
-                } else {
-                    timeTracker.addActivity(activity);
-                }
-            } else if (element instanceof Leg leg && leg.getMode().equals(chargingMode)) {
-                // reduce energy according to consumption model
-                NetworkRoute route = (NetworkRoute) leg.getRoute();
-
-                List<Id<Link>> linkIds = new LinkedList<>();
-                linkIds.add(route.getStartLinkId());
-                linkIds.addAll(route.getLinkIds());
-                linkIds.add(route.getEndLinkId());
-
-                double enterTime = timeTracker.getTime().seconds();
-                double energy = 0.0;
-
-                for (Id<Link> linkId : linkIds) {
-                    if (enterTime < simulationEndTime) {
-                        Link link = network.getLinks().get(linkId);
-                        double traversalTime = travelTime.getLinkTravelTime(link, enterTime, person, vehicle);
-
-                        energy += driveConsumption.calcEnergyConsumption(link, traversalTime, enterTime)
-                                * estimationFactor;
-
-                        enterTime += traversalTime;
-                    }
-                }
-
-                consumedEnergy.set(consumedEnergy.size() - 1, consumedEnergy.getLast() + energy);
-                timeTracker.addLeg(leg);
-            }
+        PlanEnergyForecast forecast = PlanEnergyForecast.calculate(plan, chargingMode, network, travelTime,
+                timeInterpretation, vehicle, electricVehicle.getDriveEnergyConsumption(), estimationFactor, simulationEndTime);
+        List<Double> consumedEnergy = new ArrayList<>(forecast.startTimes().size());
+        for (int i = 0; i < forecast.startTimes().size(); i++) {
+            double next = i + 1 < forecast.startTimes().size()
+                    ? forecast.consumptionBeforeActivity().get(i + 1) : forecast.totalConsumption();
+            consumedEnergy.add(next - forecast.consumptionBeforeActivity().get(i));
         }
-
-        consumedEnergy = new ArrayList<>(consumedEnergy);
-        startTimes = new ArrayList<>(startTimes);
-        endTimes = new ArrayList<>(endTimes);
 
         BatteryCharging batteryCharging = (BatteryCharging) electricVehicle.getChargingPower();
 
@@ -145,6 +91,6 @@ public class ChargingPlanCalculatorFactory {
 
         return new ChargingPlanCalculator(chargingInfrastructureSpecification,
                 batteryCharging, simulationEndTime, maximumEnergy,
-                consumedEnergy, startTimes, endTimes);
+                consumedEnergy, forecast.startTimes(), forecast.endTimes());
     }
 }

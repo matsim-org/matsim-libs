@@ -35,6 +35,7 @@ public class StrategicChargingQSimModule extends AbstractQSimModule {
 
 	@Override
 	protected void configureQSim() {
+		addQSimComponentBinding(EvModule.EV_COMPONENT).to(FallbackEndTimeWarning.class);
 		bind(ChargingSlotProvider.class).to(StrategicChargingSlotProvider.class);
 		bind(ChargingAlternativeProvider.class).to(StrategicChargingAlternativeProvider.class);
 		bind(CriticalAlternativeProvider.class);
