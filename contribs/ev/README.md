@@ -51,8 +51,8 @@ If absent, feeding retains the legacy approximation based on the vehicle's
 An explicit attribute replaces that approximation and can exceed charging power.
 The effective export power is the minimum of the vehicle capability and the
 charger's `feedingPlugPower_W`, with any additional infrastructure limits still
-applying. The common charging execution logic enforces these limits, including
-for custom strategies.
+applying. Min/max dispatch and the common charging execution logic enforce these
+limits, including for custom/replay strategies.
 
 ### WEVC: Within-day electric vehicle charging
 
@@ -95,7 +95,8 @@ tariff metadata, including tariff updates from online alternatives. Directly
 constructing a default slot bypasses this metadata handling.
 
 Both `WithinDayEvEngine` and `DistributedWithinDayEvEngine` use the configured
-strategy provider. Multi-node/MPI parity remains unverified.
+strategy provider. Myopic smart charging has integration coverage under QSim
+and single-node, two-partition DSim. Multi-node/MPI parity remains unverified.
 
 #### Events
 

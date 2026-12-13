@@ -9,27 +9,45 @@ import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.ev.charging.TimeSequence;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlansConverter;
+import org.matsim.contrib.ev.strategic.power.ReplayPowerStrategy;
 import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariff;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class ChargingPlansConverterTest {
     @Test
-    public void testChargingPlansConverterWithTariffs() throws Exception {
+    public void testChargingPlansConverterWithPowerSchedule() throws Exception {
         ChargingPlans chargingPlans = new ChargingPlans();
 
         ChargingPlan chargingPlan = new ChargingPlan();
         chargingPlans.addChargingPlan(chargingPlan);
 
+        TimeSequence<Double> powerSchedule = TimeSequence.<Double>builder(0.0)
+                .breakpoint(32400.0, 7200.0)
+                .breakpoint(36000.0, 0.0)
+                .breakpoint(46800.0, 3600.0)
+                .breakpoint(54000.0, 0.0)
+                .build();
+
+        ReplayPowerStrategy.Information information = new ReplayPowerStrategy.Information();
+        information.schedule_W = powerSchedule;
+        chargingPlan.setPowerInformation(information);
+
         ChargingPlanActivity activity = new ChargingPlanActivity(5, 6, Id.create("charger", Charger.class), UniformChargingTariff.ID, false);
         chargingPlan.addChargingActivity(activity);
         chargingPlan.addChargingActivity(new ChargingPlanActivity(7, 600.0, Id.create("enroute", Charger.class), UniformChargingTariff.ID, true));
 
-        ChargingPlansConverter converter = new ChargingPlansConverter(Collections.emptyMap());
+        ChargingPlansConverter converter = new ChargingPlansConverter(Collections.singletonMap(ReplayPowerStrategy.NAME, ReplayPowerStrategy.Information.class));
         String representation = converter.convertToString(chargingPlans);
+        var serializedPlan = new ObjectMapper().readTree(representation).get("plans").get(0);
+        String expectedPower = "0.0;32400.0=7200.0;36000.0=0.0;46800.0=3600.0;54000.0=0.0";
+        assertEquals(expectedPower, serializedPlan.get("power").get("schedule_W").textValue());
 
         ChargingPlans restored = converter.convert(representation);
         var restoredActivities = restored.getChargingPlans().get(0).getChargingActivities();
@@ -38,17 +56,21 @@ public class ChargingPlansConverterTest {
         assertEquals(5, restoredActivity.getStartActivityIndex());
         assertEquals(6, restoredActivity.getEndActivityIndex());
         assertEquals("charger", restoredActivity.getChargerId().toString());
+        assertEquals(UniformChargingTariff.ID, restoredActivity.getTariffId());
         assertFalse(restoredActivity.isReserved());
         assertFalse(restoredActivity.isEnroute());
-        assertEquals(UniformChargingTariff.ID, restoredActivity.getTariffId());
+        assertEquals(powerSchedule.baseValue(), ((ReplayPowerStrategy.Information) restored.getSelectedPlan().getPowerInformation()).schedule_W.baseValue());
+        assertEquals(powerSchedule.breakpoints(), ((ReplayPowerStrategy.Information) restored.getSelectedPlan().getPowerInformation()).schedule_W.breakpoints());
 
         ChargingPlanActivity restoredEnroute = restoredActivities.get(1);
         assertEquals(7, restoredEnroute.getFollowingActivityIndex());
         assertEquals(600.0, restoredEnroute.getDuration());
         assertEquals("enroute", restoredEnroute.getChargerId().toString());
+        assertEquals(UniformChargingTariff.ID, restoredEnroute.getTariffId());
         assertTrue(restoredEnroute.isReserved());
         assertTrue(restoredEnroute.isEnroute());
-        assertEquals(UniformChargingTariff.ID, restoredEnroute.getTariffId());
+        assertEquals(powerSchedule.baseValue(), ((ReplayPowerStrategy.Information) restored.getSelectedPlan().getPowerInformation()).schedule_W.baseValue());
+        assertEquals(powerSchedule.breakpoints(), ((ReplayPowerStrategy.Information) restored.getSelectedPlan().getPowerInformation()).schedule_W.breakpoints());
     }
 
     @Test

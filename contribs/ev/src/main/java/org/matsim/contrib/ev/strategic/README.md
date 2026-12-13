@@ -3,7 +3,7 @@
 See the [EV overview](../../../../../../../../README.md) for WEVC lifecycle,
 extension APIs, energy/event conventions, and vehicle/per-plug feeding limits.
 
-## Setup and extension points
+## Setup and power strategies
 
 Install `EvModule`, `WithinDayEvModule`, and `StrategicChargingModule`, configure
 their config groups, and activate participating persons with
@@ -14,13 +14,39 @@ the standalone helpers in that class.
 Charging-plan innovation chooses **where and when to plug**. A power strategy
 controls **how much power to transfer while plugged**. Choose the strategy used
 when generating new charging plans with
-`StrategicChargingUtils.setPowerStrategy(person, "default")` (person attribute
+`StrategicChargingUtils.setPowerStrategy(person, "myopic")` (person attribute
 `sevc:powerStrategy`). Existing plans retain their stored power information until
 replaced/regenerated.
 
 | Strategy | Behavior |
 | --- | --- |
 | `default` (also used when no strategy is selected) | Charge up to the vehicle's `wevc:maximumSoc`, default `1.0`. |
+| `myopic` | Minimize energy cost within the current session, targeting maximum SoC at the estimated departure. |
+| `minmax` | Charge below a lower SoC bound, feed above an upper bound, and otherwise idle. Bounds are stored in power information; newly generated information defaults to `0.0` and `1.0`, not person attributes. |
+| `replay` | Replay the `schedule_W` time sequence in stored power information. Newly generated information contains a zero-power schedule; selecting this strategy alone does not supply a useful schedule. |
+
+Myopic optimization is deferred to the first actual power query, after arrival
+energy has been applied. It obtains the live battery charge, compatible charging
+power, selected tariff's energy prices, and departure estimate through
+`ChargingAgentContext`. It selects the cheapest grid-aligned charging intervals
+and may use fractional power in the final selected interval. The resulting local
+schedule is cached for that session; it is not continuously reoptimized as the
+battery or plan changes. A defined departure estimate is required; no planning
+horizon is substituted for an undefined estimate. This minimizes energy prices,
+not the session's duration, use or reservation fees.
+
+For `minmax`, set useful lower/upper SoC bounds in stored power information;
+the defaults leave a battery between zero and full idle. Export respects the
+vehicle and per-plug feeding limits. A `replay` schedule uses absolute simulation
+times with breakpoints aligned to `chargeTimeStep`. Both keep unplugging under
+the within-day engine's control, including idle gaps.
+
+Custom tariff sources may implement `ManagedChargingTariff` to provide an
+explicitly managed charging service. Myopic dispatch delegates such a session
+through the package-private `ChargingStrategyResolver`, supplying only the desired
+departure energy and a live departure-time callback, not the remaining itinerary.
+Targets must be resolved at dispatch, not while merely queueing. This is a tariff
+capability, not an inference from its ID. No built-in operator is installed here.
 
 Unknown `sevc:powerStrategy` values fail during innovation. Separately,
 `ignoreMissingPowerStrategy` controls execution of a stored plan whose strategy
