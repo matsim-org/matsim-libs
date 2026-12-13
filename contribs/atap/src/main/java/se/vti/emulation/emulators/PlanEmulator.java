@@ -113,9 +113,11 @@ public class PlanEmulator {
 			handler.configure(eventsManager);
 		}
 		
+		// Like QSim, treat an undefined end time or an end time of 0 as "unlimited".
 		final double maxEndTime_s = (this.services.getConfig().qsim().getEndTime().isDefined()
-				? this.services.getConfig().qsim().getEndTime().seconds()
-				: Double.POSITIVE_INFINITY);
+				&& this.services.getConfig().qsim().getEndTime().seconds() > 0.0
+						? this.services.getConfig().qsim().getEndTime().seconds()
+						: Double.POSITIVE_INFINITY);
 
 		double time_s = 0.0;
 		boolean stuck = false;
