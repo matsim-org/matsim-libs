@@ -79,7 +79,12 @@ public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 
 		double time = departureTime.isDefined() ? departureTime.seconds() : byTime.firstKey();
 		ServiceQuality serviceQuality = nearest(byTime, time);
-		if (!Double.isFinite(serviceQuality.waitTime) || !Double.isFinite(serviceQuality.rideTimeWithDetour)) {
+		if (Double.isNaN(serviceQuality.waitTime) && Double.isNaN(serviceQuality.rideTimeWithDetour)
+			&& Double.isNaN(serviceQuality.rideDistanceWithDetour)) {
+			return new Estimate(Double.NaN, Double.NaN, Double.NaN, 1);
+		}
+		if (!Double.isFinite(serviceQuality.waitTime) || !Double.isFinite(serviceQuality.rideTimeWithDetour)
+			|| !Double.isFinite(serviceQuality.rideDistanceWithDetour)) {
 			throw new IllegalStateException("DRT service quality estimate is not finite for link pair "
 				+ route.getStartLinkId() + " -> " + route.getEndLinkId() + " around time " + time);
 		}

@@ -29,7 +29,9 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
-import java.io.BufferedWriter;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,7 +71,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
 			TripRouter tripRouter, DrtEstimator drtEstimator, Path queriedStopPairsOutputFile) {
 		this(mode, scenario, stopFinder, tripRouter, drtEstimator,
-			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile));
+			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile, scenario.getConfig().global().getDefaultDelimiter()));
 	}
 
 	private EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
@@ -245,13 +247,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			// 		(a) walk utility is higher (less negative) than that of DRT
 			// 		(b) the access drt stop is same as the egress drt stop (which means they don't actually take drt)
 
-			double travelUtility;
-
-			if (nearestStopAccess.equals(nearestStopEgress) || directWalkUtility > drtUtility) {
-				travelUtility = directWalkUtility;
-			} else {
-				travelUtility = drtUtility;
-			}
+			double travelUtility = sameStop || estimate.rejectionRate() == 1
+				? directWalkUtility : Math.max(directWalkUtility, drtUtility);
 
 			// utility from measuring point to specific opportunity is added into the total utility from that measuring point.
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * travelUtility);
@@ -360,7 +357,10 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		private final Path outputFile;
 		private final ConcurrentHashMap<StopPair, LongAdder> stopPairs = new ConcurrentHashMap<>();
 
-		private QueriedStopPairRecorder(Path outputFile) {
+		private final CSVFormat format;
+
+		private QueriedStopPairRecorder(Path outputFile, String delimiter) {
+			this.format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).build();
 			this.outputFile = outputFile;
 		}
 
@@ -375,12 +375,11 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			try {
 				Files.createDirectories(outputFile.toAbsolutePath().getParent());
-				try (BufferedWriter writer = Files.newBufferedWriter(outputFile)) {
-					writer.write("accessStopId;accessLinkId;egressStopId;egressLinkId;queryCount");
-					writer.newLine();
-					for (Map.Entry<StopPair, LongAdder> stopPair : sortedStopPairs) {
-						writer.write(stopPair.getKey().toCsvRow(stopPair.getValue().sum()));
-						writer.newLine();
+				try (CSVPrinter writer = new CSVPrinter(Files.newBufferedWriter(outputFile), format)) {
+					writer.printRecord("accessStopId", "accessLinkId", "egressStopId", "egressLinkId", "queryCount");
+					for (var entry : sortedStopPairs) {
+						StopPair pair = entry.getKey();
+						writer.printRecord(pair.accessStopId, pair.accessLinkId, pair.egressStopId, pair.egressLinkId, entry.getValue().sum());
 					}
 				}
 				LOG.info("Wrote {} unique queried DRT stop pairs to {}", sortedStopPairs.size(), outputFile);
@@ -402,14 +401,5 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			return egressStopId.compareTo(other.egressStopId);
 		}
 
-		private String toCsvRow(long queryCount) {
-			return String.join(";",
-				accessStopId,
-				accessLinkId,
-				egressStopId,
-				egressLinkId,
-				String.valueOf(queryCount)
-			);
-		}
 	}
 }
