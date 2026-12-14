@@ -29,6 +29,13 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -39,9 +46,11 @@ import static org.matsim.contrib.accessibility.AccessibilityUtils.extractLeg;
  */
 final class EstimatedDrtAccessibilityContributionCalculator implements AccessibilityContributionCalculator {
 	private static final Logger LOG = LogManager.getLogger(EstimatedDrtAccessibilityContributionCalculator.class);
+
 	private final String mode;
 	private final Scenario scenario;
 	private final ScoringConfigGroup scoringConfigGroup;
+	private final QueriedStopPairRecorder queriedStopPairRecorder;
 	private Network subNetwork;
 	private final double betaDrtTT_h;
 	private final double betaDrtDist_m;
@@ -59,12 +68,20 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	private final Person dummyPerson;
 
 
-	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder, TripRouter tripRouter, DrtEstimator drtEstimator) {
+	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
+			TripRouter tripRouter, DrtEstimator drtEstimator, Path queriedStopPairsOutputFile) {
+		this(mode, scenario, stopFinder, tripRouter, drtEstimator,
+			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile, scenario.getConfig().global().getDefaultDelimiter()));
+	}
+
+	private EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
+			TripRouter tripRouter, DrtEstimator drtEstimator, QueriedStopPairRecorder queriedStopPairRecorder) {
 
 		this.mode = mode;
 
 		this.scenario = scenario;
 		this.scoringConfigGroup = scenario.getConfig().scoring();
+		this.queriedStopPairRecorder = queriedStopPairRecorder;
 		this.tripRouter = tripRouter;
 		this.stopFinder = stopFinder;
 		this.drtEstimator = drtEstimator;
@@ -142,9 +159,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		// initialize sum of utilities
 		double expSum = 0.;
 
-		// find the closest stop to measuring point.
-		Assert.isTrue(stopFinder instanceof ClosestAccessEgressFacilityFinder, "So far, findClosestStop() is only implemented in ClosestAccessEgressFacilityFinder");
-		Facility nearestStopAccess = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(origin);
+		// find the closest stop to measuring point (for door-to-door services: the measuring point's link).
+		Facility nearestStopAccess = findClosestStop(origin);
 
 
 		// UTILITY OF ACCESS WALK LEG
@@ -163,23 +179,24 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			// find closest DRT stop to opportunity
 			Facility opportunity = (Facility) destination.getNearestBasicLocation();
-			Facility nearestStopEgress = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(opportunity);
+			Facility nearestStopEgress = findClosestStop(opportunity);
 
-			// UTILITY OF DRT LEG
-			// first, we route a car trip from pickup DRT stop to dropoff DRT stop, and extract the travel distance and travel time.
-			List<? extends PlanElement> planElements = tripRouter.calcRoute(TransportMode.car, nearestStopAccess, nearestStopEgress, departureTime, dummyPerson, routingAttributes);
-			Leg mainLeg = extractLeg(planElements, TransportMode.car);
-			double directRideDistance_m = mainLeg.getRoute().getDistance();
-			double directRideTime_sec = mainLeg.getRoute().getTravelTime().seconds();
-
-
-			// DRT Estimator needs a "drt route"
-			DrtRoute drtRoute = new DrtRoute(Id.createLinkId("dummyFrom"), Id.createLinkId("dummyTo"));
-			drtRoute.setDistance(directRideDistance_m); // todo: since this is based on the distance and not the time of the direct car trips, congestion effects are not yet included.
-			drtRoute.setDirectRideTime(directRideTime_sec);
+			// DRT Estimator needs a route with stop links. CSV-backed estimates do not require car routing.
+			DrtRoute drtRoute = new DrtRoute(nearestStopAccess.getLinkId(), nearestStopEgress.getLinkId());
+			recordQueriedStopPair(nearestStopAccess, nearestStopEgress);
+			boolean sameStop = nearestStopAccess.getLinkId().equals(nearestStopEgress.getLinkId());
+			if (!sameStop && drtEstimator.requiresDirectTripRouting()) {
+				List<? extends PlanElement> planElements = tripRouter.calcRoute(TransportMode.car, nearestStopAccess, nearestStopEgress,
+					departureTime, dummyPerson, routingAttributes);
+				Leg mainLeg = extractLeg(planElements, TransportMode.car);
+				drtRoute.setDistance(mainLeg.getRoute().getDistance());
+				drtRoute.setDirectRideTime(mainLeg.getRoute().getTravelTime().seconds());
+			}
 
 			// Use DRT Estimator to gather estimate ride time including detours, as well as wait time.
-			DrtEstimator.Estimate estimate = drtEstimator.estimate(drtRoute, OptionalTime.defined(departureTime));
+			DrtEstimator.Estimate estimate = sameStop
+				? new DrtEstimator.Estimate(0, 0, 0, 0)
+				: drtEstimator.estimate(drtRoute, OptionalTime.defined(departureTime));
 			double waitTime_s = estimate.waitingTime();
 			double rideTime_s = estimate.rideTime();
 
@@ -187,9 +204,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			double totalTime_h = (waitTime_s + rideTime_s) / 3600;
 			double utilityDrtTime = betaDrtTT_h * totalTime_h;
 
-			// calculate distance-based utility of DRT leg. NOTE: this distance does not include detours.
-			// As the Estimator adds the detour to the time, we didn't know how to include distance detours in clean and comparable manner.
-			double utilityDrtDistance = betaDrtDist_m * directRideDistance_m;
+			// Calculate distance-based utility from the estimator's ride distance. Probe-backed estimates include detours.
+			double utilityDrtDistance = betaDrtDist_m * estimate.rideDistance();
 
 
 			// UTILITY OF EGRESS
@@ -230,13 +246,9 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			// 		(a) walk utility is higher (less negative) than that of DRT
 			// 		(b) the access drt stop is same as the egress drt stop (which means they don't actually take drt)
 
-			double travelUtility;
-
-			if (nearestStopAccess.equals(nearestStopEgress) || directWalkUtility > drtUtility) {
-				travelUtility = directWalkUtility;
-			} else {
-				travelUtility = drtUtility;
-			}
+			// rejected (or otherwise NaN) DRT estimates fall back to direct walk; NaN must never reach expSum
+			double travelUtility = sameStop || estimate.rejectionRate() == 1 || Double.isNaN(drtUtility)
+				? directWalkUtility : Math.max(directWalkUtility, drtUtility);
 
 			// utility from measuring point to specific opportunity is added into the total utility from that measuring point.
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * travelUtility);
@@ -251,7 +263,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	public EstimatedDrtAccessibilityContributionCalculator duplicate() {
 		LOG.info("Creating another EstimatedDrtAccessibilityContributionCalculator object.");
 		EstimatedDrtAccessibilityContributionCalculator estimatedDrtAccessibilityContributionCalculator =
-			new EstimatedDrtAccessibilityContributionCalculator(this.mode, this.scenario, this.stopFinder, this.tripRouter, this.drtEstimator);
+			new EstimatedDrtAccessibilityContributionCalculator(this.mode, this.scenario, this.stopFinder, this.tripRouter,
+				this.drtEstimator, this.queriedStopPairRecorder);
 		estimatedDrtAccessibilityContributionCalculator.subNetwork = this.subNetwork;
 //		estimatedDrtAccessibilityContributionCalculator.aggregatedMeasurePoints = this.aggregatedMeasurePoints;
 		estimatedDrtAccessibilityContributionCalculator.aggregatedOpportunities = this.aggregatedOpportunities;
@@ -321,5 +334,87 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		}
 		LOG.info("Aggregated " + opportunities.getFacilities().size() + " opportunities to " + opportunityClusterMap.size() + " drt stops.");
 		return opportunityClusterMap;
+	}
+
+	private Facility findClosestStop(Facility facility) {
+		try {
+			return stopFinder.findClosestStop(facility);
+		} catch (UnsupportedOperationException e) {
+			throw new IllegalStateException("DRT accessibility for mode " + mode + " needs a stop finder that supports findClosestStop(), "
+				+ "e.g. ClosestAccessEgressFacilityFinder (stop-based) or DecideOnLinkAccessEgressFacilityFinder (door-to-door). Got: "
+				+ stopFinder.getClass().getName(), e);
+		}
+	}
+
+	private void recordQueriedStopPair(Facility nearestStopAccess, Facility nearestStopEgress) {
+		if (queriedStopPairRecorder != null) {
+			queriedStopPairRecorder.record(new StopPair(
+				nearestStopAccess instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopAccess.getLinkId().toString(),
+				nearestStopEgress instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopEgress.getLinkId().toString()));
+		}
+	}
+
+	@Override
+	public void finish() {
+		if (queriedStopPairRecorder != null) {
+			queriedStopPairRecorder.write();
+		}
+	}
+
+	private static final class QueriedStopPairRecorder {
+		private final Path outputFile;
+		private final ConcurrentHashMap<StopPair, LongAdder> stopPairs = new ConcurrentHashMap<>();
+
+		private final CSVFormat format;
+
+		private QueriedStopPairRecorder(Path outputFile, String delimiter) {
+			this.format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).build();
+			this.outputFile = outputFile;
+		}
+
+		private void record(StopPair pair) {
+			stopPairs.computeIfAbsent(pair, ignored -> new LongAdder()).increment();
+		}
+
+		private void write() {
+			List<Map.Entry<StopPair, LongAdder>> sortedStopPairs = stopPairs.entrySet().stream()
+				.sorted(Map.Entry.comparingByKey())
+				.toList();
+
+			try {
+				Files.createDirectories(outputFile.toAbsolutePath().getParent());
+				try (CSVPrinter writer = new CSVPrinter(Files.newBufferedWriter(outputFile), format)) {
+					writer.printRecord("accessStopId", "accessLinkId", "egressStopId", "egressLinkId", "queryCount");
+					for (var entry : sortedStopPairs) {
+						StopPair pair = entry.getKey();
+						writer.printRecord(pair.accessStopId, pair.accessLinkId, pair.egressStopId, pair.egressLinkId, entry.getValue().sum());
+					}
+				}
+				LOG.info("Wrote {} unique queried DRT stop pairs to {}", sortedStopPairs.size(), outputFile);
+			} catch (IOException e) {
+				LOG.error("Could not write queried DRT stop pairs to {}", outputFile, e);
+			}
+		}
+	}
+
+	private record StopPair(String accessStopId, String accessLinkId, String egressStopId, String egressLinkId)
+		implements Comparable<StopPair> {
+
+		@Override
+		public int compareTo(StopPair other) {
+			int accessStopComparison = accessStopId.compareTo(other.accessStopId);
+			if (accessStopComparison != 0) {
+				return accessStopComparison;
+			}
+			int egressStopComparison = egressStopId.compareTo(other.egressStopId);
+			if (egressStopComparison != 0) {
+				return egressStopComparison;
+			}
+			int accessLinkComparison = accessLinkId.compareTo(other.accessLinkId);
+			return accessLinkComparison != 0 ? accessLinkComparison : egressLinkId.compareTo(other.egressLinkId);
+		}
+
 	}
 }
