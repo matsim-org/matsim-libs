@@ -51,6 +51,11 @@ public class CarrierConstants {
 	public static final String VEHICLE_ID = "vehicleId";
 	public static final String VEHICLES = "vehicles";
 	public static final String EARLIEST_START = "earliestStart";
+	public static final String LATEST_START = "latestStart";
+	/**
+	 * XML attribute for the latest vehicle end time.
+	 * For service start time windows, use {@link #LATEST_START}.
+	 */
 	public static final String LATEST_END = "latestEnd";
 	public static final String SERVICE_DURATION = "serviceDuration";
 	public static final String PLANS = "plans";
@@ -63,9 +68,33 @@ public class CarrierConstants {
 	public static final String EXPECTED_DEP_TIME = "expected_dep_time";
 	public static final String EXPECTED_TRANSP_TIME = "expected_transp_time";
 	public static final String ROUTE = "route";
+	public static final String EARLIEST_PICKUP_START = "earliestPickupStart";
+	public static final String LATEST_PICKUP_START = "latestPickupStart";
+	public static final String EARLIEST_DELIVERY_START = "earliestDeliveryStart";
+	public static final String LATEST_DELIVERY_START = "latestDeliveryStart";
+	/**
+	 * @deprecated Use {@link #EARLIEST_PICKUP_START} when writing XML.
+	 * This legacy attribute name is retained for reading existing files.
+	 */
+	@Deprecated(since = "2026-12")
 	public static final String START_PICKUP = "startPickup";
+	/**
+	 * @deprecated Use {@link #LATEST_PICKUP_START} when writing XML.
+	 * This legacy attribute name is retained for reading existing files.
+	 */
+	@Deprecated(since = "2026-12")
 	public static final String END_PICKUP = "endPickup";
+	/**
+	 * @deprecated Use {@link #EARLIEST_DELIVERY_START} when writing XML.
+	 * This legacy attribute name is retained for reading existing files.
+	 */
+	@Deprecated(since = "2026-12")
 	public static final String START_DELIVERY = "startDelivery";
+	/**
+	 * @deprecated Use {@link #LATEST_DELIVERY_START} when writing XML.
+	 * This legacy attribute name is retained for reading existing files.
+	 */
+	@Deprecated(since = "2026-12")
 	public static final String END_DELIVERY = "endDelivery";
 	public static final String PICKUP_SERVICE_TIME = "pickupServiceTime";
 	public static final String DELIVERY_SERVICE_TIME = "deliveryServiceTime";

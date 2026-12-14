@@ -201,20 +201,24 @@ class LSPPlanXmlParserV1 extends MatsimXmlParser {
         shipmentBuilder.setToLinkId(Id.createLinkId(to));
         shipmentBuilder.setCapacityDemand(size);
 
-        String startPickup = atts.getValue(START_PICKUP);
-        String endPickup = atts.getValue(END_PICKUP);
-        String startDelivery = atts.getValue(START_DELIVERY);
-        String endDelivery = atts.getValue(END_DELIVERY);
+        String earliestPickupStart = atts.getValue(EARLIEST_PICKUP_START);
+        if (earliestPickupStart == null) earliestPickupStart = atts.getValue(START_PICKUP);
+        String latestPickupStart = atts.getValue(LATEST_PICKUP_START);
+        if (latestPickupStart == null) latestPickupStart = atts.getValue(END_PICKUP);
+        String earliestDeliveryStart = atts.getValue(EARLIEST_DELIVERY_START);
+        if (earliestDeliveryStart == null) earliestDeliveryStart = atts.getValue(START_DELIVERY);
+        String latestDeliveryStart = atts.getValue(LATEST_DELIVERY_START);
+        if (latestDeliveryStart == null) latestDeliveryStart = atts.getValue(END_DELIVERY);
         String pickupServiceTime = atts.getValue(PICKUP_SERVICE_TIME);
         String deliveryServiceTime = atts.getValue(DELIVERY_SERVICE_TIME);
 
-        if (startPickup != null && endPickup != null)
+        if (earliestPickupStart != null && latestPickupStart != null)
           shipmentBuilder.setStartTimeWindow(
-              TimeWindow.newInstance(parseTimeToDouble(startPickup), parseTimeToDouble(endPickup)));
-        if (startDelivery != null && endDelivery != null)
+              TimeWindow.newInstance(parseTimeToDouble(earliestPickupStart), parseTimeToDouble(latestPickupStart)));
+        if (earliestDeliveryStart != null && latestDeliveryStart != null)
           shipmentBuilder.setEndTimeWindow(
               TimeWindow.newInstance(
-                  parseTimeToDouble(startDelivery), parseTimeToDouble(endDelivery)));
+                  parseTimeToDouble(earliestDeliveryStart), parseTimeToDouble(latestDeliveryStart)));
         if (pickupServiceTime != null)
           shipmentBuilder.setPickupServiceTime(parseTimeToDouble(pickupServiceTime));
         if (deliveryServiceTime != null)

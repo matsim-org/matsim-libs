@@ -116,12 +116,12 @@ class CarrierPlanXmlParserV2_1 extends MatsimXmlParser {
 				CarrierService.Builder serviceBuilder = CarrierService.Builder.newInstance(id, to);
 				String capDemandString = atts.getValue("capacityDemand");
 				if (capDemandString != null) serviceBuilder.setCapacityDemand(getInt(capDemandString));
-				String startString = atts.getValue("earliestStart");
-				double start = parseTimeToDouble(startString);
-				double end;
-				String endString = atts.getValue("latestEnd");
-				end = parseTimeToDouble(endString);
-				serviceBuilder.setServiceStartingTimeWindow(TimeWindow.newInstance(start, end));
+				String earliestStartString = atts.getValue(EARLIEST_START);
+				String latestStartString = atts.getValue(LATEST_START);
+				if (latestStartString == null) latestStartString = atts.getValue(LATEST_END);
+				double earliestStart = parseTimeToDouble(earliestStartString);
+				double latestStart = parseTimeToDouble(latestStartString);
+				serviceBuilder.setServiceStartingTimeWindow(TimeWindow.newInstance(earliestStart, latestStart));
 				String serviceTimeString = atts.getValue("serviceDuration");
 				if (serviceTimeString != null) serviceBuilder.setServiceDuration(parseTimeToDouble(serviceTimeString));
 				currentService = serviceBuilder.build();
@@ -147,17 +147,21 @@ class CarrierPlanXmlParserV2_1 extends MatsimXmlParser {
 				int size = getInt(sizeString);
 				CarrierShipment.Builder shipmentBuilder = CarrierShipment.Builder.newInstance(id, Id.create(from, Link.class), Id.create(to, Link.class), size);
 
-				String startPickup = atts.getValue("startPickup");
-				String endPickup = atts.getValue("endPickup");
-				String startDelivery = atts.getValue("startDelivery");
-				String endDelivery = atts.getValue("endDelivery");
+				String earliestPickupStart = atts.getValue(EARLIEST_PICKUP_START);
+				if (earliestPickupStart == null) earliestPickupStart = atts.getValue(START_PICKUP);
+				String latestPickupStart = atts.getValue(LATEST_PICKUP_START);
+				if (latestPickupStart == null) latestPickupStart = atts.getValue(END_PICKUP);
+				String earliestDeliveryStart = atts.getValue(EARLIEST_DELIVERY_START);
+				if (earliestDeliveryStart == null) earliestDeliveryStart = atts.getValue(START_DELIVERY);
+				String latestDeliveryStart = atts.getValue(LATEST_DELIVERY_START);
+				if (latestDeliveryStart == null) latestDeliveryStart = atts.getValue(END_DELIVERY);
 				String pickupServiceTime = atts.getValue("pickupServiceTime");
 				String deliveryServiceTime = atts.getValue("deliveryServiceTime");
 
-				if (startPickup != null && endPickup != null)
-					shipmentBuilder.setPickupStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(startPickup), parseTimeToDouble(endPickup)));
-				if (startDelivery != null && endDelivery != null)
-					shipmentBuilder.setDeliveryStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(startDelivery), parseTimeToDouble(endDelivery)));
+				if (earliestPickupStart != null && latestPickupStart != null)
+					shipmentBuilder.setPickupStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestPickupStart), parseTimeToDouble(latestPickupStart)));
+				if (earliestDeliveryStart != null && latestDeliveryStart != null)
+					shipmentBuilder.setDeliveryStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestDeliveryStart), parseTimeToDouble(latestDeliveryStart)));
 				if (pickupServiceTime != null)
 					shipmentBuilder.setPickupDuration(parseTimeToDouble(pickupServiceTime));
 				if (deliveryServiceTime != null)

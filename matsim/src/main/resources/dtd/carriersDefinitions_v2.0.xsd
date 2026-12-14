@@ -64,6 +64,8 @@
           <xs:attribute name="to" type="xs:string" use="required"/>
           <xs:attribute name="capacityDemand" type="xs:double" use="required"/>
           <xs:attribute name="earliestStart" />
+          <xs:attribute name="latestStart" />
+          <!-- Legacy alias for latestStart; accepted for backward compatibility. -->
           <xs:attribute name="latestEnd" />
           <xs:attribute name="serviceDuration" />
         </xs:complexType>
@@ -79,9 +81,15 @@
           <xs:attribute name="from" type="xs:string" use="required"/>
           <xs:attribute name="to" type="xs:string" use="required"/>
           <xs:attribute name="size" type="xs:double" use="required"/>
+          <xs:attribute name="earliestPickupStart" />
+          <xs:attribute name="latestPickupStart" />
+          <!-- Legacy aliases for earliestPickupStart and latestPickupStart. -->
           <xs:attribute name="startPickup" />
           <xs:attribute name="endPickup"/>
           <xs:attribute name="pickupServiceTime" />
+          <xs:attribute name="earliestDeliveryStart" />
+          <xs:attribute name="latestDeliveryStart" />
+          <!-- Legacy aliases for earliestDeliveryStart and latestDeliveryStart. -->
           <xs:attribute name="startDelivery" />
           <xs:attribute name="endDelivery" />
           <xs:attribute name="deliveryServiceTime" />
