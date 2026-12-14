@@ -140,6 +140,10 @@ public final class AccessibilityModule extends AbstractModule {
 			if (tileSize_m <= 0) { LOG.error("Tile Size must be assigned a value greater than zero."); }
 
 			final boolean measuringPointsFromPopulation = acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromPopulation;
+			if (acg.isPersonBased() && !measuringPointsFromPopulation) {
+				throw new IllegalArgumentException("personBased=true requires areaOfAccessibilityComputation=fromPopulation " +
+					"(found " + acg.getAreaOfAccessibilityComputation() + "), since results are reported per person.");
+			}
 			if ((measuringPointsFromPopulation || acg.isPersonBased()) && (pushing2Geoserver || createQGisOutput || !additionalFacs.isEmpty())) {
 				throw new IllegalArgumentException("Person-based accessibility (personBased=true or areaOfAccessibilityComputation=fromPopulation) " +
 					"does not support Geoserver/QGis output or additional facility data, since there are no measure-point geometries.");
