@@ -149,6 +149,8 @@ public class DrtRequest implements PassengerRequest {
 
 	public double getUnsharedRideTime() {
 		return this.unsharedRideTime;
+	}
+
 	/**
 	 * @return alternative pickup/dropoff stops the passenger accepts, if any
 	 */
