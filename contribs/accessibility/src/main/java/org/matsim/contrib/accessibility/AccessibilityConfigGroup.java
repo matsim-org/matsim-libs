@@ -66,6 +66,8 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	private boolean useParallelization = true;
 	private static final String WRITE_DRT_STOP_PAIRS = "writeDrtStopPairs";
 	private boolean writeDrtStopPairs = false;
+	private static final String INCLUDE_DAILY_MONETARY_CONSTANT = "includeDailyMonetaryConstant";
+	private boolean includeDailyMonetaryConstant = false;
 
 //	private static final String ACCESSIBILITY_DESTINATION_SAMPLING_RATE = "accessibilityDestinationSamplingRate";
 //	private Double accessibilityDestinationSamplingRate;
@@ -183,7 +185,12 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 				+ "and does not support Geoserver/QGis output or additional facility data");
 
 		map.put(PERSON_BASED, "if true, accessibilities are reported per person (CSV rows keyed by person id instead of measure point id and coordinates). "
-				+ "Requires " + AREA_OF_ACC_COMP + "=" + AreaOfAccesssibilityComputation.fromPopulation + ".");
+				+ "Requires " + AREA_OF_ACC_COMP + "=" + AreaOfAccesssibilityComputation.fromPopulation + ". "
+				+ "Utilities are then computed with each person's scoring parameters (ScoringParametersForPerson), e.g. an income-dependent "
+				+ "marginal utility of money.");
+
+		map.put(INCLUDE_DAILY_MONETARY_CONSTANT, "if true, the mode's dailyMonetaryConstant (scoring modeParams), weighted by the "
+				+ "(person's) marginal utility of money, is added to the utility of every trip to an opportunity. Default: false");
 
 		map.put(MEASURING_POINTS_FILE, "if the accibility is computed using the `fromFile` option, " +
 				"the this must be the file containing the measuring points' coordinates. ");
@@ -321,6 +328,21 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	@StringSetter(WRITE_DRT_STOP_PAIRS)
 	public AccessibilityConfigGroup setWriteDrtStopPairs(boolean writeDrtStopPairs) {
 		this.writeDrtStopPairs = writeDrtStopPairs;
+		return this;
+	}
+
+	@StringGetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public boolean isIncludeDailyMonetaryConstant() {
+		return includeDailyMonetaryConstant;
+	}
+
+	/**
+	 * @param includeDailyMonetaryConstant if true, the mode's daily monetary constant, weighted by the (person's) marginal utility of
+	 * money, is added to the utility of every trip. The constant is a per-day cost, so this treats each trip as the only trip of the day.
+	 */
+	@StringSetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public AccessibilityConfigGroup setIncludeDailyMonetaryConstant(boolean includeDailyMonetaryConstant) {
+		this.includeDailyMonetaryConstant = includeDailyMonetaryConstant;
 		return this;
 	}
     @StringGetter(WEIGHT_EXPONENT)

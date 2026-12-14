@@ -22,7 +22,14 @@ import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.FacilitiesConfigGroup;
 import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.config.groups.TasteVariationsConfigParameterSet;
+import org.matsim.core.population.PersonUtils;
+import org.matsim.core.scenario.MutableScenario;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.scoring.functions.IndividualPersonScoringParameters;
+import org.matsim.facilities.ActivityFacilities;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.utils.collections.Tuple;
@@ -377,6 +384,101 @@ public class PersonBasedAccessibilityTest {
 	 * fromPopulation without personBased: the usual measure-point CSV (id, coordinates, time), with one row per person's home,
 	 * also where several persons share a home.
 	 */
+	/**
+	 * Person-based accessibility uses each person's scoring parameters. Here, the marginal utility of money depends on income
+	 * (core taste variations, incomeExponent=1), so persons with the same home but different incomes get different car and pt
+	 * accessibilities: car through the monetary distance rate, pt through the daily monetary constant. A person without income
+	 * gets the default marginal utility of money.
+	 */
+	@Test
+	void testIncomeDependentScoringParameters() throws IOException {
+		Map<String, Double> car = new HashMap<>();
+		Map<String, Double> pt = new HashMap<>();
+		runIncomeDependentScenario(true, 0., car, pt);
+		LOG.info("income-dependent car accessibilities: " + car);
+		LOG.info("income-dependent pt accessibilities: " + pt);
+
+		// average income 2500: marginal utility of money 0.625 (rich), 1 (no income), 2.5 (poor)
+		Assertions.assertTrue(car.get("testPerson_rich") > car.get("testPerson_noIncome"), "car: costs weigh less for a richer person");
+		Assertions.assertTrue(car.get("testPerson_noIncome") > car.get("testPerson_poor"), "car: costs weigh more for a poorer person");
+		Assertions.assertTrue(pt.get("testPerson_rich") > pt.get("testPerson_noIncome"), "pt: costs weigh less for a richer person");
+		Assertions.assertTrue(pt.get("testPerson_noIncome") > pt.get("testPerson_poor"), "pt: costs weigh more for a poorer person");
+
+		// without the daily monetary constant, pt has no monetary costs, so income does not matter for pt
+		Map<String, Double> carWithoutDaily = new HashMap<>();
+		Map<String, Double> ptWithoutDaily = new HashMap<>();
+		runIncomeDependentScenario(false, 0., carWithoutDaily, ptWithoutDaily);
+		Assertions.assertEquals(ptWithoutDaily.get("testPerson_rich"), ptWithoutDaily.get("testPerson_poor"), MatsimTestUtils.EPSILON);
+		Assertions.assertTrue(carWithoutDaily.get("testPerson_rich") > carWithoutDaily.get("testPerson_poor"));
+		// the daily monetary constant lowers every accessibility
+		Assertions.assertTrue(car.get("testPerson_rich") < carWithoutDaily.get("testPerson_rich"));
+		Assertions.assertTrue(pt.get("testPerson_rich") < ptWithoutDaily.get("testPerson_rich"));
+	}
+
+	@Test
+	void testPtMonetaryDistanceRate() throws IOException {
+		Map<String, Double> car = new HashMap<>();
+		Map<String, Double> ptWithoutRate = new HashMap<>();
+		runIncomeDependentScenario(false, 0., car, ptWithoutRate);
+		Map<String, Double> ptWithRate = new HashMap<>();
+		runIncomeDependentScenario(false, -0.002, new HashMap<>(), ptWithRate);
+		LOG.info("pt accessibilities without / with monetary distance rate: " + ptWithoutRate + " / " + ptWithRate);
+
+		// the monetary distance rate is charged on the in-vehicle distance, valued with the person's marginal utility of money
+		for (String person : List.of("testPerson_rich", "testPerson_noIncome", "testPerson_poor")) {
+			Assertions.assertTrue(ptWithRate.get(person) < ptWithoutRate.get(person), "pt distance costs lower the accessibility of " + person);
+		}
+		Assertions.assertTrue(ptWithRate.get("testPerson_rich") > ptWithRate.get("testPerson_noIncome"));
+		Assertions.assertTrue(ptWithRate.get("testPerson_noIncome") > ptWithRate.get("testPerson_poor"));
+		double lossRich = ptWithoutRate.get("testPerson_rich") - ptWithRate.get("testPerson_rich");
+		double lossPoor = ptWithoutRate.get("testPerson_poor") - ptWithRate.get("testPerson_poor");
+		Assertions.assertTrue(lossPoor > lossRich, "distance costs weigh more for a poorer person");
+	}
+
+	private void runIncomeDependentScenario(boolean includeDailyMonetaryConstant, double ptMonetaryDistanceRate, Map<String, Double> car,
+											Map<String, Double> pt) {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.car, Modes4Accessibility.pt);
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setIncludeDailyMonetaryConstant(includeDailyMonetaryConstant);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.car).setMonetaryDistanceRate(-0.002);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.car).setDailyMonetaryConstant(-5.);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.pt).setDailyMonetaryConstant(-3.);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.pt).setMonetaryDistanceRate(ptMonetaryDistanceRate);
+		// make walking unattractive, so that pt (short access and egress walks) is better than walking directly to the opportunities
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.walk).setMarginalUtilityOfTraveling(-100.);
+		TasteVariationsConfigParameterSet tasteVariations = new TasteVariationsConfigParameterSet();
+		tasteVariations.setIncomeExponent(1.);
+		config.scoring().getScoringParameters(null).setTasteVariationsParams(tasteVariations);
+
+		MutableScenario scenario = (MutableScenario) ScenarioUtils.loadScenario(config);
+		scenario.setNetwork(TinyMultimodalAccessibilityTest.createLessSymmetricMultimodalTestNetwork(scenario));
+		TinyMultimodalAccessibilityTest.createTransitSchedule(scenario);
+		ActivityFacilities opportunities = scenario.getActivityFacilities();
+		opportunities.addActivityFacility(opportunities.getFactory().createActivityFacility(Id.create("1", ActivityFacility.class), new Coord(200, 0)));
+		opportunities.addActivityFacility(opportunities.getFactory().createActivityFacility(Id.create("2", ActivityFacility.class), new Coord(200, 200)));
+		config.facilities().setFacilitiesSource(FacilitiesConfigGroup.FacilitiesSource.setInScenario);
+
+		addPerson(scenario, 50, 50, "rich", 40);
+		addPerson(scenario, 50, 50, "poor", 40);
+		addPerson(scenario, 50, 50, "noIncome", 40);
+		PersonUtils.setIncome(scenario.getPopulation().getPersons().get(Id.createPersonId("testPerson_rich")), 4000.);
+		PersonUtils.setIncome(scenario.getPopulation().getPersons().get(Id.createPersonId("testPerson_poor")), 1000.);
+
+		final String eventsFile = utils.getPackageInputDirectory() + "TinyAccessibilityTest/output_events.xml.gz";
+		AccessibilityFromEvents.Builder builder = new AccessibilityFromEvents.Builder(scenario, eventsFile);
+		builder.setScoringParametersForPerson(IndividualPersonScoringParameters.class);
+		PersonBasedResultsComparator dataListener = new PersonBasedResultsComparator();
+		builder.addDataListener(dataListener);
+		builder.build().run();
+
+		dataListener.getAccessibilitiesMap().forEach((key, values) -> {
+			car.put(key.getFirst().getId().toString(), values.get(CAR));
+			pt.put(key.getFirst().getId().toString(), values.get(TransportMode.pt));
+		});
+		Assertions.assertEquals(3, car.size());
+		car.values().forEach(Assertions::assertNotNull);
+		pt.values().forEach(Assertions::assertNotNull);
+	}
+
 	@Test
 	void testFromPopulationWithoutPersonBased() throws IOException {
 		final Config config = createPersonBasedConfig(Modes4Accessibility.freespeed);
