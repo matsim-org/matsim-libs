@@ -26,6 +26,7 @@ import org.matsim.core.config.groups.ScoringConfigGroup;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.utils.collections.Tuple;
+import org.matsim.facilities.ActivityFacility;
 import org.matsim.testcases.MatsimTestUtils;
 
 import java.io.IOException;
@@ -281,6 +282,125 @@ public class PersonBasedAccessibilityTest {
 		Assertions.assertTrue(cause.getMessage().contains("does not support Geoserver/QGis output"), cause.getMessage());
 	}
 
+	@Test
+	void testPersonBasedWithFacilityListenerFailsEarly() {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.teleportedWalk);
+		final Scenario scenario = createTestScenario(config);
+		addPerson(scenario, 100, 100, "a", 30);
+
+		Controler controler = new Controler(scenario);
+		AccessibilityModule module = new AccessibilityModule();
+		module.addFacilityDataExchangeListener(new FacilityDataExchangeInterface() {
+			@Override
+			public void setFacilityAccessibilities(ActivityFacility measurePoint, Double timeOfDay, String mode, double accessibility) {
+			}
+
+			@Override
+			public void finish() {
+			}
+		});
+		controler.addOverridingModule(module);
+
+		Throwable cause = findIllegalArgumentException(Assertions.assertThrows(Exception.class, controler::run));
+		Assertions.assertTrue(cause.getMessage().contains("personBased=true requires all data listeners to implement PersonDataExchangeInterface"),
+			cause.getMessage());
+	}
+
+	@Test
+	void testGridWithPersonListenerFailsEarly() {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.teleportedWalk);
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setPersonBased(false);
+		final Scenario scenario = createTestScenario(config);
+		addPerson(scenario, 100, 100, "a", 30);
+
+		Controler controler = new Controler(scenario);
+		AccessibilityModule module = new AccessibilityModule();
+		module.addFacilityDataExchangeListener(new PersonBasedResultsComparator());
+		controler.addOverridingModule(module);
+
+		Throwable cause = findIllegalArgumentException(Assertions.assertThrows(Exception.class, controler::run));
+		Assertions.assertTrue(cause.getMessage().contains("personBased=false requires all data listeners to implement FacilityDataExchangeInterface"),
+			cause.getMessage());
+	}
+
+	@Test
+	void testPersonsWithoutHomeAreSkipped() throws IOException {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.freespeed);
+		final Scenario scenario = createTestScenario(config);
+		addGridCentroidPersons(scenario);
+		addPersonWithoutHome(scenario, "homeless1");
+		addPersonWithoutHome(scenario, "homeless2");
+
+		Map<String, Double> freespeed = valuesForMode(runFromEvents(scenario, null), FREESPEED);
+
+		Assertions.assertEquals(Set.of("testPerson_west1", "testPerson_west2", "testPerson_eastSouth", "testPerson_eastNorth"), freespeed.keySet());
+		Assertions.assertEquals(FREESPEED_X50, freespeed.get("testPerson_west1"), MatsimTestUtils.EPSILON);
+		Assertions.assertEquals(FREESPEED_X150, freespeed.get("testPerson_eastNorth"), MatsimTestUtils.EPSILON);
+
+		List<String> lines = readCsv();
+		Assertions.assertEquals(5, lines.size(), "header and one row per person with a home");
+		Assertions.assertTrue(lines.stream().noneMatch(line -> line.startsWith("testPerson_homeless")));
+	}
+
+	@Test
+	void testNoPersonWithHomeFails() {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.teleportedWalk);
+		final Scenario scenario = createTestScenario(config);
+		addPersonWithoutHome(scenario, "homeless1");
+		addPersonWithoutHome(scenario, "homeless2");
+
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new AccessibilityModule());
+
+		Throwable cause = findIllegalArgumentException(Assertions.assertThrows(Exception.class, controler::run));
+		Assertions.assertTrue(cause.getMessage().contains("none of the 2 persons has the attributes home_x and home_y"), cause.getMessage());
+	}
+
+	@Test
+	void testNonNumericHomeFails() {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.teleportedWalk);
+		final Scenario scenario = createTestScenario(config);
+		addPerson(scenario, 100, 100, "a", 30);
+		addPersonWithoutHome(scenario, "textHome");
+		Person textHome = scenario.getPopulation().getPersons().get(Id.createPersonId("testPerson_textHome"));
+		textHome.getAttributes().putAttribute("home_x", "100");
+		textHome.getAttributes().putAttribute("home_y", "100");
+
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new AccessibilityModule());
+
+		Throwable cause = findIllegalArgumentException(Assertions.assertThrows(Exception.class, controler::run));
+		Assertions.assertTrue(cause.getMessage().startsWith("Person testPerson_textHome needs numeric attributes home_x and home_y"), cause.getMessage());
+	}
+
+	/**
+	 * fromPopulation without personBased: the usual measure-point CSV (id, coordinates, time), with one row per person's home,
+	 * also where several persons share a home.
+	 */
+	@Test
+	void testFromPopulationWithoutPersonBased() throws IOException {
+		final Config config = createPersonBasedConfig(Modes4Accessibility.freespeed);
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setPersonBased(false);
+		final Scenario scenario = createTestScenario(config);
+		addGridCentroidPersons(scenario);
+
+		final String eventsFile = utils.getPackageInputDirectory() + "TinyAccessibilityTest/output_events.xml.gz";
+		new AccessibilityFromEvents.Builder(scenario, eventsFile).build().run();
+
+		List<String> lines = readCsv();
+		Assertions.assertEquals("id,xcoord,ycoord,time,freespeed_accessibility", lines.get(0));
+		// sorted by y, then x, then id
+		Assertions.assertEquals(List.of(
+			"testPerson_west1,50.0,50.0", "testPerson_west2,50.0,50.0", "testPerson_eastSouth,150.0,50.0", "testPerson_eastNorth,150.0,150.0"),
+			lines.stream().skip(1).map(line -> String.join(",", Arrays.asList(line.split(",")).subList(0, 3))).toList());
+		for (String line : lines.subList(1, lines.size())) {
+			String[] fields = line.split(",");
+			double expected = Double.parseDouble(fields[1]) == 50. ? FREESPEED_X50 : FREESPEED_X150;
+			Assertions.assertEquals(28800., Double.parseDouble(fields[3]), MatsimTestUtils.EPSILON, line);
+			Assertions.assertEquals(expected, Double.parseDouble(fields[4]), MatsimTestUtils.EPSILON, line);
+		}
+	}
+
 	// ---- helpers ----
 
 	private static Throwable findIllegalArgumentException(Exception exception) {
@@ -398,6 +518,15 @@ public class PersonBasedAccessibilityTest {
 		person.getAttributes().putAttribute("age", age);
 		Plan plan = scenario.getPopulation().getFactory().createPlan();
 		plan.addActivity(scenario.getPopulation().getFactory().createActivityFromCoord("home", new Coord(homeX, homeY)));
+		person.addPlan(plan);
+		person.setSelectedPlan(plan);
+		scenario.getPopulation().addPerson(person);
+	}
+
+	private static void addPersonWithoutHome(Scenario scenario, String personId) {
+		Person person = scenario.getPopulation().getFactory().createPerson(Id.createPersonId("testPerson_" + personId));
+		Plan plan = scenario.getPopulation().getFactory().createPlan();
+		plan.addActivity(scenario.getPopulation().getFactory().createActivityFromCoord("home", new Coord(100, 100)));
 		person.addPlan(plan);
 		person.setSelectedPlan(plan);
 		scenario.getPopulation().addPerson(person);

@@ -31,7 +31,6 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Person;
-import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.accessibility.utils.AggregationObject;
 import org.matsim.contrib.accessibility.utils.ProgressBar;
 import org.matsim.core.config.Config;
@@ -52,7 +51,6 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 	private static final Logger LOG = LogManager.getLogger(AccessibilityComputationShutdownListener.class);
 
     private final ActivityFacilities measuringPoints;
-	private final Scenario scenario;
 	private final ActivityFacilities opportunities;
 
 	private final String outputDirectory;
@@ -72,8 +70,6 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 	    this.opportunities = opportunities;
 
 		this.outputDirectory = outputDirectory;
-
-		this.scenario = scenario;
 
 		this.config = scenario.getConfig();
 
@@ -104,12 +100,10 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		}
 
 		LOG.info("Initializing accessibility computation...");
-
-		if(acg.isPersonBased()){
+		if (acg.isPersonBased()) {
 			accessibilityAggregator = new AccessibilityAggregatorPersonBased();
-		}else {
+		} else {
 			accessibilityAggregator = new AccessibilityAggregator();
-
 		}
 		addFacilityDataExchangeListener(accessibilityAggregator);
 
@@ -122,35 +116,14 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		computeAccessibilities(acg.getTimeOfDay(), opportunities);
 		LOG.info("Finished computing accessibilities.");
 
-		if(acg.isPersonBased()){
+		if (acg.isPersonBased()) {
 			writeCSVFilePersonBased(outputDirectory);
-		}else {
+		} else {
 			writeCSVFile(outputDirectory);
 		}
 		writePoiFile(outputDirectory);
 		writeConfigUsedForAccessibilityComputation(outputDirectory, config);
 
-	}
-
-	private void writePoiFile(String outputDirectory) {
-		LOG.info("Start writing POI output to " + outputDirectory + ".");
-
-		final CSVWriter writer = new CSVWriter(outputDirectory + "/" + CSVWriter.POI_FILE_NAME ) ;
-
-		// Write header
-//		writer.writeField(Labels.ID);
-		writer.writeField(Labels.X_COORDINATE);
-		writer.writeField(Labels.Y_COORDINATE);
-		writer.writeNewLine();
-
-		opportunities.getFacilities().values().forEach(facility -> {
-			writer.writeField(facility.getCoord().getX());
-			writer.writeField(facility.getCoord().getY());
-			writer.writeNewLine();
-		});
-
-		writer.close() ;
-		LOG.info("Finished writing POI output to " + outputDirectory + ".");
 	}
 
 
@@ -250,15 +223,41 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
                     throw new IllegalArgumentException("No valid accessibility measure type chosen.");
                 }
 
+				// Person-based runs report to person listeners, all others to facility listeners. Listeners of the
+				// other kind are rejected when the AccessibilityModule is set up.
+				Person person = acg.isPersonBased() ? (Person) origin.getAttributes().getAttribute("person") : null;
 				for (DataExchangeInterface zoneDataExchangeInterface : this.zoneDataExchangeListeners) {
-					if(acg.isPersonBased()){
-						((PersonDataExchangeInterface) zoneDataExchangeInterface).setPersonAccessibilities((Person) origin.getAttributes().getAttribute("person"), departureTime, mode, accessibility);
-					} else {
-						((FacilityDataExchangeInterface) zoneDataExchangeInterface).setFacilityAccessibilities(origin, departureTime, mode, accessibility);
+					if (acg.isPersonBased()) {
+						if (zoneDataExchangeInterface instanceof PersonDataExchangeInterface personListener) {
+							personListener.setPersonAccessibilities(person, departureTime, mode, accessibility);
+						}
+					} else if (zoneDataExchangeInterface instanceof FacilityDataExchangeInterface facilityListener) {
+						facilityListener.setFacilityAccessibilities(origin, departureTime, mode, accessibility);
 					}
 				}
 			}
 		}
+	}
+
+	private void writePoiFile(String outputDirectory) {
+		LOG.info("Start writing POI output to " + outputDirectory + ".");
+
+		final CSVWriter writer = new CSVWriter(outputDirectory + "/" + CSVWriter.POI_FILE_NAME ) ;
+
+		// Write header
+//		writer.writeField(Labels.ID);
+		writer.writeField(Labels.X_COORDINATE);
+		writer.writeField(Labels.Y_COORDINATE);
+		writer.writeNewLine();
+
+		opportunities.getFacilities().values().forEach(facility -> {
+			writer.writeField(facility.getCoord().getX());
+			writer.writeField(facility.getCoord().getY());
+			writer.writeNewLine();
+		});
+
+		writer.close() ;
+		LOG.info("Finished writing POI output to " + outputDirectory + ".");
 	}
 
 	private void writeConfigUsedForAccessibilityComputation(String adaptedOutputDirectory, Config config) {
@@ -321,42 +320,26 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 
 		// Write header
 		writer.writeField(Labels.ID);
-//		writer.writeField(Labels.X_COORDINATE);
-//		writer.writeField(Labels.Y_COORDINATE);
 		writer.writeField(Labels.TIME);
 		for (String mode : getModes() ) {
 			writer.writeField(mode + "_accessibility");
-		}
-		for (ActivityFacilities additionalDataFacilities : this.additionalFacilityData) { // Iterate over all additional data collections
-			String additionalDataName = additionalDataFacilities.getName();
-			writer.writeField(additionalDataName);
 		}
 		writer.writeNewLine();
 
 		// Write data, sorted by person id and time, so that the output does not depend on (parallel) computation order
 		List<Tuple<Person, Double>> keys = new ArrayList<>(accessibilitiesMap.keySet());
-		keys.sort(Comparator.comparing((Tuple<Person, Double> t) -> t.getFirst().getId()).thenComparing(Tuple::getSecond));
+		keys.sort(Comparator.comparing((Tuple<Person, Double> t) -> t.getFirst().getId())
+			.thenComparing(Tuple::getSecond, Comparator.nullsFirst(Comparator.naturalOrder())));
 		for (Tuple<Person, Double> tuple : keys) {
 			Person person = tuple.getFirst();
 			writer.writeField(person.getId().toString());
-//			writer.writeField(facility.getCoord().getX());
-//			writer.writeField(facility.getCoord().getY());
 			writer.writeField(tuple.getSecond());
 
 			for (String mode : getModes() ) {
 				// Defaulting to NaN allows accessibility calculations to be skipped for certain time slices for certain modes
 				final double value = accessibilitiesMap.get(tuple).getOrDefault(mode, Double.NaN);
-				if (!Double.isNaN(value)) {
-					writer.writeField(value);
-				} else {
-					writer.writeField(Double.NaN);
-				}
+				writer.writeField(value);
 			}
-//			for (ActivityFacilities additionalDataFacilities : this.additionalFacilityData) { // Again: Iterate over all additional data collections
-//				String additionalDataName = additionalDataFacilities.getName();
-//				int value = (int) facility.getAttributes().getAttribute(additionalDataName);
-//				writer.writeField(value);
-//			}
 			writer.writeNewLine();
 		}
 		writer.close() ;
@@ -376,6 +359,10 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 	}
 
 
+	/**
+	 * Adds a listener for the computed accessibilities. Despite the name, this also takes a {@link PersonDataExchangeInterface}
+	 * for person-based runs ({@link AccessibilityConfigGroup#isPersonBased()}).
+	 */
 	public void addFacilityDataExchangeListener(DataExchangeInterface listener){
 		this.zoneDataExchangeListeners.add(listener);
 	}

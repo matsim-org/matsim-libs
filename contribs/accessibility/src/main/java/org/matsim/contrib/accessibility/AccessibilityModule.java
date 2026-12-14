@@ -48,7 +48,11 @@ import org.matsim.core.router.costcalculators.TravelDisutilityFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
-import org.matsim.facilities.*;
+import org.matsim.facilities.ActivityFacilities;
+import org.matsim.facilities.ActivityFacilitiesImpl;
+import org.matsim.facilities.ActivityFacility;
+import org.matsim.facilities.FacilitiesUtils;
+import org.matsim.facilities.MatsimFacilitiesReader;
 
 import com.google.inject.Provider;
 import java.util.*;
@@ -85,6 +89,11 @@ public final class AccessibilityModule extends AbstractModule {
 		this.createQGisOutput = createQGisOutput;
 	}
 
+	/**
+	 * Adds a listener for the computed accessibilities. Despite the name, this also takes a {@link PersonDataExchangeInterface}:
+	 * with {@link AccessibilityConfigGroup#isPersonBased()} all listeners must be {@link PersonDataExchangeInterface}s, otherwise
+	 * all must be {@link FacilityDataExchangeInterface}s.
+	 */
 	public final void addFacilityDataExchangeListener(DataExchangeInterface listener) {
 		this.dataListeners.add(listener) ;
 	}
@@ -148,6 +157,16 @@ public final class AccessibilityModule extends AbstractModule {
 				throw new IllegalArgumentException("Person-based accessibility (personBased=true or areaOfAccessibilityComputation=fromPopulation) " +
 					"does not support Geoserver/QGis output or additional facility data, since there are no measure-point geometries.");
 			}
+			for (DataExchangeInterface listener : dataListeners) {
+				if (acg.isPersonBased() && !(listener instanceof PersonDataExchangeInterface)) {
+					throw new IllegalArgumentException("personBased=true requires all data listeners to implement PersonDataExchangeInterface, but "
+						+ listener.getClass().getName() + " does not.");
+				}
+				if (!acg.isPersonBased() && !(listener instanceof FacilityDataExchangeInterface)) {
+					throw new IllegalArgumentException("personBased=false requires all data listeners to implement FacilityDataExchangeInterface, but "
+						+ listener.getClass().getName() + " does not.");
+				}
+			}
 
 			if (acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromShapeFile) {
 				Geometry boundary = GridUtils.getBoundary(acg.getShapeFileCellBasedAccessibility());
@@ -187,9 +206,14 @@ public final class AccessibilityModule extends AbstractModule {
 				boundingBox = BoundingBox.createBoundingBox(acg.getBoundingBoxLeft(), acg.getBoundingBoxBottom(), acg.getBoundingBoxRight(), acg.getBoundingBoxTop());
 				measuringPoints = FacilitiesUtils.createActivityFacilities();
 
+				List<Id<Person>> skippedPersons = new ArrayList<>();
 				for (Person person : scenario.getPopulation().getPersons().values()) {
 					Object homeXAttr = person.getAttributes().getAttribute("home_x");
 					Object homeYAttr = person.getAttributes().getAttribute("home_y");
+					if (homeXAttr == null || homeYAttr == null) {
+						skippedPersons.add(person.getId());
+						continue;
+					}
 					if (!(homeXAttr instanceof Number) || !(homeYAttr instanceof Number)) {
 						throw new IllegalArgumentException("Person " + person.getId() + " needs numeric attributes home_x and home_y " +
 							"when areaOfAccessibilityComputation=fromPopulation (found home_x=" + homeXAttr + ", home_y=" + homeYAttr + ").");
@@ -206,6 +230,16 @@ public final class AccessibilityModule extends AbstractModule {
 
 					measuringPoints.addActivityFacility(facility);
 				}
+				if (measuringPoints.getFacilities().isEmpty()) {
+					throw new IllegalArgumentException("areaOfAccessibilityComputation=fromPopulation, but none of the "
+						+ skippedPersons.size() + " persons has the attributes home_x and home_y.");
+				}
+				if (!skippedPersons.isEmpty()) {
+					LOG.warn("Skipped " + skippedPersons.size() + " of " + scenario.getPopulation().getPersons().size()
+						+ " persons without attributes home_x and home_y; no accessibility is computed for them. First ids: "
+						+ skippedPersons.subList(0, Math.min(10, skippedPersons.size())));
+				}
+				LOG.info("Using " + measuringPoints.getFacilities().size() + " home locations from the population as measuring points.");
 			} else { // This covers also the "fromNetwork" case
 				LOG.info("Using the boundary of the network file to determine the area for accessibility computation.");
 				LOG.warn("This can lead to memory issues when the network is large and/or the cell size is too fine!");

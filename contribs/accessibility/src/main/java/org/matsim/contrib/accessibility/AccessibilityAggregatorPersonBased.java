@@ -3,7 +3,7 @@
  *                                                                         *
  * *********************************************************************** *
  *                                                                         *
- * copyright       : (C) 2008 by the members listed in the COPYING,        *
+ * copyright       : (C) 2025 by the members listed in the COPYING,        *
  *                   LICENSE and WARRANTY file.                            *
  * email           : info at matsim dot org                                *
  *                                                                         *
@@ -18,22 +18,19 @@
  * *********************************************************************** */
 package org.matsim.contrib.accessibility;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.utils.collections.Tuple;
-import org.matsim.facilities.ActivityFacility;
 
-import java.util.*;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * @author dziemke
+ * Collects the accessibilities per (person, time of day) and mode for the CSV output of person-based runs.
+ *
+ * @author Jakob Rehmann
  */
 class AccessibilityAggregatorPersonBased implements PersonDataExchangeInterface {
-	private final Logger LOG = LogManager.getLogger(AccessibilityAggregatorPersonBased.class);
-
 	// ((Person, timeOfDay),(mode -> accessibility))
 	// Thread safe: with useParallelization=true, several threads report results concurrently.
 	private final Map<Tuple<Person, Double>, Map<String,Double>> accessibilitiesMap = new ConcurrentHashMap<>();
@@ -51,6 +48,4 @@ class AccessibilityAggregatorPersonBased implements PersonDataExchangeInterface 
 	public Map<Tuple<Person, Double>, Map<String,Double>> getAccessibilitiesMap() {
 		return accessibilitiesMap;
 	}
-
-
 }

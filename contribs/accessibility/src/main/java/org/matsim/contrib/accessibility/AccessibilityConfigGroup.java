@@ -80,23 +80,35 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
     private double boundingBoxBottom;
 
 	private boolean personBased = false;
+
+	/**
+	 * @return whether results are reported per person (one row per person and time of day, keyed by person id) instead of per
+	 * measure point. Requires {@link AreaOfAccesssibilityComputation#fromPopulation}.
+	 */
 	@StringGetter(PERSON_BASED)
 	public boolean isPersonBased(){
 		return this.personBased;
 	}
 
+	/**
+	 * @param personBased if true, results are reported per person (to {@link PersonDataExchangeInterface} listeners and as one
+	 * CSV row per person and time of day) instead of per measure point. Requires {@link AreaOfAccesssibilityComputation#fromPopulation}.
+	 */
 	@StringSetter(PERSON_BASED)
 	public void setPersonBased(boolean personBased){
 		this.personBased = personBased;
 	}
 
-
-
 	private Integer tileSize_m;
 	private String shapeFileCellBasedAccessibility;
 
 	private static final String AREA_OF_ACC_COMP = "areaOfAccessibilityComputation";
-	public enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject, fromPopulation}
+	public enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject,
+		/**
+		 * One measure point per person, at the coordinate given by the numeric person attributes {@code home_x} and {@code home_y}.
+		 * Persons without these attributes are skipped. Geoserver and QGis output and additional facility data are not supported.
+		 */
+		fromPopulation}
 	private AreaOfAccesssibilityComputation areaOfAccessibilityComputation = AreaOfAccesssibilityComputation.fromNetwork;
 	private Set<Modes4Accessibility> isComputingMode = EnumSet.noneOf(Modes4Accessibility.class);
 
@@ -166,7 +178,12 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 			stb.append(val.toString() ) ;
 			stb.append( " " ) ;
 		}
-		map.put(AREA_OF_ACC_COMP, "method to determine the area for which the accessibility will be computed; possible values: " + stb);
+		map.put(AREA_OF_ACC_COMP, "method to determine the area for which the accessibility will be computed; possible values: " + stb
+				+ "; fromPopulation uses one measure point per person at the numeric person attributes home_x/home_y (persons without them are skipped) "
+				+ "and does not support Geoserver/QGis output or additional facility data");
+
+		map.put(PERSON_BASED, "if true, accessibilities are reported per person (CSV rows keyed by person id instead of measure point id and coordinates). "
+				+ "Requires " + AREA_OF_ACC_COMP + "=" + AreaOfAccesssibilityComputation.fromPopulation + ".");
 
 		map.put(MEASURING_POINTS_FILE, "if the accibility is computed using the `fromFile` option, " +
 				"the this must be the file containing the measuring points' coordinates. ");
