@@ -19,6 +19,8 @@
 
 package org.matsim.analysis.pt.stats;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.*;
 import org.matsim.api.core.v01.events.handler.*;
@@ -58,6 +60,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	PersonLeavesVehicleEventHandler, PersonContinuesInVehicleEventHandler, LinkEnterEventHandler, TransitDriverStartsEventHandler, VehicleArrivesAtFacilityEventHandler,
 	VehicleDepartsAtFacilityEventHandler, PersonMoneyEventHandler {
 
+	private static final Logger log = LogManager.getLogger(PtStatsCollector.class);
+
 	private final Network network;
 	private final Vehicles transitVehicles;
 	private final AnalysisMainModeIdentifier mainModeIdentifier;
@@ -68,6 +72,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	private final Map<Id<Person>, VehicleState> vehicleByDriver = new HashMap<>();
 	private final Map<Id<Vehicle>, VehicleState> vehicles = new LinkedHashMap<>();
 	private final List<PtTripRecord> trips = new ArrayList<>();
+	private final Map<Anomaly, Integer> anomalyCounts = new EnumMap<>(Anomaly.class);
 	private double fareSum;
 	private double arrivalDelaySum;
 	private long arrivalDelayCount;
@@ -94,6 +99,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		vehicleByDriver.clear();
 		vehicles.clear();
 		trips.clear();
+		anomalyCounts.clear();
 		fareSum = 0;
 		arrivalDelaySum = 0;
 		arrivalDelayCount = 0;
@@ -101,8 +107,12 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		departureDelayCount = 0;
 	}
 
-	/** Call after the last event of the iteration. Trips still in progress are not included. */
+	/**
+	 * Call once after the last event of the iteration; it also logs the summary of skipped events. Trips still in progress
+	 * are not included.
+	 */
 	public PtStatsData getData() {
+		logAnomalySummary();
 		List<PtVehicleRecord> vehicleRecords = vehicles.values().stream().map(VehicleState::toRecord).toList();
 		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, new PtStatsData.Delays(arrivalDelaySum, arrivalDelayCount),
 			new PtStatsData.Delays(departureDelaySum, departureDelayCount));
@@ -176,12 +186,18 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 
 	@Override
 	public void handleEvent(AgentWaitingForPtEvent event) {
-		requireTrip(event.getPersonId(), event).waitStartTime = event.getTime();
+		TripState trip = tripOrNull(event.getPersonId(), event);
+		if (trip != null) {
+			trip.waitStartTime = event.getTime();
+		}
 	}
 
 	@Override
 	public void handleEvent(BoardingDeniedEvent event) {
-		requireTrip(event.getPersonId(), event).deniedBoardings++;
+		TripState trip = tripOrNull(event.getPersonId(), event);
+		if (trip != null) {
+			trip.deniedBoardings++;
+		}
 	}
 
 	@Override
@@ -190,7 +206,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		if (vehicle == null || vehicleByDriver.containsKey(event.getPersonId())) {
 			return; // not a transit vehicle, or its driver
 		}
-		TripState trip = requireTrip(event.getPersonId(), event);
+		TripState trip = tripOrNull(event.getPersonId(), event);
+		if (trip == null) {
+			return;
+		}
 		trip.boardings++;
 		trip.boardingTime = event.getTime();
 		trip.legDistance = 0;
@@ -203,7 +222,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	 */
 	@Override
 	public void handleEvent(PersonContinuesInVehicleEvent event) {
-		TripState trip = requireTrip(event.getPersonId(), event);
+		TripState trip = tripOrNull(event.getPersonId(), event);
+		if (trip == null) {
+			return;
+		}
 		trip.alight();
 		trip.board(vehicle(event.getVehicleId()));
 	}
@@ -214,9 +236,13 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		if (vehicle == null || vehicleByDriver.containsKey(event.getPersonId())) {
 			return;
 		}
-		TripState trip = requireTrip(event.getPersonId(), event);
+		TripState trip = tripOrNull(event.getPersonId(), event);
+		if (trip == null) {
+			return;
+		}
 		if (trip.vehicle != vehicle) {
-			throw new IllegalStateException(event.getPersonId() + " left transit vehicle " + event.getVehicleId() + " without being in it: " + event);
+			anomaly(Anomaly.LEFT_VEHICLE_NOT_IN_IT, event.getPersonId() + " left transit vehicle " + event.getVehicleId() + ": " + event);
+			return;
 		}
 		trip.alight();
 		trip.ptLegs.add(new PtLegRecord(trip.waitStartTime, trip.boardingTime, event.getTime(), trip.legDistance));
@@ -273,12 +299,42 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			completed ? trip.arrivalLinkId : null, completed, List.copyOf(trip.ptLegs), trip.boardings, trip.deniedBoardings));
 	}
 
-	private TripState requireTrip(Id<Person> personId, Event event) {
+	/** The person's trip in progress, or null after recording an {@link Anomaly#NO_TRIP_IN_PROGRESS}; the caller skips the event. */
+	private TripState tripOrNull(Id<Person> personId, Event event) {
 		TripState trip = tripsInProgress.get(personId);
 		if (trip == null) {
-			throw new IllegalStateException("No trip in progress for " + personId + " at " + event);
+			anomaly(Anomaly.NO_TRIP_IN_PROGRESS, personId + " at " + event);
 		}
 		return trip;
+	}
+
+	/** Counts the anomaly and logs only the first of each kind per iteration; the rest is in the summary. */
+	private void anomaly(Anomaly kind, String details) {
+		if (anomalyCounts.merge(kind, 1, Integer::sum) == 1) {
+			log.warn("PT stats skip events that do not fit the sequence of an iteration: {} ({}). Further ones of this kind are only counted.",
+				kind.description, details);
+		}
+	}
+
+	/** Events skipped as this kind of anomaly in the current iteration. */
+	int anomalyCount(Anomaly kind) {
+		return anomalyCounts.getOrDefault(kind, 0);
+	}
+
+	private void logAnomalySummary() {
+		anomalyCounts.forEach((kind, count) -> log.warn("PT stats skipped {} events in this iteration: {}", count, kind.description));
+	}
+
+	/** Events the collector cannot place and skips. */
+	enum Anomaly {
+		NO_TRIP_IN_PROGRESS("no trip in progress for the person"),
+		LEFT_VEHICLE_NOT_IN_IT("person left a transit vehicle without being in it");
+
+		final String description;
+
+		Anomaly(String description) {
+			this.description = description;
+		}
 	}
 
 	private static final class TripState {

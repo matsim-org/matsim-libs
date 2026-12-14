@@ -217,6 +217,39 @@ class PtStatsCollectorTest {
 	}
 
 	@Test
+	void eventsWithoutTripInProgress_areSkippedAndCounted() {
+		Id<Person> person = Id.createPersonId("lost");
+		startTransitDriver(0, "line");
+		process(
+			new BoardingDeniedEvent(10, person, BUS),
+			new BoardingDeniedEvent(20, person, BUS),
+			new PersonEntersVehicleEvent(30, person, BUS));
+
+		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.NO_TRIP_IN_PROGRESS)).isEqualTo(3);
+		assertThat(collector.getData().trips()).isEmpty();
+	}
+
+	@Test
+	void leavingVehicleWithoutBeingInIt_isSkippedAndCounted() {
+		Id<Person> passenger = Id.createPersonId("passenger");
+		startTransitDriver(0, "line");
+		process(
+			new PersonDepartureEvent(0, passenger, HOME, TransportMode.pt, TransportMode.pt),
+			new PersonLeavesVehicleEvent(10, passenger, BUS));
+
+		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.LEFT_VEHICLE_NOT_IN_IT)).isEqualTo(1);
+		assertThat(collector.getData().trips()).isEmpty();
+	}
+
+	@Test
+	void anomalyCounts_resetWithTheIteration() {
+		process(new BoardingDeniedEvent(10, Id.createPersonId("lost"), BUS));
+		collector.reset(1);
+
+		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.NO_TRIP_IN_PROGRESS)).isZero();
+	}
+
+	@Test
 	void fare_withConfiguredPartnerAndPtRefund_isNetOfRefund() {
 		collector = collectorWithFarePartners(Set.of("Deutschlandtarif", TransportMode.pt));
 		Id<Person> person = Id.createPersonId("p");
