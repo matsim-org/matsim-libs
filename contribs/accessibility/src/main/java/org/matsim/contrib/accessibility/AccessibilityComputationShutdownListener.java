@@ -53,16 +53,16 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 
     private final ActivityFacilities measuringPoints;
 	private final Scenario scenario;
-	private final ActivityFacilities opportunities;
+	private ActivityFacilities opportunities;
 
-	private final String outputDirectory;
+	private String outputDirectory;
 
 	private final Map<String, AccessibilityContributionCalculator> calculators = new LinkedHashMap<>();
 	private DataExchangeInterface accessibilityAggregator;
 	private final ArrayList<DataExchangeInterface> zoneDataExchangeListeners = new ArrayList<>();
 
-	private final Config config;
-	private final AccessibilityConfigGroup acg;
+	private Config config;
+	private AccessibilityConfigGroup acg;
 	private final ScoringConfigGroup cnScoringGroup;
 
 
@@ -80,16 +80,16 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		this.acg = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.GROUP_NAME, AccessibilityConfigGroup.class);
 		this.cnScoringGroup = scenario.getConfig().scoring();
 
-		if (cnScoringGroup.getOrCreateDefaultModeParams(TransportMode.car).getMarginalUtilityOfDistance() != 0.) {
+		if (cnScoringGroup.getOrCreateModeParams(TransportMode.car).getMarginalUtilityOfDistance() != 0.) {
 			LOG.error("Marginal utility of distance for car different from zero, but not used in accessibility computations");
 		}
-		if (cnScoringGroup.getOrCreateDefaultModeParams(TransportMode.pt).getMarginalUtilityOfDistance() != 0.) {
+		if (cnScoringGroup.getOrCreateModeParams(TransportMode.pt).getMarginalUtilityOfDistance() != 0.) {
 			LOG.error("Marginal utility of distance for pt different from zero, but not used in accessibility computations");
 		}
-		if (cnScoringGroup.getOrCreateDefaultModeParams(TransportMode.bike).getMonetaryDistanceRate() != 0.) {
+		if (cnScoringGroup.getOrCreateModeParams(TransportMode.bike).getMonetaryDistanceRate() != 0.) {
 			LOG.error("Monetary distance cost rate for bike different from zero, but not used in accessibility computations");
 		}
-		if (cnScoringGroup.getOrCreateDefaultModeParams(TransportMode.walk).getMonetaryDistanceRate() != 0.) {
+		if (cnScoringGroup.getOrCreateModeParams(TransportMode.walk).getMonetaryDistanceRate() != 0.) {
 			LOG.error("Monetary distance cost rate for walk different from zero, but not used in accessibility computations");
 		}
 	}
@@ -102,7 +102,12 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		if (event.isUnexpected()) {
 			return;
 		}
+//	// consider refactoring the rest of this class into the method process and  call this from the simwrapper (see kelheim emissions dashboard)
 
+//		process();
+//	}
+//
+//	public void process() {
 		LOG.info("Initializing accessibility computation...");
 
 		if(acg.isPersonBased()){
@@ -119,7 +124,9 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		}
 
 		LOG.info("Start computing accessibilities.");
+//		for (double timeOfDay : acg.getTimeOfDay()) {
 		computeAccessibilities(acg.getTimeOfDay(), opportunities);
+//		}
 		LOG.info("Finished computing accessibilities.");
 
 		if(acg.isPersonBased()){
@@ -165,7 +172,10 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 				Map<Id<? extends BasicLocation>, ArrayList<ActivityFacility>> aggregatedOrigins = calculator.getAggregatedMeasurePoints();
 				Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities = calculator.getAgregatedOpportunities();
 
-				Collection<Id<? extends BasicLocation>> aggregatedOriginIds = new LinkedList<>(aggregatedOrigins.keySet());
+				Collection<Id<? extends BasicLocation>> aggregatedOriginIds = new LinkedList<>();
+				for (Id<? extends BasicLocation> nodeId : aggregatedOrigins.keySet()) {
+					aggregatedOriginIds.add(nodeId);
+				}
 
 				LOG.info("Iterating over all aggregated measuring points...");
 
@@ -184,7 +194,9 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 					for (final List<Id<? extends BasicLocation>> partition : partitions) {
 						tasks.add(() -> {
 							try {
+
 								compute(mode, departureTime, aggregatedOpportunities, aggregatedOrigins, partition, progressBar);
+
 							} catch (Exception e) {
 								throw new RuntimeException(e);
 							}
@@ -196,21 +208,26 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 						for (Future<Void> future : futures) {
 							future.get();
 						}
-					} catch (InterruptedException | ExecutionException e) {
+					} catch (InterruptedException e) {
+						throw new RuntimeException(e);
+					} catch (ExecutionException e) {
 						throw new RuntimeException(e);
 					}
 					service.shutdown();
 				} else {
 					LOG.info("Performing the computation without parallelization.");
 					ProgressBar progressBar = new ProgressBar(aggregatedOrigins.size());
-					compute(mode, departureTime, aggregatedOpportunities, aggregatedOrigins, aggregatedOriginIds, progressBar);
-				}
 
+					compute(mode, departureTime, aggregatedOpportunities, aggregatedOrigins, aggregatedOriginIds, progressBar);				}
+
+//				if (!mode.equals(Modes4Accessibility.pt.toString())) {
+//					break; //todo need to do something with this???
+//				}
 			}
-			calculators.get(mode).finish();
-			for (DataExchangeInterface zoneDataExchangeInterface : this.zoneDataExchangeListeners) {
-				zoneDataExchangeInterface.finish();
-			}
+		}
+
+		for (DataExchangeInterface zoneDataExchangeInterface : this.zoneDataExchangeListeners) {
+			zoneDataExchangeInterface.finish();
 		}
 	}
 
@@ -300,7 +317,11 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 			for (String mode : getModes() ) {
 				// Defaulting to NaN allows accessibility calculations to be skipped for certain time slices for certain modes
 				final double value = accessibilitiesMap.get(tuple).getOrDefault(mode, Double.NaN);
-				writer.writeField(value);
+				if (!Double.isNaN(value)) {
+					writer.writeField(value);
+				} else {
+					writer.writeField(Double.NaN);
+				}
 			}
 			for (ActivityFacilities additionalDataFacilities : this.additionalFacilityData) { // Again: Iterate over all additional data collections
 				String additionalDataName = additionalDataFacilities.getName();

@@ -1,0 +1,1019 @@
+---
+title: "xxx"
+output: html_document
+date: "2026-11-23"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+library(tidyverse)
+```
+
+```{r}
+acts_raw <- read_delim(
+  pipe("zstd -dc ~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/10pct-v6.4/berlin-autofrei-v6.4-baseCaseCtdExtended-10pct/berlin-v6.4.output_activities.csv.zst"),
+  delim = ";"
+)
+
+acts_raw |> filter(str_starts(person,"berlin")) |> separate_wider_regex(activity_type, c(act = ".*","_",typical_duration=".*"),cols_remove=FALSE) |> mutate(typical_duration = as.numeric(typical_duration)) |> 
+group_by(act) |> summarise(n = n(), typical_duration = sum(typical_duration)) |> filter(act!="home") |> ungroup() |> mutate(typical_duration_share = typical_duration/sum(typical_duration)) |> pull(typical_duration_share)
+```
+
+
+# Combined accessibility over MATSim facility types
+
+One accessibility value per person across all 12 facility activity types,
+weighted by the share of time the population spends at each activity
+(`typical_duration_share` above):
+combined = Σ w_a · logSum_a, so Δcombined = Σ w_a · Δ_a.
+The weights are renormalised over the analysed types (home and types without
+an accessibility run are left out). Plots and maps follow `analysis.R`.
+
+```{r combined-setup}
+library(sf)
+
+# per-type accessibility results from the cluster (experiment 2026-11-23b-matsim-facs)
+facs_dir   <- path.expand("~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-23b-matsim-facs")
+result_dir <- file.path(facs_dir, "results", "20261123-190318-WE9sAp")
+output_dir <- file.path(facs_dir, "output", "combined-duration-weighted")
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# activities file for the duration shares: the 10pct base run, as in the
+# chunk above; falls back to the 1pct baseCtd run if it is not on disk
+activity_files <- path.expand(c(
+  "~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/10pct-v6.4/berlin-autofrei-v6.4-baseCaseCtdExtended-10pct/berlin-v6.4.output_activities.csv.zst",
+  "~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/1pct-v6.4/berlin-autofrei-v6.4-baseCtd/berlin-v6.4.output_activities.csv.gz"
+))
+
+shape_dir <- path.expand("~/git/matsim-libs/contribs/accessibility/src/main/R/THESIS/input/berlin_shapefiles")
+berlin_only <- TRUE  # keep only people whose homes are inside Berlin
+beta <- 1
+
+facility_labels <- c(
+  work = "Work", work_business = "Work (business)", leisure = "Leisure",
+  dining = "Dining", shop_daily = "Shopping (daily)", shop_other = "Shopping (other)",
+  personal_business = "Personal business", edu_kiga = "Kindergarten",
+  edu_primary = "Primary school", edu_secondary = "Secondary school",
+  edu_higher = "Higher education", edu_other = "Other education"
+)
+activity_types <- intersect(names(facility_labels), list.dirs(file.path(result_dir, "base"), full.names = FALSE))
+
+# same income brackets as analysis.R
+income_breaks <- c(-Inf, 500, 900, 1500, 2000, 2600, 3000, 3600, 4600, Inf)
+income_labels <- c("500", "900", "1500", "2000", "2600", "3000", "3600", "4600", "5600")
+district_levels <- c("Mitte", "Friedrichshain-Kreuzberg", "Pankow", "Charlottenburg-Wilmersdorf",
+                     "Spandau", "Steglitz-Zehlendorf", "Tempelhof-Schöneberg", "Neukölln",
+                     "Treptow-Köpenick", "Marzahn-Hellersdorf", "Lichtenberg", "Reinickendorf")
+
+berlin_sf <- st_read(file.path(shape_dir, "Berlin_Bezirke.shp"), quiet = TRUE) |> st_transform(25832)
+ring_sf <- st_read(file.path(shape_dir, "Berlin_sbahn_ring.geojson"), quiet = TRUE)
+if (is.na(st_crs(ring_sf))) st_crs(ring_sf) <- 4326
+ring_sf <- st_transform(ring_sf, 25832)
+
+loc_files <- Sys.glob(file.path(result_dir, "base", "*", "locations.csv"))
+facilities <- map(loc_files, read_csv, show_col_types = FALSE,
+                  col_types = cols(id = col_character())) |>
+  list_rbind()
+
+n_distinct(facilities$id)                       # all unique facilities
+
+facilities |>                                   # only those inside Berlin
+  distinct(id, x, y) |>
+  st_as_sf(coords = c("x", "y"), crs = 25832) |>
+  st_filter(berlin_sf) |>
+  nrow()
+```
+
+```{r weights}
+activity_file <- Find(file.exists, activity_files)
+message("Duration shares from ", activity_file)
+
+act_con <- if (str_ends(activity_file, "\\.zst")) pipe(paste("zstd -dc", shQuote(activity_file))) else activity_file
+
+duration_shares <- read_delim(act_con, delim = ";", col_select = c(person, activity_type),
+                              col_types = cols(.default = col_character())) |>
+  filter(str_starts(person, "berlin")) |>
+  separate_wider_regex(activity_type, c(act = ".*", "_", typical_duration = ".*"), cols_remove = FALSE) |>
+  mutate(typical_duration = as.numeric(typical_duration)) |>
+  group_by(act) |>
+  summarise(n = n(), typical_duration = sum(typical_duration)) |>
+  filter(act != "home") |>
+  ungroup() |>
+  mutate(typical_duration_share = typical_duration / sum(typical_duration))
+
+weights <- duration_shares |>
+  filter(act %in% activity_types) |>
+  mutate(weight = typical_duration_share / sum(typical_duration_share)) |>
+  arrange(desc(weight))
+stopifnot(setequal(weights$act, activity_types))
+message("Analysed types cover ", round(100 * sum(weights$typical_duration_share), 1),
+        "% of non-home activity time")
+write_csv(weights, file.path(output_dir, "weights.csv"))
+weights
+```
+
+```{r per-type-accessibility}
+read_acc <- function(act, scenario, mode) {
+  read_csv(file.path(result_dir, scenario, act, paste0("pbAcc_", mode, "_", scenario, "_rawSum.csv")),
+           show_col_types = FALSE, col_types = cols(personId = col_character()))
+}
+
+# multimodal = log(walk + pt + car) per type; policy reuses base walk and pt
+per_type <- map(activity_types, function(act) {
+  read_acc(act, "base", "teleportedWalk") |>
+    select(personId, age, sex, income, homeX, homeY, walk = accessibility) |>
+    inner_join(read_acc(act, "base", "pt") |> select(personId, pt = accessibility), by = "personId") |>
+    inner_join(read_acc(act, "base", "car") |> select(personId, car_base = accessibility), by = "personId") |>
+    inner_join(read_acc(act, "policy", "car") |> select(personId, car_policy = accessibility), by = "personId") |>
+    transmute(
+      act, personId, age, sex, income, homeX, homeY,
+      mm_logSum_base    = log(walk + pt + car_base) / beta,
+      mm_logSum_policy  = log(walk + pt + car_policy) / beta,
+      car_logSum_base   = log(car_base) / beta,
+      car_logSum_policy = log(car_policy) / beta,
+      pt_logSum         = log(pt) / beta,
+      twalk_logSum      = log(walk) / beta
+    )
+}) |>
+  list_rbind() |>
+  mutate(mm_delta = mm_logSum_policy - mm_logSum_base,
+         car_delta = car_logSum_policy - car_logSum_base)
+```
+
+```{r combine}
+# only persons with a finite value for every type
+complete_persons <- per_type |>
+  group_by(personId) |>
+  summarise(ok = n() == length(activity_types) &&
+              all(is.finite(c(mm_logSum_base, mm_logSum_policy, car_logSum_base, car_logSum_policy,
+                              pt_logSum, twalk_logSum)))) |>
+  filter(ok) |>
+  pull(personId)
+
+df_comb <- per_type |>
+  filter(personId %in% complete_persons) |>
+  inner_join(select(weights, act, weight), by = "act") |>
+  group_by(personId, age, sex, income, homeX, homeY) |>
+  summarise(across(c(mm_logSum_base, mm_logSum_policy, car_logSum_base, car_logSum_policy,
+                     pt_logSum, twalk_logSum),
+                   ~ sum(weight * .x)), .groups = "drop") |>
+  mutate(
+    mm_delta  = mm_logSum_policy - mm_logSum_base,
+    car_delta = car_logSum_policy - car_logSum_base,
+    income_raw = as.numeric(income),
+    income = cut(income_raw, income_breaks, labels = income_labels, ordered_result = TRUE)
+  )
+
+# district, ring and Berlin filter from the home location (as in analysis.R)
+homes <- st_as_sf(df_comb, coords = c("homeX", "homeY"), crs = 25832, remove = FALSE)
+district_idx <- st_intersects(homes, berlin_sf)
+df_comb <- df_comb |>
+  mutate(
+    district = factor(berlin_sf$Gemeinde_n[map_int(district_idx, ~ .x[1])],
+                      levels = district_levels, ordered = TRUE),
+    within = if_else(lengths(st_intersects(homes, ring_sf)) > 0, "Within LEZ", "Outside LEZ")
+  )
+if (berlin_only) df_comb <- df_comb |> filter(lengths(district_idx) > 0)
+
+message("Combined accessibility for ", nrow(df_comb), " persons")
+write_csv(df_comb, file.path(output_dir, "acc_combined.csv"))
+```
+
+```{r summaries}
+summary_combined <- tibble(
+  measure        = c("Car", "Multimodal"),
+  base_mean      = c(mean(df_comb$car_logSum_base), mean(df_comb$mm_logSum_base)),
+  policy_mean    = c(mean(df_comb$car_logSum_policy), mean(df_comb$mm_logSum_policy)),
+  mean_delta     = c(mean(df_comb$car_delta), mean(df_comb$mm_delta)),
+  median_delta   = c(median(df_comb$car_delta), median(df_comb$mm_delta)),
+  sd_delta       = c(sd(df_comb$car_delta), sd(df_comb$mm_delta)),
+  worsened_pct   = 100 * c(mean(df_comb$car_delta < 0), mean(df_comb$mm_delta < 0))
+) |> mutate(across(where(is.numeric), ~ round(.x, 3)))
+write_csv(summary_combined, file.path(output_dir, "summary_accessibility.csv"))
+summary_combined
+
+summary_by_income <- df_comb |>
+  group_by(income) |>
+  summarise(population = n(), mean_delta = mean(mm_delta), median_delta = median(mm_delta),
+            sd_delta = sd(mm_delta), worsened_pct = 100 * mean(mm_delta < 0)) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+write_csv(summary_by_income, file.path(output_dir, "summary_accessibility_by_income.csv"))
+summary_by_income
+
+# how much each type contributes to the mean combined change (Berlin persons)
+contributions <- per_type |>
+  filter(personId %in% df_comb$personId) |>
+  group_by(act) |>
+  summarise(mean_mm_delta = mean(mm_delta), median_mm_delta = median(mm_delta),
+            worsened_pct = 100 * mean(mm_delta < 0)) |>
+  inner_join(select(weights, act, weight), by = "act") |>
+  mutate(weighted_mm_delta = weight * mean_mm_delta,
+         share_of_combined = weighted_mm_delta / sum(weighted_mm_delta),
+         label = facility_labels[act]) |>
+  arrange(weighted_mm_delta)
+write_csv(contributions, file.path(output_dir, "contributions_by_activity.csv"))
+contributions
+```
+
+```{r box-plots}
+theme_set(theme_minimal(base_size = 14))
+comb_title <- "Combined (duration-weighted)"
+
+box_by <- function(x, column, ylab, xlab) {
+  ggplot(df_comb, aes(.data[[x]], .data[[column]])) +
+    geom_boxplot(outlier.alpha = 0.3) +
+    stat_summary(fun = mean, geom = "point", shape = 23, fill = "white", size = 2.5) +
+    labs(x = xlab, y = ylab, title = comb_title)
+}
+mm_lab  <- "Multimodal accessibility change (utils)"
+car_lab <- "Car accessibility change (utils)"
+
+p <- box_by("income", "mm_delta", mm_lab, "Income group")
+ggsave(file.path(output_dir, "boxplot_mm_deltaacc_by_income.png"), p, dpi = 300, width = 8, height = 5, bg = "white")
+p_ring <- p + facet_grid(~within) + theme(axis.text.x = element_text(angle = 45, hjust = 1))
+ggsave(file.path(output_dir, "boxplot_mm_deltaacc_by_income_ring.png"), p_ring,
+       dpi = 300, width = 8, height = 5, bg = "white")
+ggsave(file.path(output_dir, "boxplot_car_deltaacc_by_income.png"),
+       box_by("income", "car_delta", car_lab, "Income group"), dpi = 300, width = 8, height = 5, bg = "white")
+ggsave(file.path(output_dir, "boxplot_car_deltaacc_by_income_ring.png"),
+       box_by("income", "car_delta", car_lab, "Income group") + facet_grid(~within) + theme(axis.text.x = element_text(angle = 45, hjust = 1)),
+       dpi = 300, width = 8, height = 5, bg = "white")
+ggsave(file.path(output_dir, "boxplot_mm_acc_by_district.png"),
+       box_by("district", "mm_delta", mm_lab, "District") + theme(axis.text.x = element_text(angle = 45, hjust = 1)),
+       dpi = 300, width = 10, height = 6, bg = "white")
+ggsave(file.path(output_dir, "boxplot_car_acc_by_district.png"),
+       box_by("district", "car_delta", car_lab, "District") + theme(axis.text.x = element_text(angle = 45, hjust = 1)),
+       dpi = 300, width = 10, height = 6, bg = "white")
+
+# median accessibility by income, mode & scenario (as in analysis.R, without
+# walking; PT is unchanged by the policy, so its Policy bar repeats Base)
+medianacc_by_income_mode_scenario <- df_comb |>
+  transmute(
+    income,
+    `Walk|Base` = twalk_logSum, `Walk|Policy` = twalk_logSum,
+    `Public transport|Base` = pt_logSum, `Public transport|Policy` = pt_logSum,
+    `Car|Base` = car_logSum_base, `Car|Policy` = car_logSum_policy,
+    `Multimodal|Base` = mm_logSum_base, `Multimodal|Policy` = mm_logSum_policy
+  ) |>
+  pivot_longer(-income, names_to = c("mode", "scenario"), names_sep = "\\|",
+               values_to = "accessibility") |>
+  mutate(mode = factor(mode, levels = c("Walk", "Public transport", "Car", "Multimodal")),
+         scenario = factor(scenario, levels = c("Base", "Policy"))) |>
+  group_by(scenario, income, mode) |>
+  summarise(median_accessibility = median(accessibility), .groups = "drop")
+write_csv(medianacc_by_income_mode_scenario,
+          file.path(output_dir, "median_accessibility_by_income_mode_scenario.csv"))
+
+bar_medianacc <- ggplot(medianacc_by_income_mode_scenario,
+                        aes(income, median_accessibility, fill = mode)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  facet_wrap(~ scenario, ncol = 1) +
+  labs(x = "Income group", y = "Median accessibility (utils)", fill = "Mode", title = comb_title)
+ggsave(file.path(output_dir, "bar_medianacc_by_income_mode_scenario.png"), bar_medianacc,
+       dpi = 300, width = 8, height = 5, bg = "white")
+bar_medianacc
+
+bar_contrib <- ggplot(contributions, aes(weighted_mm_delta, reorder(label, weighted_mm_delta))) +
+  geom_col(fill = "#b2182b") +
+  labs(x = "Contribution to mean combined Δ (weight × mean Δ, utils)", y = NULL, title = comb_title)
+ggsave(file.path(output_dir, "bar_contributions_by_activity.png"), bar_contrib, dpi = 300, width = 9, height = 5.5, bg = "white")
+p_ring
+```
+
+```{r maps}
+# same −3…3 bins and style as the person maps in analysis.R
+# label the outer edges of the open end bins as "< -limit" / "> limit"
+open_bin_labels <- function(colour_limit) {
+  function(x) {
+    out <- format(x, trim = TRUE)
+    out[x <= -colour_limit - 1] <- paste0("< ", -colour_limit)
+    out[x >=  colour_limit + 1] <- paste0("> ", colour_limit)
+    out
+  }
+}
+
+plot_delta_map <- function(column, mode_label, colour_limit = 3) {
+  bbox <- st_bbox(berlin_sf)
+  ggplot() +
+    geom_sf(data = berlin_sf, fill = "grey95", color = "grey60", linewidth = 0.3) +
+    geom_sf(data = ring_sf, fill = NA, color = "grey40", linetype = "dashed", linewidth = 0.4) +
+    geom_sf(data = st_as_sf(df_comb, coords = c("homeX", "homeY"), crs = 25832),
+            aes(color = .data[[column]]), size = 0.4, alpha = 0.7) +
+    scale_color_steps2(
+      low = "#b2182b", mid = "grey92", high = "#2166ac", midpoint = 0,
+      # open-ended end bins: everything below -colour_limit / above colour_limit
+      breaks = seq(-colour_limit, colour_limit, 1), limits = c(-colour_limit - 1, colour_limit + 1),
+      labels = open_bin_labels(colour_limit),
+      oob = scales::squish, name = "Δ accessibility\n(policy - base, utils)",
+      guide = guide_bins(show.limits = TRUE, override.aes = list(size = 3, alpha = 1))
+    ) +
+    coord_sf(xlim = c(bbox["xmin"], bbox["xmax"]), ylim = c(bbox["ymin"], bbox["ymax"])) +
+    labs(title = paste0(mode_label, " accessibility change: policy - base"),
+         subtitle = "Combined over activity types, weighted by time spent") +
+    theme_void() +
+    theme(plot.title = element_text(face = "bold", hjust = 0.5),
+          plot.subtitle = element_text(hjust = 0.5))
+}
+
+map_mm <- plot_delta_map("mm_delta", "Multimodal")
+ggsave(file.path(output_dir, "map_persons_mm_policy_minus_base.png"), map_mm, dpi = 300, width = 8, height = 6.5, bg = "white")
+ggsave(file.path(output_dir, "map_persons_car_policy_minus_base.png"), plot_delta_map("car_delta", "Car"),
+       dpi = 300, width = 8, height = 6.5, bg = "white")
+map_mm
+```
+
+```{r ecdf}
+ecdf_data <- df_comb |>
+  select(Base = mm_logSum_base, Policy = mm_logSum_policy) |>
+  pivot_longer(everything(), names_to = "scenario", values_to = "accessibility")
+ecdf_plot <- ggplot(ecdf_data, aes(accessibility, colour = scenario, linetype = scenario)) +
+  geom_hline(yintercept = c(0.1, 0.5, 0.9), colour = "grey80", linetype = "dotted") +
+  stat_ecdf(geom = "step", linewidth = 1) +
+  scale_colour_manual(values = c(Base = "#434343", Policy = "#2166ac")) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, 1)) +
+  coord_cartesian(xlim = c(quantile(ecdf_data$accessibility, 0.01), NA), expand = FALSE) +
+  labs(x = "Multimodal accessibility (utils)", y = "Cumulative share of persons",
+       colour = NULL, linetype = NULL, title = comb_title,
+       subtitle = "Walk + PT + car, weighted over activity types") +
+  theme(legend.position = "bottom")
+ggsave(file.path(output_dir, "ecdf_mm_base_vs_policy.png"), ecdf_plot, dpi = 300, width = 8, height = 6, bg = "white")
+ecdf_plot
+```
+
+# Comparison: combined facilities vs city center
+
+Side-by-side figures for the duration-weighted facility accessibility (above)
+and the accessibility of the city center (corner of Unter den Linden /
+Friedrichstraße). The city center results come from `analysis.R`: run it with
+`opportunities <- c("citycenter")` first, which writes `citycenter/acc.csv`.
+
+Changes (Δ, utils) are comparable and share one axis. Accessibility levels
+are not (one destination vs. thousands), so bar plot and ECDF keep their own
+axis per panel.
+
+```{r compare-setup}
+library(patchwork)
+
+# city center results from analysis.R; the newest acc.csv under this run is used
+citycenter_dir <- path.expand("~/public-svn/matsim/scenarios/countries/de/berlin/projects/autofrei/_dev/2026-11-25-citycenter")
+citycenter_file <- Sys.glob(file.path(citycenter_dir, "output", "*", "citycenter", "acc.csv"))
+citycenter_file <- citycenter_file[which.max(file.mtime(citycenter_file))]
+stopifnot(length(citycenter_file) == 1)
+message("City center results: ", citycenter_file)
+
+compare_dir <- file.path(output_dir, "compare-citycenter")
+dir.create(compare_dir, recursive = TRUE, showWarnings = FALSE)
+
+poi_names <- c("Everyday Facilities", "City Center")
+compare_cols <- c("personId", "income", "district", "within", "homeX", "homeY",
+                  "twalk_logSum", "pt_logSum", "car_logSum_base", "car_logSum_policy",
+                  "mm_logSum_base", "mm_logSum_policy", "car_delta", "mm_delta")
+
+citycenter <- read_csv(citycenter_file, show_col_types = FALSE,
+                       col_types = cols(personId = col_character(), income = col_character()))
+
+df_compare <- bind_rows(
+  `Everyday Facilities` = df_comb |> mutate(income = as.character(income)) |> select(any_of(compare_cols)),
+  `City Center`         = citycenter |> select(any_of(compare_cols)),
+  .id = "poi"
+) |>
+  mutate(
+    poi = factor(poi, levels = poi_names),
+    within = recode(within, "Within Ring" = "Within LEZ", "Outside Ring" = "Outside LEZ"),
+    income = factor(income, levels = income_labels, ordered = TRUE),
+    district = factor(district, levels = district_levels, ordered = TRUE)
+  )
+
+# income deciles (10 % = lowest tenth), from the raw income of the Berlin
+# persons in df_comb; the city center run uses the same persons
+decile_labels <- paste0(seq(10, 100, by = 10), "%")
+income_deciles <- df_comb |>
+  transmute(personId, income_raw, income_decile = ntile(income_raw, 10),
+            income_percentile = ntile(income_raw, 100))
+# six symmetric income groups for the one-page figure: the poorest and the
+# richest 10 %, then the quartiles in between (groups differ in size:
+# 10, 15, 25, 25, 15, 10 % of persons)
+group6_labels <- c("0-10%", "10-25%", "25-50%", "50-75%", "75-90%", "90-100%")
+df_compare <- df_compare |>
+  left_join(income_deciles, by = "personId") |>
+  mutate(
+    income_decile = factor(decile_labels[income_decile], levels = decile_labels),
+    income_group6 = cut(income_percentile, breaks = c(0, 10, 25, 50, 75, 90, 100),
+                        labels = group6_labels, ordered_result = TRUE)
+  )
+
+group6_bounds <- df_compare |>
+  filter(poi == poi_names[1], !is.na(income_group6)) |>
+  group_by(income_group6) |>
+  summarise(
+    persons     = n(),
+    mean_income = round(mean(income_raw)),
+    min_income  = min(income_raw),
+    max_income  = max(income_raw)
+  )
+write_csv(group6_bounds, file.path(compare_dir, "income_groups6.csv"))
+group6_bounds
+
+# income range per decile, for the caption (10 %, 50 % and 100 % values)
+decile_bounds <- income_deciles |>
+  group_by(income_decile) |>
+  summarise(persons = n(), mean_income = round(mean(income_raw)), min_income = min(income_raw), max_income = max(income_raw)) |>
+  mutate(income_decile = decile_labels[income_decile])
+write_csv(decile_bounds, file.path(compare_dir, "income_deciles.csv"))
+decile_bounds
+
+# persons in both: the two runs should use the same 10% sample (seed 4711)
+both <- intersect(df_comb$personId, citycenter$personId)
+message("Persons: combined ", nrow(df_comb), ", city center ", nrow(citycenter),
+        ", in both ", length(both))
+
+# one panel per POI, one legend; shared y for changes, own y for levels
+side_by_side <- function(make_plot, file, shared_y = TRUE, width = 12, height = 5.5) {
+  plots <- map(poi_names, function(p) make_plot(filter(df_compare, poi == p)) + labs(title = p))
+  plots[[2]] <- plots[[2]] + labs(y = NULL)
+  combined <- wrap_plots(plots, nrow = 1) + plot_layout(guides = "collect") &
+    theme(legend.position = "bottom")
+  if (shared_y) {
+    y_range <- range(unlist(map(plots, ~ layer_scales(.x)$y$range$range)), na.rm = TRUE)
+    combined <- combined & coord_cartesian(ylim = y_range)
+  }
+  ggsave(file.path(compare_dir, file), combined, dpi = 300, width = width, height = height, bg = "white")
+  combined
+}
+```
+
+```{r compare-summary}
+summary_compare <- df_compare |>
+  group_by(poi) |>
+  summarise(
+    persons = n(),
+    mm_mean_delta = mean(mm_delta, na.rm = TRUE), mm_median_delta = median(mm_delta, na.rm = TRUE),
+    mm_worsened_pct = 100 * mean(mm_delta < 0, na.rm = TRUE),
+    car_mean_delta = mean(car_delta, na.rm = TRUE), car_median_delta = median(car_delta, na.rm = TRUE)
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+write_csv(summary_compare, file.path(compare_dir, "summary_compare.csv"))
+summary_compare
+
+summary_compare_income <- df_compare |>
+  group_by(poi, income) |>
+  summarise(persons = n(), mm_mean_delta = mean(mm_delta, na.rm = TRUE),
+            mm_median_delta = median(mm_delta, na.rm = TRUE),
+            mm_worsened_pct = 100 * mean(mm_delta < 0, na.rm = TRUE), .groups = "drop") |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+write_csv(summary_compare_income, file.path(compare_dir, "summary_compare_by_income.csv"))
+```
+
+```{r compare-bar, fig.width = 12, fig.height = 8}
+# Rows 1-2: mean accessibility by income decile, mode & scenario (no walking;
+# PT is unchanged, so its policy repeats base). Row 3: box plot of the
+# per-person multimodal change policy - base, without outliers.
+# One figure per POI, with a column each for within and outside the LEZ.
+# Base and Policy share one y-axis; the change row has its own.
+scenario_rows <- c("Base (mean)", "Policy (mean)", "Policy \u2212 Base")
+
+# mode colours: PT and car as before (ggplot defaults), multimodal in grey,
+# the same grey as the boxes of the change row
+mode_colours <- c(`Public transport` = "#F8766D", Car = "#00BA38", Multimodal = "grey55")
+
+# rows: which of Base / Policy / Policy - Base to draw (all by default);
+# show_x = FALSE drops the x-axis labels (for stacked panels)
+bar_by_lez <- function(d, title = NULL, xvar = "income_decile", xlab = "Income decile",
+                       rows = scenario_rows, show_x = TRUE) {
+  d <- d |> mutate(x_group = .data[[xvar]])
+  means <- d |>
+    filter(!is.na(x_group), !is.na(within)) |>
+    transmute(
+      x_group, within,
+      `Public transport|Base` = pt_logSum, `Public transport|Policy` = pt_logSum,
+      `Car|Base` = car_logSum_base, `Car|Policy` = car_logSum_policy,
+      `Multimodal|Base` = mm_logSum_base, `Multimodal|Policy` = mm_logSum_policy
+    ) |>
+    pivot_longer(-c(x_group, within), names_to = c("mode", "scenario"),
+                 names_sep = "\\|", values_to = "acc") |>
+    group_by(scenario, within, x_group, mode) |>
+    summarise(mean_accessibility = mean(acc, na.rm = TRUE), .groups = "drop") |>
+    mutate(scenario = recode(scenario, Base = scenario_rows[1], Policy = scenario_rows[2]))
+
+  # box statistics of the multimodal change, computed here so that outliers
+  # are left out of both the plot and the y-axis range (whiskers = 1.5 IQR)
+  change_boxes <- d |>
+    filter(!is.na(x_group), !is.na(within), is.finite(mm_delta)) |>
+    group_by(within, x_group) |>
+    summarise(
+      lower = quantile(mm_delta, 0.25), middle = median(mm_delta),
+      upper = quantile(mm_delta, 0.75), mean = mean(mm_delta),
+      ymin = min(mm_delta[mm_delta >= lower - 1.5 * (upper - lower)]),
+      ymax = max(mm_delta[mm_delta <= upper + 1.5 * (upper - lower)]),
+      .groups = "drop"
+    ) |>
+    mutate(scenario = factor(scenario_rows[3], levels = scenario_rows))
+
+  # invisible points at the ends of the Base/Policy range, in both rows and
+  # both LEZ columns, so these four panels share one y-axis
+  level_range <- range(0, means$mean_accessibility, na.rm = TRUE)
+  shared_limits <- tibble(
+    scenario = factor(rep(scenario_rows[1:2], each = 2), levels = scenario_rows),
+    x_group = factor(levels(d$x_group)[1], levels = levels(d$x_group)),
+    mean_accessibility = rep(level_range, 2)
+  )
+
+  means <- filter(means, scenario %in% rows)
+  change_boxes <- filter(change_boxes, scenario %in% rows)
+  shared_limits <- filter(shared_limits, scenario %in% rows)
+
+  p <- means |>
+    mutate(mode = factor(mode, levels = c("Public transport", "Car", "Multimodal")),
+           scenario = factor(scenario, levels = scenario_rows)) |>
+    ggplot(aes(x_group, mean_accessibility, fill = mode)) +
+    geom_blank(data = shared_limits, inherit.aes = FALSE,
+               aes(x_group, mean_accessibility)) +
+    geom_hline(yintercept = 0, colour = "grey60") +
+    geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+    geom_boxplot(data = change_boxes, stat = "identity", inherit.aes = FALSE,
+                 aes(x = x_group, ymin = ymin, lower = lower, middle = middle,
+                     upper = upper, ymax = ymax),
+                 fill = mode_colours[["Multimodal"]], colour = "black", width = 0.6) +
+    geom_point(data = change_boxes, inherit.aes = FALSE, aes(x_group, mean),
+               shape = 23, fill = "white", size = 2) +
+    scale_fill_manual(values = mode_colours) +
+    facet_grid(scenario ~ within, scales = "free_y") +
+    labs(x = xlab, y = "Accessibility (utils)", fill = "Mode", title = title) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
+  if (!show_x) {
+    p <- p + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+                   axis.title.x = element_blank())
+  }
+  p
+}
+
+bar_files <- c(`Everyday Facilities` = "bar_meanacc_by_income_decile_mode_scenario_lez_everyday_facilities.png",
+               `City Center`         = "bar_meanacc_by_income_decile_mode_scenario_lez_city_center.png")
+for (p in poi_names) {
+  plot_p <- bar_by_lez(filter(df_compare, poi == p), p)
+  ggsave(file.path(compare_dir, bar_files[[p]]), plot_p, dpi = 300, width = 12, height = 8, bg = "white")
+  print(plot_p)
+}
+```
+
+```{r compare-box, fig.width = 16, fig.height = 5}
+box_compare <- function(column, ylab, ring = FALSE) {
+  function(d) {
+    p <- ggplot(d, aes(income, .data[[column]])) +
+      geom_boxplot(outlier.alpha = 0.3) +
+      stat_summary(fun = mean, geom = "point", shape = 23, fill = "white", size = 2.5) +
+      labs(x = "Income group", y = ylab) +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+    if (ring) p <- p + facet_grid(~ within)
+    p
+  }
+}
+side_by_side(box_compare("mm_delta", mm_lab), "boxplot_mm_deltaacc_by_income.png", width = 16, height = 5)
+side_by_side(box_compare("car_delta", car_lab), "boxplot_car_deltaacc_by_income.png", width = 16, height = 5)
+side_by_side(box_compare("mm_delta", mm_lab, ring = TRUE), "boxplot_mm_deltaacc_by_income_ring.png", width = 16, height = 5)
+side_by_side(box_compare("car_delta", car_lab, ring = TRUE), "boxplot_car_deltaacc_by_income_ring.png", width = 16, height = 5)
+```
+
+```{r compare-ecdf}
+ecdf_compare <- function(d) {
+  e <- d |>
+    select(Base = mm_logSum_base, Policy = mm_logSum_policy) |>
+    pivot_longer(everything(), names_to = "scenario", values_to = "accessibility") |>
+    filter(is.finite(accessibility))
+  ggplot(e, aes(accessibility, colour = scenario, linetype = scenario)) +
+    geom_hline(yintercept = c(0.1, 0.5, 0.9), colour = "grey80", linetype = "dotted") +
+    stat_ecdf(geom = "step", linewidth = 1) +
+    scale_colour_manual(values = c(Base = "#434343", Policy = "#2166ac")) +
+    scale_y_continuous(labels = scales::label_percent(), limits = c(0, 1)) +
+    coord_cartesian(xlim = c(quantile(e$accessibility, 0.01), NA), expand = FALSE) +
+    labs(x = "Multimodal accessibility (utils)", y = "Cumulative share of persons",
+         colour = NULL, linetype = NULL)
+}
+side_by_side(ecdf_compare, "ecdf_mm_base_vs_policy.png", shared_y = FALSE)
+```
+
+```{r compare-maps}
+# same bins as the single maps; one legend for both
+map_compare <- function(column, colour_limit = 3) {
+  function(d) {
+    bbox <- st_bbox(berlin_sf)
+    ggplot() +
+      geom_sf(data = berlin_sf, fill = "grey95", color = "grey60", linewidth = 0.3) +
+      geom_sf(data = st_as_sf(filter(d, is.finite(.data[[column]])),
+                              coords = c("homeX", "homeY"), crs = 25832),
+              aes(color = .data[[column]]), size = 0.15, alpha = 0.7) +
+      # ring on top of the points, so it stays visible in dense areas
+      geom_sf(data = ring_sf, fill = NA, color = "black", linetype = "dashed", linewidth = 0.8) +
+      scale_color_steps2(
+        low = "#b2182b", mid = "grey92", high = "#2166ac", midpoint = 0,
+        breaks = seq(-colour_limit, colour_limit, 1), limits = c(-colour_limit - 1, colour_limit + 1),
+        labels = open_bin_labels(colour_limit), oob = scales::squish,
+        name = "Δ accessibility\n(policy - base, utils)",
+        guide = guide_bins(show.limits = TRUE, override.aes = list(size = 3, alpha = 1))
+      ) +
+      coord_sf(xlim = c(bbox["xmin"], bbox["xmax"]), ylim = c(bbox["ymin"], bbox["ymax"])) +
+      theme_void() +
+      theme(plot.title = element_text(face = "bold", hjust = 0.5))
+  }
+}
+side_by_side(map_compare("mm_delta"), "map_persons_mm_policy_minus_base.png", shared_y = FALSE, height = 6)
+side_by_side(map_compare("car_delta"), "map_persons_car_policy_minus_base.png", shared_y = FALSE, height = 6)
+```
+
+# One-page figure: Everyday Facilities and City Center
+
+Four columns: the first two for Everyday Facilities, the last two for the City
+Center. Row 1: maps of the multimodal change. Row 2: ECDF (Everyday Facilities)
+and the zoomed-in person map (City Center, made with `save_persons_map()` in
+`utils/person_map_utils.R`). Rows 3-4: mean accessibility and change by income group,
+outside / within the LEZ. Each panel gets a label underneath.
+
+```{r page-figure, fig.width = 12, fig.height = 17}
+# --- inputs -----------------------------------------------------------------
+# zoomed-in City Center map saved by save_persons_map() (utils/person_map_utils.R)
+detail_map_png <- path.expand("~/steglitz_citycenter.png")
+# area shown in that map (same values as passed to save_persons_map)
+detail_center     <- c(793544, 5820541)   # S+U Rathaus Steglitz, EPSG:25832
+detail_half_width <- 1500   # east-west, metres (3 km wide)
+detail_half_height <- 1000  # north-south, metres (2 km tall)
+# City Center POI (Unter den Linden / Friedrichstraße)
+citycenter_xy <- c(797736.37, 5827608.85)
+# labels under the panels
+panel_labels <- paste0("(", 1:10, ")")
+# font for the whole figure; if Times New Roman is not installed, use
+# "Liberation Serif" (same letter widths) or "serif"
+page_font <- "Times New Roman"
+font_theme <- theme(text = element_text(family = page_font))
+# colour of the study-area box (Berlin map) and the zoomed-in map frame
+box_colour <- "#9966CC"
+# colour bins of the zoomed-in map: -detail_limit ... detail_limit in steps of
+# detail_step, with open-ended bins beyond
+detail_limit <- 1
+detail_step  <- 0.25
+
+# --- helpers ------------------------------------------------------------------
+# the north-up rectangle of the zoomed-in map (Web Mercator, real metres)
+detail_square <- local({
+  pt  <- st_sfc(st_point(detail_center), crs = 25832)
+  lat <- st_coordinates(st_transform(pt, 4326))[2]
+  c3857 <- st_coordinates(st_transform(pt, 3857))
+  scale <- 1 / cos(lat * pi / 180)
+  hw <- detail_half_width * scale
+  hh <- detail_half_height * scale
+  st_as_sfc(st_bbox(c(xmin = c3857[1] - hw, ymin = c3857[2] - hh,
+                      xmax = c3857[1] + hw, ymax = c3857[2] + hh), crs = st_crs(3857)))
+})
+
+# the same area as a box on the (UTM) City Center map: the UTM rectangle
+# enclosing it, so it is straight on that map
+detail_box <- st_as_sfc(st_bbox(st_transform(detail_square, 25832)))
+
+panel_label <- function(label) labs(caption = label)
+label_theme <- theme(plot.caption = element_text(hjust = 0.5, size = 16, face = "bold"),
+                     plot.caption.position = "plot")
+title_theme <- theme(plot.title = element_text(size = 18, face = "plain", hjust = 0.5))
+
+# --- panels -----------------------------------------------------------------
+ef <- filter(df_compare, poi == poi_names[1])
+cc <- filter(df_compare, poi == poi_names[2])
+
+p_map_ef <- map_compare("mm_delta")(ef) +
+  panel_label(panel_labels[1]) + label_theme + font_theme
+
+# shared Δ legend of the two Berlin maps, placed between them (see layout)
+legend_grob <- function(p) {
+  g <- ggplotGrob(p)
+  boxes <- g$grobs[grep("^guide-box", g$layout$name)]
+  boxes[[which(!vapply(boxes, inherits, logical(1), "zeroGrob"))[1]]]
+}
+map_legend <- wrap_elements(full = legend_grob(p_map_ef))
+p_map_ef <- p_map_ef + theme(legend.position = "none")
+
+p_map_cc <- map_compare("mm_delta")(cc) +
+  geom_sf(data = st_sfc(st_point(citycenter_xy), crs = 25832),
+          shape = 21, fill = "white", colour = "black", size = 2.4, stroke = 0.8) +
+  geom_sf(data = detail_box, fill = NA, colour = box_colour, linewidth = 1.4) +
+  coord_sf(xlim = st_bbox(berlin_sf)[c("xmin", "xmax")],
+           ylim = st_bbox(berlin_sf)[c("ymin", "ymax")]) +
+  panel_label(panel_labels[2]) + label_theme + font_theme + theme(legend.position = "none")
+
+# ECDF with its Base/Policy legend inside the plot, top left; turned into a
+# grob so the legend stays there instead of joining the bottom legend row
+p_ecdf_ef <- wrap_elements(full = ggplotGrob(
+  ecdf_compare(ef) + panel_label(panel_labels[3]) + label_theme + font_theme +
+    theme(legend.position = "inside", legend.position.inside = c(0.15, 0.8),
+          legend.background = element_rect(fill = "white", colour = NA))
+))
+
+# zoomed-in map, drawn here (not read from the PNG) so its legend matches the
+# Berlin maps: same colours and title, finer bins, legend outside the map on
+# the right. Persons in the 10 % (Low) and 100 % (High) income deciles only.
+# Basemap tiles from maptiles (installed with tmap).
+detail_tiles <- maptiles::get_tiles(detail_square, provider = "Esri.WorldTopoMap",
+                                    zoom = 15, crop = TRUE)
+detail_rgb <- terra::as.array(detail_tiles)[, , 1:3] / 255
+detail_ext <- as.vector(terra::ext(detail_tiles))   # xmin, xmax, ymin, ymax
+
+detail_persons <- cc |>
+  filter(income_decile %in% c("10%", "100%"), is.finite(mm_delta)) |>
+  mutate(income_level = factor(if_else(income_decile == "100%", "High", "Low"),
+                               levels = c("High", "Low"))) |>
+  st_as_sf(coords = c("homeX", "homeY"), crs = 25832) |>
+  st_transform(3857) |>
+  st_filter(detail_square)
+
+detail_labels <- function(x) {
+  out <- format(x, trim = TRUE)
+  out[x <= -detail_limit - detail_step + 1e-9] <- paste0("< ", -detail_limit)
+  out[x >=  detail_limit + detail_step - 1e-9] <- paste0("> ", detail_limit)
+  out
+}
+
+# S+U Rathaus Steglitz station, shown as a blue dot on the zoomed-in map
+steglitz_station <- st_transform(
+  st_sfc(st_point(c(13.320760168196237, 52.45688777769373)), crs = 4326), 3857)
+
+p_detail <- ggplot() +
+  annotation_raster(detail_rgb, xmin = detail_ext[1], xmax = detail_ext[2],
+                    ymin = detail_ext[3], ymax = detail_ext[4]) +
+  geom_sf(data = detail_persons, aes(fill = mm_delta, shape = income_level),
+          size = 2.4, colour = "grey15", stroke = 0.3) +
+  # station gets its own legend entry via a constant colour mapping
+  geom_sf(data = st_sf(geometry = steglitz_station),
+          aes(colour = "S+U Rathaus Steglitz"),
+          shape = 21, fill = "#1f5fbf", size = 4, stroke = 1) +
+  scale_colour_manual(
+    values = c("S+U Rathaus Steglitz" = "white"), name = NULL,
+    guide = guide_legend(order = 3, override.aes = list(fill = "#1f5fbf", colour = "white",
+                                                        shape = 21, size = 3))
+  ) +
+  geom_sf(data = detail_square, fill = NA, colour = box_colour, linewidth = 1.6) +
+  scale_shape_manual(values = c(High = 24, Low = 25), name = "Income decile",
+                     labels = c(High = "High (100 %)", Low = "Low (10 %)")) +
+  scale_fill_steps2(
+    low = "#b2182b", mid = "grey92", high = "#2166ac", midpoint = 0,
+    breaks = seq(-detail_limit, detail_limit, by = detail_step),
+    limits = c(-detail_limit - detail_step, detail_limit + detail_step),
+    labels = detail_labels, oob = scales::squish,
+    name = "\u0394 accessibility\n(policy - base, utils)",
+    guide = guide_bins(show.limits = TRUE, override.aes = list(shape = 21, size = 3), order = 1)
+  ) +
+  guides(shape = guide_legend(override.aes = list(fill = "grey60", size = 3), order = 2)) +
+  coord_sf(crs = 3857, xlim = st_bbox(detail_square)[c("xmin", "xmax")],
+           ylim = st_bbox(detail_square)[c("ymin", "ymax")], expand = FALSE) +
+  panel_label(panel_labels[4]) + label_theme + theme_void() + label_theme + font_theme +
+  # compact legends, stacked, so they fit within the row height
+  theme(legend.position = "right",
+        legend.box = "vertical",   # income decile below the Δ legend
+        legend.title = element_text(size = 8),
+        legend.text = element_text(size = 7),
+        legend.key.size = unit(0.3, "cm"),
+        legend.key.spacing.y = unit(0, "cm"),
+        legend.margin = margin(0, 0, 0, 2))
+
+# as a grob, so its legend stays beside it instead of joining the bottom row
+p_detail_cc <- wrap_elements(full = ggplotGrob(p_detail))
+
+bar_args <- list(xvar = "income_group6", xlab = "Income percentile group")
+# one panel per row of the bar/box figure: Base, Policy, Policy - Base;
+# x labels only on the bottom row, y title only on the left (Everyday Facilities)
+bar_panel <- function(d, row, label, left) {
+  p <- do.call(bar_by_lez, c(list(d), bar_args,
+                             list(rows = scenario_rows[row], show_x = row == 3))) +
+    panel_label(label) + label_theme + font_theme
+  if (row > 1) p <- p + theme(strip.text.x = element_blank())  # LEZ names on top row only
+  if (!left) p <- p + labs(y = NULL)
+  p
+}
+p_base_ef   <- bar_panel(ef, 1, panel_labels[5],  left = TRUE)
+p_base_cc   <- bar_panel(cc, 1, panel_labels[6],  left = FALSE)
+p_policy_ef <- bar_panel(ef, 2, panel_labels[7],  left = TRUE)
+p_policy_cc <- bar_panel(cc, 2, panel_labels[8],  left = FALSE)
+p_change_ef <- bar_panel(ef, 3, panel_labels[9],  left = TRUE)
+p_change_cc <- bar_panel(cc, 3, panel_labels[10], left = FALSE)
+
+# Mode legend, placed in the middle column between the Base and Policy panels
+mode_legend <- wrap_elements(full = legend_grob(
+  p_base_ef + theme(legend.position = "right", legend.direction = "vertical",
+                    legend.title = element_text(size = 11),
+                    legend.text = element_text(size = 10))
+))
+no_legend <- theme(legend.position = "none")
+p_base_ef   <- p_base_ef + no_legend
+p_base_cc   <- p_base_cc + no_legend
+p_policy_ef <- p_policy_ef + no_legend
+p_policy_cc <- p_policy_cc + no_legend
+p_change_ef <- p_change_ef + no_legend
+p_change_cc <- p_change_cc + no_legend
+
+# --- layout -----------------------------------------------------------------
+# row T: column titles, each over two columns
+# row 1: Everyday Facilities map (A), shared map legend (X), City Center map (B)
+# row 2: ECDF (C), zoomed-in map (D)
+# rows 3-5: Base (E, F), Policy (I, J) and Policy - Base (K, L)
+# panels span two of the four wide columns; the narrow middle column holds
+# the map legend (X) and, between the Base and Policy panels, the Mode legend (Y)
+column_title <- function(text) {
+  wrap_elements(full = grid::textGrob(text, gp = grid::gpar(fontsize = 18, fontfamily = page_font)))
+}
+page_design <- "
+GG#HH
+AAXBB
+CC#DD
+EEYFF
+IIYJJ
+KK#LL
+"
+page_figure <- wrap_plots(
+  G = column_title(poi_names[1]), H = column_title(poi_names[2]),
+  A = p_map_ef, X = map_legend, C = p_ecdf_ef, B = p_map_cc, D = p_detail_cc,
+  E = p_base_ef, F = p_base_cc, I = p_policy_ef, J = p_policy_cc,
+  K = p_change_ef, L = p_change_cc,
+  Y = mode_legend,
+  design = page_design
+) +
+  plot_layout(widths = c(1, 1, 0.35, 1, 1),
+              heights = c(0.06, 0.95, 0.7, 0.5, 0.5, 0.6)) &
+  font_theme
+
+ggsave(file.path(compare_dir, "page_figure_everyday_facilities_city_center.png"),
+       page_figure, dpi = 300, width = 12, height = 17, bg = "white")
+page_figure
+
+# income range of the five groups, for the caption
+group6_bounds <- df_compare |>
+  filter(poi == poi_names[1], !is.na(income_group6)) |>
+  group_by(income_group6) |>
+  summarise(persons = n(), min_income = min(income_raw), max_income = max(income_raw))
+write_csv(group6_bounds, file.path(compare_dir, "income_groups6.csv"))
+group6_bounds
+```
+
+# Single panels for the poster
+
+Each panel of the page figure as its own file, with its own legend and no
+panel number, saved as PNG (300 dpi) and PDF (vector, for scaling on the
+poster). Run `compare-bar` and `page-figure` first.
+
+```{r poster-panels}
+poster_dir <- path.expand("~/Downloads/poster_panels")
+dir.create(poster_dir, recursive = TRUE, showWarnings = FALSE)
+
+save_panel <- function(plot, name, width, height) {
+  ggsave(file.path(poster_dir, paste0(name, ".png")), plot,
+         dpi = 300, width = width, height = height, bg = "white")
+  ggsave(file.path(poster_dir, paste0(name, ".pdf")), plot,
+         device = cairo_pdf, width = width, height = height, bg = "white")
+}
+no_number <- labs(caption = NULL)
+with_title <- function(title) labs(title = title)
+poster_title <- theme(plot.title = element_text(size = 16, hjust = 0.5))
+
+# (1), (2) Berlin maps of the multimodal change, each with its Δ legend
+save_panel(p_map_ef + no_number + theme(legend.position = "right") +
+             with_title(poi_names[1]) + poster_title,
+           "01_map_everyday_facilities", width = 8, height = 6.5)
+save_panel(p_map_cc + no_number + theme(legend.position = "right") +
+             with_title(poi_names[2]) + poster_title,
+           "02_map_city_center", width = 8, height = 6.5)
+
+# (3) ECDF, legend inside the plot as in the page figure
+save_panel(ecdf_compare(ef) + font_theme +
+             theme(legend.position = "inside", legend.position.inside = c(0.15, 0.8),
+                   legend.background = element_rect(fill = "white", colour = NA)) +
+             with_title(poi_names[1]) + poster_title,
+           "03_ecdf_everyday_facilities", width = 7, height = 5)
+
+# (4) zoomed-in map around Rathaus Steglitz
+save_panel(p_detail + no_number, "04_detail_map_steglitz", width = 8, height = 5)
+
+# (5)-(10) bar / box panels: each row on its own, with LEZ labels, income
+# groups and the Mode legend shown on every panel
+poster_bar <- function(d, row, title) {
+  do.call(bar_by_lez, c(list(d), bar_args, list(rows = scenario_rows[row]))) +
+    font_theme + with_title(title) + poster_title +
+    theme(legend.position = "bottom")
+}
+panels <- list(
+  `05_base_everyday_facilities`   = list(ef, 1, poi_names[1]),
+  `06_base_city_center`           = list(cc, 1, poi_names[2]),
+  `07_policy_everyday_facilities` = list(ef, 2, poi_names[1]),
+  `08_policy_city_center`         = list(cc, 2, poi_names[2]),
+  `09_change_everyday_facilities` = list(ef, 3, poi_names[1]),
+  `10_change_city_center`         = list(cc, 3, poi_names[2])
+)
+for (name in names(panels)) {
+  args <- panels[[name]]
+  save_panel(poster_bar(args[[1]], args[[2]], args[[3]]), name, width = 8, height = 4.5)
+}
+
+message("Poster panels saved to ", poster_dir)
+list.files(poster_dir)
+```
+
+# Poster: base vs policy in one bar plot
+
+Mean accessibility of the poorest (0-10 %) and richest (90-100 %) residents,
+per mode, with base and policy side by side: same mode colour, the policy bar
+dotted. One column each for outside and within the LEZ. Run `poster-panels`
+first (it sets `poster_dir`).
+
+```{r poster-base-policy, fig.width = 10, fig.height = 5}
+# dotted bars need ggpattern (install.packages("ggpattern")); without it, the
+# policy bars are drawn lighter with a dotted outline instead
+use_pattern <- requireNamespace("ggpattern", quietly = TRUE)
+
+base_policy_bars <- function(d, title,
+                             groups = c("0-10%", "90-100%")) {
+  bars <- d |>
+    filter(income_group6 %in% groups, !is.na(within)) |>
+    transmute(
+      income_group = factor(as.character(income_group6), levels = groups), within,
+      `Public transport|Base` = pt_logSum, `Public transport|Policy` = pt_logSum,
+      `Car|Base` = car_logSum_base, `Car|Policy` = car_logSum_policy,
+      `Multimodal|Base` = mm_logSum_base, `Multimodal|Policy` = mm_logSum_policy
+    ) |>
+    pivot_longer(-c(income_group, within), names_to = c("mode", "scenario"),
+                 names_sep = "\\|", values_to = "acc") |>
+    group_by(within, income_group, mode, scenario) |>
+    summarise(mean_accessibility = mean(acc, na.rm = TRUE), .groups = "drop") |>
+    mutate(mode = factor(mode, levels = names(mode_colours)),
+           scenario = factor(scenario, levels = c("Base", "Policy")))
+
+  dodge <- position_dodge(width = 0.8)
+  p <- ggplot(bars, aes(mode, mean_accessibility, fill = mode, group = scenario))
+
+  p <- if (use_pattern) {
+    p +
+      ggpattern::geom_col_pattern(
+        aes(pattern = scenario), position = dodge, width = 0.75,
+        colour = "grey20", linewidth = 0.3,
+        pattern_fill = "white", pattern_colour = NA,
+        pattern_density = 0.35, pattern_spacing = 0.03
+      ) +
+      ggpattern::scale_pattern_manual(values = c(Base = "none", Policy = "circle"),
+                                      name = NULL) +
+      guides(pattern = guide_legend(override.aes = list(fill = "grey55")),
+             fill = guide_legend(override.aes = list(pattern = "none")))
+  } else {
+    p +
+      geom_col(aes(alpha = scenario, linetype = scenario), position = dodge, width = 0.75,
+               colour = "grey20", linewidth = 0.4) +
+      scale_alpha_manual(values = c(Base = 1, Policy = 0.45), name = NULL) +
+      scale_linetype_manual(values = c(Base = "solid", Policy = "dotted"), name = NULL)
+  }
+
+  p +
+    geom_hline(yintercept = 0, colour = "grey60") +
+    scale_fill_manual(values = mode_colours, name = "Mode") +
+    facet_grid(~ within + income_group) +
+    labs(x = NULL, y = "Mean accessibility (utils)", title = title) +
+    font_theme + poster_title +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "bottom")
+}
+
+p_base_policy_ef <- base_policy_bars(ef, poi_names[1])
+save_panel(p_base_policy_ef, "11_base_vs_policy_everyday_facilities", width = 10, height = 5)
+p_base_policy_ef
+
+# Change box plot (panel 9) with the income groups of the bar plot above
+# highlighted: dashed frame around them, the other groups faded
+highlight_change_boxes <- function(d, title, groups = c("0-10%", "90-100%"),
+                                   fade = 0.6) {
+  group_levels <- levels(d$income_group6)
+  stats <- d |>
+    filter(!is.na(income_group6), !is.na(within), is.finite(mm_delta)) |>
+    group_by(within, income_group6) |>
+    summarise(
+      q1 = quantile(mm_delta, 0.25), q3 = quantile(mm_delta, 0.75),
+      ymin = min(mm_delta[mm_delta >= q1 - 1.5 * (q3 - q1)]),
+      ymax = max(mm_delta[mm_delta <= q3 + 1.5 * (q3 - q1)]),
+      .groups = "drop"
+    ) |>
+    mutate(x = match(as.character(income_group6), group_levels),
+           highlighted = as.character(income_group6) %in% groups,
+           scenario = factor(scenario_rows[3], levels = scenario_rows))
+  pad_y <- 0.04 * diff(range(c(stats$ymin, stats$ymax)))
+
+  poster_bar(d, 3, title) +
+    # faded groups: white veil over them
+    geom_rect(data = filter(stats, !highlighted), inherit.aes = FALSE,
+              aes(xmin = x - 0.5, xmax = x + 0.5, ymin = -Inf, ymax = Inf),
+              fill = "white", alpha = fade) +
+    # highlighted groups: dashed frame around box and whiskers
+    geom_rect(data = filter(stats, highlighted), inherit.aes = FALSE,
+              aes(xmin = x - 0.42, xmax = x + 0.42,
+                  ymin = ymin - pad_y, ymax = ymax + pad_y),
+              fill = NA, colour = "black", linetype = "dashed", linewidth = 0.6)
+}
+
+p_change_highlight_ef <- highlight_change_boxes(ef, poi_names[1])
+save_panel(p_change_highlight_ef, "12_change_highlighted_everyday_facilities",
+           width = 8, height = 4.5)
+p_change_highlight_ef
+```
