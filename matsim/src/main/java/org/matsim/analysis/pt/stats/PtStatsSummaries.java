@@ -47,9 +47,9 @@ public final class PtStatsSummaries {
 	/**
 	 * Both rows.
 	 *
-	 * @param directDistance built once per run; null if the direct distance is switched off
+	 * @param directDistance built once per run; null in iterations that do not route the direct distance
 	 *                       ({@code transit.ptStatsDirectDistance}), which leaves {@code directDistance_m_mean} and
-	 *                       {@code l_det} NaN without routing
+	 *                       {@code l_det} NaN
 	 * @param carTravelTime  the iteration's car travel times; null if the scenario has none, which leaves the direct distance NaN
 	 */
 	public static Rows summarize(PtStatsData data, @Nullable CarDirectDistance directDistance, @Nullable TravelTime carTravelTime) {

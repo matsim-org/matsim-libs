@@ -43,8 +43,8 @@
  * <li><b>Vehicles vs. DRT.</b> With schedules imported from GTFS there is usually one vehicle per departure. Then
  * {@code vehicles} ~ {@code departures}, {@code totalServiceDuration} ~ {@code totalRevenueDuration}, and the per-vehicle
  * averages reflect the schedule import, not operations (OpenBerlin v6.4 10%: vehicles = departures = 78,106).
- * {@code l_det} means little for a fixed line: vehicles run regardless of demand, so it is essentially the inverse of
- * demand; it is kept for symmetry with DRT. {@code loadFactor} counts seats plus standing room. Transit vehicle capacities
+ * {@code l_det} compares with DRT as vehicle-km per direct passenger-km; for a fixed line the vehicle-km are set by the
+ * schedule, so it falls as demand grows. {@code loadFactor} counts seats plus standing room. Transit vehicle capacities
  * are usually not scaled to the population sample, so in a 10 % sample {@code loadFactor} (and seat distance relative to
  * passenger distance) reads about 1/sample of the real value (OpenBerlin 10 %: 0.01).</li>
  * <li><b>Punctuality.</b> {@code arrivalDelay_mean} and {@code departureDelay_mean} are signed, early and late cancel out.
@@ -52,8 +52,9 @@
  * for punctuality; departures are held to the schedule, so there is no such variant for them.</li>
  * <li>The <b>direct distance</b> ({@code directDistance_m_mean}, and {@code l_det} from it) routes one fastest car path
  * per distinct (from link, to link, travel time bin), on {@code global.numberOfThreads} threads. It dominates the cost on
- * large scenarios, so it is opt-in: {@code transit.ptStatsDirectDistance=true}. Off (default), nothing is routed and both
- * columns are NaN; all other columns are the same either way.</li>
+ * large scenarios, so by default only the last iteration routes it ({@code transit.ptStatsDirectDistance}: {@code never},
+ * {@code lastIteration}, {@code everyIteration}). In other iterations nothing is routed and both columns are NaN; all
+ * other columns are the same either way.</li>
  * <li>Columns named as in the DRT files mean the same, with one exception: PT {@code wait_*} is the wait at the stop only
  * (from {@code AgentWaitingForPtEvent} to boarding), DRT {@code wait_*} runs from the request. PT agents learn to time
  * their departure to the timetable, which hides the wait for the next vehicle. For a fair comparison with DRT, the PT
@@ -63,8 +64,8 @@
  * </ul>
  *
  * <p>Installed by default when transit is simulated; {@code transit.writePtStats=false} switches it off. The
- * {@code pt-stats} command in {@code contribs/application} computes the same rows from a finished run's events; its {@code --direct-distance} flag (default off) stands for
- * {@code transit.ptStatsDirectDistance}. The command always classifies trips with {@code DefaultAnalysisMainModeIdentifier},
+ * {@code pt-stats} command in {@code contribs/application} computes the same rows from a finished run's events; it routes the direct distance with
+ * {@code --direct-distance} (default off), whatever {@code transit.ptStatsDirectDistance} the run used. The command always classifies trips with {@code DefaultAnalysisMainModeIdentifier},
  * not the bound one, see "Two identifiers" above.</p>
  */
 package org.matsim.analysis.pt.stats;

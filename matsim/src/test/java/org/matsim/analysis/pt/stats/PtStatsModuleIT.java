@@ -30,6 +30,7 @@ import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.examples.ExamplesUtils;
+import org.matsim.pt.config.TransitConfigGroup;
 import org.matsim.testcases.MatsimTestUtils;
 
 import java.nio.file.Path;
@@ -67,21 +68,23 @@ class PtStatsModuleIT {
 			.filter(trip -> TransportMode.pt.equals(mainMode.identifyMainMode(trip.getTripElements())))
 			.count();
 		assertThat(customerLines.getLast().stats().get(PtCustomerStats.RIDES)).isEqualTo(executedPtTrips);
-		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).as("off by default").isNaN();
+		// routed in the last iteration only by default
+		assertThat(customerLines.getFirst().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isNaN();
+		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isPositive();
 	}
 
 	@Test
-	void ptTutorial_withDirectDistance_routesIt() {
+	void ptTutorial_directDistanceNever_isNotRouted() {
 		Config config = ptTutorialConfig();
 		config.controller().setLastIteration(0);
-		config.transit().setPtStatsDirectDistance(true);
+		config.transit().setPtStatsDirectDistance(TransitConfigGroup.PtStatsDirectDistance.never);
 		Controler controler = new Controler(config);
 
 		controler.run();
 
 		List<PtStatsCsv.Line<PtCustomerStats>> customerLines = PtStatsCsv.readCustomerStats(
 			Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE)), config.global().getDefaultDelimiter());
-		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isPositive();
+		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isNaN();
 	}
 
 	private Config ptTutorialConfig() {

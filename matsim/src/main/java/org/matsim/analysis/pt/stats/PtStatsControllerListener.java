@@ -31,8 +31,10 @@ import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelTime;
+import org.matsim.pt.config.TransitConfigGroup;
 
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Appends one row per iteration to {@code pt_customer_stats.csv} and {@code pt_vehicle_stats.csv}. */
 final class PtStatsControllerListener implements IterationEndsListener {
@@ -40,12 +42,15 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	private static final Logger log = LogManager.getLogger(PtStatsControllerListener.class);
 
 	private final PtStatsCollector collector;
+	private final TransitConfigGroup.PtStatsDirectDistance directDistanceIterations;
+	/** Builds the direct distance, copying the car network; called at most once per run. */
+	private final Supplier<CarDirectDistance> directDistanceFactory;
 	/**
-	 * Built once, copying the car network: the router factory caches its graph and landmarks per network instance. Null if
-	 * {@code transit.ptStatsDirectDistance} is off.
+	 * Built in the first iteration that routes and reused, since the router factory caches its graph and landmarks per network
+	 * instance. With the default (last iteration only), the car-network copy is not held during the earlier iterations.
 	 */
 	@Nullable
-	private final CarDirectDistance directDistance;
+	private CarDirectDistance directDistance;
 	private final Map<String, TravelTime> travelTimes;
 	/** One per run, so its first write, in the run's first iteration, starts the files anew. */
 	private final PtStatsCsv.Writer writer;
@@ -56,10 +61,9 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	PtStatsControllerListener(PtStatsCollector collector, Network network, Map<String, TravelTime> travelTimes,
 							  LeastCostPathCalculatorFactory routerFactory, Config config, OutputDirectoryHierarchy controllerIO) {
 		this.collector = collector;
-		this.directDistance = config.transit().isPtStatsDirectDistance()
-			? new CarDirectDistance(network, routerFactory, config.travelTimeCalculator().getTraveltimeBinSize(),
-			config.global().getNumberOfThreads())
-			: null;
+		this.directDistanceIterations = config.transit().getPtStatsDirectDistance();
+		this.directDistanceFactory = () -> new CarDirectDistance(network, routerFactory,
+			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads());
 		this.travelTimes = travelTimes;
 		this.writer = new PtStatsCsv.Writer(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
 			controllerIO.getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE), config.global().getDefaultDelimiter(),
@@ -70,14 +74,18 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	public void notifyIterationEnds(IterationEndsEvent event) {
 		long start = System.nanoTime();
 		TravelTime carTravelTime = travelTimes.get(TransportMode.car);
-		// switched off by config is by design and not warned about; only missing input of a requested direct distance is
-		String missingInput = directDistance == null ? null : directDistance.missingInput(carTravelTime);
+		boolean routes = directDistanceIterations.routes(event.isLastIteration());
+		if (routes && directDistance == null) {
+			directDistance = directDistanceFactory.get();
+		}
+		// not routing by config is by design and not warned about; only missing input of a requested direct distance is
+		String missingInput = routes ? directDistance.missingInput(carTravelTime) : null;
 		if (missingInput != null && !warnedMissingInput) {
 			CarDirectDistance.warnMissingInput(missingInput);
 			warnedMissingInput = true;
 		}
 		PtStatsData data = collector.getData();
-		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, directDistance, carTravelTime);
+		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, routes ? directDistance : null, carTravelTime);
 		// with the direct distance on, the time is almost all its routing; logged so the overhead on large scenarios is visible
 		log.info("PT stats for {} trips and {} vehicles took {} s", data.trips().size(), data.vehicles().size(),
 			(System.nanoTime() - start) / 1e9);

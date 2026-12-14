@@ -44,8 +44,7 @@ class PtStatsAnalysisTest {
 		config.controller().setLastIteration(0);
 		// the run directory inputs are only matched with a run id prefix
 		config.controller().setRunId("pt-tutorial");
-		// on in both, so the routed columns are compared too
-		config.transit().setPtStatsDirectDistance(true);
+		// the run routes its last iteration by default and the command is asked to, so the routed columns are compared too
 		Controler controler = new Controler(config);
 		controler.run();
 

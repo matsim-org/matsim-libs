@@ -116,10 +116,10 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		comments.put(ROUTINGALGORITHM_TYPE, "The type of transit routing algorithm used, may have the values: " + Arrays.toString(TransitRoutingAlgorithmType.values()));
 		comments.put(WRITE_PT_STATS, "If true (default) and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
 				"get one row per iteration, the counterparts of the DRT stats files.");
-		comments.put(PT_STATS_DIRECT_DISTANCE, "If true, the pt stats route the fastest car path of every pt trip, one per distinct " +
-				"(from link, to link, travel time bin), on global.numberOfThreads threads, for directDistance_m_mean and l_det. " +
-				"This dominates the cost of the pt stats on large scenarios. If false (default), no car network is copied, nothing is " +
-				"routed, and both columns are NaN.");
+		comments.put(PT_STATS_DIRECT_DISTANCE, "In which iterations the pt stats route the fastest car path of every pt trip, one per " +
+				"distinct (from link, to link, travel time bin), on global.numberOfThreads threads, for directDistance_m_mean and l_det. " +
+				"This dominates the cost of the pt stats on large scenarios; in other iterations both columns are NaN. Values: " +
+				Arrays.toString(PtStatsDirectDistance.values()) + "; default lastIteration.");
 
 		comments.put(FARE_PARTNERS, "Comma-separated transaction partners of the PersonMoneyEvents that the pt stats count as fare, " +
 				"refunds included (fare = -sum of amounts). Empty (default) means the transit modes. A fare module that charges under its own " +
@@ -250,13 +250,22 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		return writePtStats;
 	}
 
-	private boolean ptStatsDirectDistance = false;
+	/** In which iterations the pt stats route the direct distance. */
+	public enum PtStatsDirectDistance {
+		never, lastIteration, everyIteration;
+
+		public boolean routes(boolean isLastIteration) {
+			return this == everyIteration || this == lastIteration && isLastIteration;
+		}
+	}
+
+	private PtStatsDirectDistance ptStatsDirectDistance = PtStatsDirectDistance.lastIteration;
 	@StringSetter( PT_STATS_DIRECT_DISTANCE )
-	public final void setPtStatsDirectDistance( boolean val ) {
+	public final void setPtStatsDirectDistance( PtStatsDirectDistance val ) {
 		ptStatsDirectDistance = val;
 	}
 	@StringGetter( PT_STATS_DIRECT_DISTANCE )
-	public final boolean isPtStatsDirectDistance() {
+	public final PtStatsDirectDistance getPtStatsDirectDistance() {
 		return ptStatsDirectDistance;
 	}
 
