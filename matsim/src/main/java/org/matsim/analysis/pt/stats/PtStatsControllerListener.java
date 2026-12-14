@@ -20,6 +20,7 @@
 package org.matsim.analysis.pt.stats;
 
 import com.google.inject.Inject;
+import jakarta.annotation.Nullable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.TransportMode;
@@ -39,11 +40,13 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	private static final Logger log = LogManager.getLogger(PtStatsControllerListener.class);
 
 	private final PtStatsCollector collector;
-	private final Network network;
-	/** Built once: the router factory caches its graph and landmarks per network instance. */
-	private final Network carNetwork;
+	/**
+	 * Built once, copying the car network: the router factory caches its graph and landmarks per network instance. Null if
+	 * {@code transit.ptStatsDirectDistance} is off.
+	 */
+	@Nullable
+	private final CarDirectDistance directDistance;
 	private final Map<String, TravelTime> travelTimes;
-	private final LeastCostPathCalculatorFactory routerFactory;
 	private final Config config;
 	private final OutputDirectoryHierarchy controllerIO;
 	/** The missing car input is the same in every iteration, so it is warned about once per run. */
@@ -53,10 +56,11 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	PtStatsControllerListener(PtStatsCollector collector, Network network, Map<String, TravelTime> travelTimes,
 							  LeastCostPathCalculatorFactory routerFactory, Config config, OutputDirectoryHierarchy controllerIO) {
 		this.collector = collector;
-		this.network = network;
-		this.carNetwork = CarDirectDistance.carNetwork(network);
+		this.directDistance = config.transit().isPtStatsDirectDistance()
+			? new CarDirectDistance(network, routerFactory, config.travelTimeCalculator().getTraveltimeBinSize(),
+			config.global().getNumberOfThreads())
+			: null;
 		this.travelTimes = travelTimes;
-		this.routerFactory = routerFactory;
 		this.config = config;
 		this.controllerIO = controllerIO;
 	}
@@ -64,15 +68,16 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	@Override
 	public void notifyIterationEnds(IterationEndsEvent event) {
 		long start = System.nanoTime();
-		String missingInput = CarDirectDistance.missingInput(carNetwork, travelTimes.get(TransportMode.car));
+		TravelTime carTravelTime = travelTimes.get(TransportMode.car);
+		// switched off by config is by design and not warned about; only missing input of a requested direct distance is
+		String missingInput = directDistance == null ? null : directDistance.missingInput(carTravelTime);
 		if (missingInput != null && !warnedMissingInput) {
 			CarDirectDistance.warnMissingInput(missingInput);
 			warnedMissingInput = true;
 		}
 		PtStatsData data = collector.getData();
-		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, network, carNetwork, travelTimes.get(TransportMode.car),
-			routerFactory, config.travelTimeCalculator().getTraveltimeBinSize());
-		// the time is almost all routing of the direct distances; logged so the overhead on large scenarios is visible
+		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, directDistance, carTravelTime);
+		// with the direct distance on, the time is almost all its routing; logged so the overhead on large scenarios is visible
 		log.info("PT stats for {} trips and {} vehicles took {} s", data.trips().size(), data.vehicles().size(),
 			(System.nanoTime() - start) / 1e9);
 		PtStatsCsv.writeRows(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),

@@ -21,6 +21,7 @@ package org.matsim.application.analysis.pt;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.analysis.pt.stats.PtCustomerStats;
 import org.matsim.analysis.pt.stats.PtStatsCsv;
 import org.matsim.core.config.Config;
 import org.matsim.core.controler.Controler;
@@ -43,6 +44,8 @@ class PtStatsAnalysisTest {
 		config.controller().setLastIteration(0);
 		// the run directory inputs are only matched with a run id prefix
 		config.controller().setRunId("pt-tutorial");
+		// on in both, so the routed columns are compared too
+		config.transit().setPtStatsDirectDistance(true);
 		Controler controler = new Controler(config);
 		controler.run();
 
@@ -50,11 +53,13 @@ class PtStatsAnalysisTest {
 		Path analysis = Path.of(utils.getOutputDirectory(), "analysis");
 		Path customerStats = analysis.resolve(PtStatsCsv.CUSTOMER_STATS_FILE);
 		Path vehicleStats = analysis.resolve(PtStatsCsv.VEHICLE_STATS_FILE);
-		new PtStatsAnalysis().execute("--run-directory", runDirectory.toString(),
+		new PtStatsAnalysis().execute("--run-directory", runDirectory.toString(), "--direct-distance",
 			"--output-pt-customer-stats", customerStats.toString(),
 			"--output-pt-vehicle-stats", vehicleStats.toString());
 
 		String delimiter = config.global().getDefaultDelimiter();
+		assertThat(PtStatsCsv.readCustomerStats(customerStats, delimiter).getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN))
+			.isPositive();
 		assertThat(PtStatsCsv.readCustomerStats(customerStats, delimiter)).isEqualTo(PtStatsCsv.readCustomerStats(
 			Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE)), delimiter));
 		assertThat(PtStatsCsv.readVehicleStats(vehicleStats, delimiter)).isEqualTo(PtStatsCsv.readVehicleStats(

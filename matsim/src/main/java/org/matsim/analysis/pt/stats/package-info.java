@@ -30,10 +30,15 @@
  * It is closed at the last time its vehicle was observed (driver start, link enter, stop arrival or departure), so
  * {@code totalServiceDuration} and {@code totalRevenueDuration} are finite and include it up to that time. Such scheduled
  * departures are counted in {@code unfinishedDepartures} and logged once per iteration.</li>
+ * <li>The <b>direct distance</b> ({@code directDistance_m_mean}, and {@code l_det} from it) routes one fastest car path
+ * per distinct (from link, to link, travel time bin), on {@code global.numberOfThreads} threads. It dominates the cost on
+ * large scenarios, so it is opt-in: {@code transit.ptStatsDirectDistance=true}. Off (default), nothing is routed and both
+ * columns are NaN; all other columns are the same either way.</li>
  * <li>Columns named as in the DRT files mean the same.</li>
  * </ul>
  *
  * <p>Installed by default when transit is simulated; {@code transit.writePtStats=false} switches it off. The
- * {@code pt-stats} command in {@code contribs/application} computes the same rows from a finished run's events.</p>
+ * {@code pt-stats} command in {@code contribs/application} computes the same rows from a finished run's events; its {@code --direct-distance} flag (default off) stands for
+ * {@code transit.ptStatsDirectDistance}.</p>
  */
 package org.matsim.analysis.pt.stats;

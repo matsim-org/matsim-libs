@@ -21,8 +21,6 @@ package org.matsim.analysis.pt.stats;
 
 import jakarta.annotation.Nullable;
 import org.apache.commons.math3.stat.descriptive.DescriptiveStatistics;
-import org.matsim.api.core.v01.network.Network;
-import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.utils.misc.StatisticsUtils;
 
@@ -47,21 +45,23 @@ public final class PtStatsSummaries {
 	}
 
 	/**
-	 * Both rows, with direct distances routed on the car network.
+	 * Both rows.
 	 *
-	 * @param carNetwork    from {@link CarDirectDistance#carNetwork(Network)}, built once per run
-	 * @param carTravelTime the iteration's car travel times; null if the scenario has none, which leaves the direct distance NaN
-	 * @param timeBinSize   bin size of the travel time calculator
+	 * @param directDistance built once per run; null if the direct distance is switched off
+	 *                       ({@code transit.ptStatsDirectDistance}), which leaves {@code directDistance_m_mean} and
+	 *                       {@code l_det} NaN without routing
+	 * @param carTravelTime  the iteration's car travel times; null if the scenario has none, which leaves the direct distance NaN
 	 */
-	public static Rows summarize(PtStatsData data, Network network, Network carNetwork, @Nullable TravelTime carTravelTime,
-								 LeastCostPathCalculatorFactory routerFactory, double timeBinSize) {
-		StatsRow<PtCustomerStats> customerStats = customerStats(data,
-			CarDirectDistance.forTrips(network, carNetwork, carTravelTime, routerFactory, timeBinSize));
+	public static Rows summarize(PtStatsData data, @Nullable CarDirectDistance directDistance, @Nullable TravelTime carTravelTime) {
+		ToDoubleFunction<PtTripRecord> tripDirectDistance = directDistance == null
+			? trip -> Double.NaN
+			: directDistance.forTrips(data.trips(), carTravelTime);
+		StatsRow<PtCustomerStats> customerStats = customerStats(data, tripDirectDistance);
 		return new Rows(customerStats, vehicleStats(data, customerStats));
 	}
 
 	/**
-	 * @param directDistance car shortest-path distance of a completed trip
+	 * @param directDistance car shortest-path distance of a completed trip; NaN if switched off or not routable
 	 */
 	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance) {
 		List<PtTripRecord> completed = data.trips().stream().filter(PtTripRecord::completed).toList();

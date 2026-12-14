@@ -56,7 +56,10 @@ public enum PtCustomerStats implements StatsColumn {
 	IN_VEHICLE_TRAVEL_TIME_MEAN("inVehicleTravelTime_mean"),
 	/** Per trip Σ length of links entered by the vehicle while aboard [m]; mean over completed trips. */
 	DISTANCE_M_MEAN("distance_m_mean"),
-	/** Fastest car path from first departure link to last arrival link [m], path + destination link; mean. */
+	/**
+	 * Fastest car path from first departure link to last arrival link [m], path + destination link; mean. NaN unless
+	 * {@code transit.ptStatsDirectDistance} is on (default off), or without car travel times or car network.
+	 */
 	DIRECT_DISTANCE_M_MEAN("directDistance_m_mean"),
 	/** Door to door [s] = last arrival − first departure, walks and waits included; mean. */
 	TOTAL_TRAVEL_TIME_MEAN("totalTravelTime_mean"),

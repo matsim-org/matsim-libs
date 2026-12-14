@@ -53,7 +53,10 @@ public enum PtVehicleStats implements StatsColumn {
 	AVERAGE_PASSENGER_DISTANCE_TRAVELED("averagePassengerDistanceTraveled"),
 	/** totalPassengerDistanceTraveled / totalDistance: mean occupancy per vehicle-km. */
 	D_P_D_T("d_p/d_t"),
-	/** totalDistance / (rides × directDistance_m_mean): vehicle-km per direct passenger-km, as in DRT. */
+	/**
+	 * totalDistance / (rides × directDistance_m_mean): vehicle-km per direct passenger-km, as in DRT. NaN when
+	 * directDistance_m_mean is, e.g. while {@code transit.ptStatsDirectDistance} is off (default).
+	 */
 	L_DET("l_det"),
 	/** Σ over entered links of length × capacity (seats + standing room) [m]. */
 	TOTAL_SEAT_DISTANCE("totalSeatDistance"),

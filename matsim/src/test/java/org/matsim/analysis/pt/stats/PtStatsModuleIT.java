@@ -45,7 +45,7 @@ class PtStatsModuleIT {
 
 	@Test
 	void ptTutorial_writesOneRowPerIteration() {
-		Config config = utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
+		Config config = ptTutorialConfig();
 		config.controller().setLastIteration(1);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		Controler controler = new Controler(scenario);
@@ -67,5 +67,24 @@ class PtStatsModuleIT {
 			.filter(trip -> TransportMode.pt.equals(mainMode.identifyMainMode(trip.getTripElements())))
 			.count();
 		assertThat(customerLines.getLast().stats().get(PtCustomerStats.RIDES)).isEqualTo(executedPtTrips);
+		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).as("off by default").isNaN();
+	}
+
+	@Test
+	void ptTutorial_withDirectDistance_routesIt() {
+		Config config = ptTutorialConfig();
+		config.controller().setLastIteration(0);
+		config.transit().setPtStatsDirectDistance(true);
+		Controler controler = new Controler(config);
+
+		controler.run();
+
+		List<PtStatsCsv.Line<PtCustomerStats>> customerLines = PtStatsCsv.readCustomerStats(
+			Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE)), config.global().getDefaultDelimiter());
+		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isPositive();
+	}
+
+	private Config ptTutorialConfig() {
+		return utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
 	}
 }

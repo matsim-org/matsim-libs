@@ -29,16 +29,19 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
+import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class CarDirectDistanceTest {
 
 	private Network network;
-	private CarDirectDistance directDistance;
 
 	/**
 	 * A car ring 0→1→2→0 of 100 m links, and a one-way car link 3→4 next to node 2 that cannot be left again: not
@@ -56,41 +59,119 @@ class CarDirectDistanceTest {
 		link("12", n1, n2, 100);
 		link("20", n2, n0, 100);
 		link("34", n3, n4, 100);
-
-		directDistance = new CarDirectDistance(network, CarDirectDistance.carNetwork(network), new FreeSpeedTravelTime(),
-			new SpeedyALTFactory(), 900);
 	}
 
 	@Test
 	void distance_isPathPlusDestinationLink() {
-		assertThat(directDistance.distance(Id.createLinkId("01"), Id.createLinkId("20"), 0)).isEqualTo(200);
-	}
-
-	@Test
-	void missingInput_namesWhatIsMissing() {
-		Network carNetwork = CarDirectDistance.carNetwork(network);
-
-		assertThat(CarDirectDistance.missingInput(carNetwork, new FreeSpeedTravelTime())).isNull();
-		assertThat(CarDirectDistance.missingInput(carNetwork, null)).isEqualTo("travel time");
-		assertThat(CarDirectDistance.missingInput(NetworkUtils.createNetwork(), new FreeSpeedTravelTime())).isEqualTo("network");
-	}
-
-	@Test
-	void forTrips_withoutCarTravelTime_isNaN() {
-		var distance = CarDirectDistance.forTrips(network, CarDirectDistance.carNetwork(network), null, new SpeedyALTFactory(), 900);
-
-		assertThat(distance.applyAsDouble(null)).isNaN();
+		assertThat(distance("01", "20")).isEqualTo(200);
 	}
 
 	@Test
 	void sameLink_isZero() {
-		assertThat(directDistance.distance(Id.createLinkId("01"), Id.createLinkId("01"), 0)).isZero();
+		assertThat(distance("01", "01")).isZero();
 	}
 
 	@Test
 	void linkOutsideTheConnectedPart_mapsToTheNearestConnectedLink() {
 		// 34 ends next to node 2, whose nearest connected link is 12 (or 20); routing from it must not fail
-		assertThat(directDistance.distance(Id.createLinkId("34"), Id.createLinkId("01"), 0)).isPositive();
+		assertThat(distance("34", "01")).isPositive();
+	}
+
+	@Test
+	void missingInput_namesWhatIsMissing() {
+		assertThat(directDistance(1).missingInput(new FreeSpeedTravelTime())).isNull();
+		assertThat(directDistance(1).missingInput(null)).isEqualTo("travel time");
+		network = NetworkUtils.createNetwork();
+		assertThat(directDistance(1).missingInput(new FreeSpeedTravelTime())).isEqualTo("network");
+	}
+
+	@Test
+	void forTrips_withoutCarTravelTime_isNaN() {
+		PtTripRecord trip = trip("01", "20", 0);
+
+		assertThat(directDistance(1).forTrips(List.of(trip), null).applyAsDouble(trip)).isNaN();
+	}
+
+	@Test
+	void forTrips_skipsStuckTrips() {
+		PtTripRecord stuck = new PtTripRecord(Id.createPersonId("stuck"), 0, Double.NaN, Id.createLinkId("01"), null, false,
+			List.of(), 0, 0);
+		PtTripRecord completed = trip("01", "20", 0);
+
+		assertThat(directDistance(1).forTrips(List.of(stuck, completed), new FreeSpeedTravelTime()).applyAsDouble(completed))
+			.isEqualTo(200);
+	}
+
+	@Test
+	void parallelRouting_equalsSequentialRouting() {
+		useGrid(6);
+		List<PtTripRecord> trips = allPairsAtSeveralTimes();
+		// congestion that grows over the day, so the bins route different paths
+		TravelTime travelTime = (link, time, person, vehicle) -> link.getLength() / link.getFreespeed()
+			* (1 + (time / 3600) * (link.getId().toString().hashCode() % 3 == 0 ? 1 : 0));
+
+		List<Double> sequential = distances(directDistance(1).forTrips(trips, travelTime), trips);
+		List<Double> parallel = distances(directDistance(4).forTrips(trips, travelTime), trips);
+
+		assertThat(parallel).containsExactlyElementsOf(sequential);
+		assertThat(sequential).anyMatch(distance -> distance > 0);
+	}
+
+	private double distance(String from, String to) {
+		PtTripRecord trip = trip(from, to, 0);
+		return directDistance(1).forTrips(List.of(trip), new FreeSpeedTravelTime()).applyAsDouble(trip);
+	}
+
+	private CarDirectDistance directDistance(int threads) {
+		return new CarDirectDistance(network, new SpeedyALTFactory(), 900, threads);
+	}
+
+	private static List<Double> distances(ToDoubleFunction<PtTripRecord> directDistance, List<PtTripRecord> trips) {
+		return trips.stream().map(directDistance::applyAsDouble).toList();
+	}
+
+	/** Every ordered pair of links, departing in four different hours. */
+	private List<PtTripRecord> allPairsAtSeveralTimes() {
+		List<PtTripRecord> trips = new ArrayList<>();
+		for (double departure : new double[]{0, 3600, 7200, 10800}) {
+			for (Id<Link> from : network.getLinks().keySet()) {
+				for (Id<Link> to : network.getLinks().keySet()) {
+					trips.add(trip(from.toString(), to.toString(), departure));
+				}
+			}
+		}
+		return trips;
+	}
+
+	/** Replaces the network by size × size nodes 100 m apart, linked both ways to their right and upper neighbours. */
+	private void useGrid(int size) {
+		network = NetworkUtils.createNetwork();
+		Node[][] nodes = new Node[size][size];
+		for (int x = 0; x < size; x++) {
+			for (int y = 0; y < size; y++) {
+				nodes[x][y] = node(x + "_" + y, x * 100, y * 100);
+			}
+		}
+		for (int x = 0; x < size; x++) {
+			for (int y = 0; y < size; y++) {
+				if (x + 1 < size) {
+					linkBothWays(nodes[x][y], nodes[x + 1][y]);
+				}
+				if (y + 1 < size) {
+					linkBothWays(nodes[x][y], nodes[x][y + 1]);
+				}
+			}
+		}
+	}
+
+	private void linkBothWays(Node a, Node b) {
+		link(a.getId() + "-" + b.getId(), a, b, 100);
+		link(b.getId() + "-" + a.getId(), b, a, 100);
+	}
+
+	private static PtTripRecord trip(String from, String to, double departure) {
+		return new PtTripRecord(Id.createPersonId("p"), departure, departure + 900, Id.createLinkId(from), Id.createLinkId(to),
+			true, List.of(), 1, 0);
 	}
 
 	private Node node(String id, double x, double y) {

@@ -62,6 +62,15 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 	@CommandLine.Mixin
 	private final OutputOptions output = OutputOptions.ofCommand(PtStatsAnalysis.class);
 
+	/*
+	 * A flag rather than the run's transit.ptStatsDirectDistance: the command runs once after the run, which is where the
+	 * routing cost is cheap to pay, also for runs that kept it off during the iterations.
+	 */
+	@CommandLine.Option(names = "--direct-distance", defaultValue = "false",
+		description = "Route the car direct distance of every trip (directDistance_m_mean, l_det) on global.numberOfThreads " +
+			"threads of the run's config; NaN if off.")
+	private boolean directDistance;
+
 	public static void main(String[] args) {
 		new PtStatsAnalysis().execute(args);
 	}
@@ -84,8 +93,12 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 		new MatsimEventsReader(eventsManager).readFile(ApplicationUtils.matchInput("events", input.getRunDirectory()).toString());
 		eventsManager.finishProcessing();
 
-		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(collector.getData(), scenario.getNetwork(),
-			CarDirectDistance.carNetwork(scenario.getNetwork()), carTravelTimes.getLinkTravelTimes(), new SpeedyALTFactory(), config.travelTimeCalculator().getTraveltimeBinSize());
+		CarDirectDistance carDirectDistance = directDistance
+			? new CarDirectDistance(scenario.getNetwork(), new SpeedyALTFactory(config.global(), config.routing()),
+			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads())
+			: null;
+		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(collector.getData(), carDirectDistance,
+			carTravelTimes.getLinkTravelTimes());
 
 		Path customerStats = output.getPath(PtStatsCsv.CUSTOMER_STATS_FILE);
 		Path vehicleStats = output.getPath(PtStatsCsv.VEHICLE_STATS_FILE);

@@ -21,7 +21,9 @@ package org.matsim.analysis.pt.stats;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Id;
+import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
@@ -165,6 +167,26 @@ class PtStatsSummariesTest {
 		assertThat(stats.get(D_P_D_T)).isEqualTo(1);
 		assertThat(stats.get(L_DET)).as("driven / (rides * direct mean) = 3000 / (2 * 1000)").isEqualTo(1.5);
 		assertThat(stats.get(LOAD_FACTOR)).isCloseTo(3000.0 / 150_000, within(1e-12));
+	}
+
+	@Test
+	void summarize_directDistanceSwitchedOff_isNaNOnlyInItsColumns() {
+		PtStatsData data = data(List.of(completedTrip(0, 900, leg(100, 160, 400, 1))),
+			List.of(vehicle(0, 3600, 3000, 2, 1000, 1000, 0, 50_000)), 0);
+		StatsRow<PtCustomerStats> routed = PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000);
+		StatsRow<PtVehicleStats> routedVehicles = PtStatsSummaries.vehicleStats(data, routed);
+
+		PtStatsSummaries.Rows off = PtStatsSummaries.summarize(data, null, new FreeSpeedTravelTime());
+
+		assertThat(off.customerStats().get(DIRECT_DISTANCE_M_MEAN)).isNaN();
+		assertThat(off.vehicleStats().get(L_DET)).isNaN();
+		for (PtCustomerStats column : EnumSet.complementOf(EnumSet.of(DIRECT_DISTANCE_M_MEAN))) {
+			// Double.compare: columns without values are NaN in both
+			assertThat(off.customerStats().get(column)).as(column.header()).isEqualByComparingTo(routed.get(column));
+		}
+		for (PtVehicleStats column : EnumSet.complementOf(EnumSet.of(L_DET))) {
+			assertThat(off.vehicleStats().get(column)).as(column.header()).isEqualByComparingTo(routedVehicles.get(column));
+		}
 	}
 
 	@Test
