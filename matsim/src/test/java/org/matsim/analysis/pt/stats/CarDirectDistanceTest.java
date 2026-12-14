@@ -95,7 +95,7 @@ class CarDirectDistanceTest {
 	@Test
 	void forTrips_skipsStuckTrips() {
 		PtTripRecord stuck = new PtTripRecord(Id.createPersonId("stuck"), 0, Double.NaN, Id.createLinkId("01"), null, false,
-			List.of(), 0, 0);
+			List.of(), 0, 0, Double.NaN);
 		PtTripRecord completed = trip("01", "20", 0);
 
 		assertThat(directDistance(1).forTrips(List.of(stuck, completed), new FreeSpeedTravelTime()).applyAsDouble(completed))
@@ -171,7 +171,7 @@ class CarDirectDistanceTest {
 
 	private static PtTripRecord trip(String from, String to, double departure) {
 		return new PtTripRecord(Id.createPersonId("p"), departure, departure + 900, Id.createLinkId(from), Id.createLinkId(to),
-			true, List.of(), 1, 0);
+			true, List.of(), 1, 0, Double.NaN);
 	}
 
 	private Node node(String id, double x, double y) {

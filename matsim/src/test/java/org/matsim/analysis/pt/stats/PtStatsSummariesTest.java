@@ -98,9 +98,31 @@ class PtStatsSummariesTest {
 	}
 
 	@Test
+	void scheduleDelay_meanSkipsUnknownAndStuckTrips() {
+		PtTripRecord stuck = new PtTripRecord(Id.createPersonId("stuck"), 0, Double.NaN, Id.createLinkId("a"), null, false,
+			List.of(), 0, 0, 999);
+
+		StatsRow<PtCustomerStats> stats = customerStats(
+			completedTrip(0, 900, 100, leg(0, 60, 400, 1)),
+			completedTrip(0, 900, 300, leg(0, 60, 400, 1)),
+			completedTrip(0, 900, Double.NaN, leg(0, 60, 400, 1)),
+			stuck);
+
+		assertThat(stats.get(SCHEDULE_DELAY_MEAN)).isEqualTo(200);
+		assertThat(stats.get(SCHEDULE_DELAY_P95)).isEqualTo(300);
+	}
+
+	@Test
+	void scheduleDelay_noValues_isNaN() {
+		StatsRow<PtCustomerStats> stats = customerStats(completedTrip(0, 900, leg(0, 60, 400, 1)));
+
+		assertThat(stats.get(SCHEDULE_DELAY_MEAN)).isNaN();
+	}
+
+	@Test
 	void deniedBoarding_ratePerBoardingAttempt() {
 		PtTripRecord trip = new PtTripRecord(Id.createPersonId("p"), 0, 900, Id.createLinkId("a"), Id.createLinkId("b"), true,
-			List.of(leg(100, 400, 800, 1)), 1, 1);
+			List.of(leg(100, 400, 800, 1)), 1, 1, Double.NaN);
 
 		StatsRow<PtCustomerStats> stats = customerStats(trip);
 
@@ -113,7 +135,7 @@ class PtStatsSummariesTest {
 	void stuckTrip_countsForStuckAndDeniedButNotForMeans() {
 		PtTripRecord completed = completedTrip(0, 900, leg(100, 160, 400, 1000));
 		PtTripRecord stuck = new PtTripRecord(Id.createPersonId("stuck"), 0, Double.NaN, Id.createLinkId("a"), null, false,
-			List.of(), 0, 2);
+			List.of(), 0, 2, Double.NaN);
 
 		StatsRow<PtCustomerStats> stats = customerStats(completed, stuck);
 
@@ -212,8 +234,12 @@ class PtStatsSummariesTest {
 	}
 
 	private static PtTripRecord completedTrip(double departure, double arrival, PtLegRecord... legs) {
+		return completedTrip(departure, arrival, Double.NaN, legs);
+	}
+
+	private static PtTripRecord completedTrip(double departure, double arrival, double scheduleDelay, PtLegRecord... legs) {
 		return new PtTripRecord(Id.createPersonId("p"), departure, arrival, Id.createLinkId("a"), Id.createLinkId("b"), true,
-			List.of(legs), legs.length, 0);
+			List.of(legs), legs.length, 0, scheduleDelay);
 	}
 
 	private static PtVehicleRecord vehicle(double firstStart, double lastEnd, double revenue, int departures, double distance,

@@ -34,7 +34,12 @@
  * per distinct (from link, to link, travel time bin), on {@code global.numberOfThreads} threads. It dominates the cost on
  * large scenarios, so it is opt-in: {@code transit.ptStatsDirectDistance=true}. Off (default), nothing is routed and both
  * columns are NaN; all other columns are the same either way.</li>
- * <li>Columns named as in the DRT files mean the same.</li>
+ * <li>Columns named as in the DRT files mean the same, with one exception: PT {@code wait_*} is the wait at the stop only
+ * (from {@code AgentWaitingForPtEvent} to boarding), DRT {@code wait_*} runs from the request. PT agents learn to time
+ * their departure to the timetable, which hides the wait for the next vehicle. For a fair comparison with DRT, the PT
+ * counterpart of {@code wait_average} is {@code wait_average + scheduleDelay_mean}; {@code scheduleDelay_mean} is half the
+ * scheduled headway of the first boarded line at the first boarding stop, see
+ * {@link org.matsim.analysis.pt.stats.PtCustomerStats#SCHEDULE_DELAY_MEAN}.</li>
  * </ul>
  *
  * <p>Installed by default when transit is simulated; {@code transit.writePtStats=false} switches it off. The

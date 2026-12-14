@@ -39,13 +39,18 @@ import org.matsim.core.router.DefaultAnalysisMainModeIdentifier;
 import org.matsim.pt.PtConstants;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 import org.matsim.vehicles.Vehicles;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,7 +96,61 @@ class PtStatsCollectorTest {
 	}
 
 	private PtStatsCollector collectorWithFarePartners(Set<String> farePartners) {
-		return new PtStatsCollector(network, transitVehicles, new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt), farePartners);
+		return new PtStatsCollector(network, transitVehicles, schedule(), new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt),
+			farePartners);
+	}
+
+	/** Line "line" with route "line" stopping at facility "a" at 1000 (departure "d1") and 1600 (departure "d2"). */
+	private static TransitSchedule schedule() {
+		TransitSchedule schedule = ScenarioUtils.createScenario(ConfigUtils.createConfig()).getTransitSchedule();
+		TransitScheduleFactory factory = schedule.getFactory();
+		TransitStopFacility stop = factory.createTransitStopFacility(Id.create("a", TransitStopFacility.class), new Coord(0, 0), false);
+		schedule.addStopFacility(stop);
+		TransitRoute route = factory.createTransitRoute(Id.create("line", TransitRoute.class), null,
+			List.of(factory.createTransitRouteStop(stop, 0, 0)), "bus");
+		route.addDeparture(factory.createDeparture(Id.create("d1", Departure.class), 1000));
+		route.addDeparture(factory.createDeparture(Id.create("d2", Departure.class), 1600));
+		TransitLine line = factory.createTransitLine(Id.create("line", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+		return schedule;
+	}
+
+	@Test
+	void passengerBoarding_recordsScheduleDelayOfTheBoardedDeparture() {
+		Id<Person> passenger = Id.createPersonId("passenger");
+		Id<TransitStopFacility> stop = Id.create("a", TransitStopFacility.class);
+		process(
+			new TransitDriverStartsEvent(1600, DRIVER, BUS, Id.create("line", TransitLine.class), Id.create("line", TransitRoute.class),
+				Id.create("d2", Departure.class)),
+			new PersonDepartureEvent(1600, DRIVER, HOME, TransportMode.car, null),
+			new PersonEntersVehicleEvent(1600, DRIVER, BUS),
+			new PersonDepartureEvent(1550, passenger, STOP_A, TransportMode.pt, TransportMode.pt),
+			new AgentWaitingForPtEvent(1550, passenger, stop, stop),
+			new VehicleArrivesAtFacilityEvent(1620, BUS, stop, 20),
+			new PersonEntersVehicleEvent(1630, passenger, BUS),
+			new LinkEnterEvent(1700, BUS, STOP_B),
+			new PersonLeavesVehicleEvent(1750, passenger, BUS),
+			new PersonArrivalEvent(1750, passenger, STOP_B, TransportMode.pt),
+			new ActivityStartEvent(1750, passenger, STOP_B, null, "work"));
+
+		PtTripRecord trip = collector.getData().trips().getFirst();
+
+		assertThat(trip.scheduleDelay()).as("(1600 - 1000) / 2").isEqualTo(300);
+	}
+
+	@Test
+	void passengerBoardingWithoutStopArrival_hasNoScheduleDelay() {
+		Id<Person> passenger = Id.createPersonId("passenger");
+		startTransitDriver(0, "line");
+		process(
+			new PersonDepartureEvent(0, passenger, STOP_A, TransportMode.pt, TransportMode.pt),
+			new PersonEntersVehicleEvent(10, passenger, BUS),
+			new PersonLeavesVehicleEvent(100, passenger, BUS),
+			new PersonArrivalEvent(100, passenger, STOP_B, TransportMode.pt),
+			new ActivityStartEvent(100, passenger, STOP_B, null, "work"));
+
+		assertThat(collector.getData().trips().getFirst().scheduleDelay()).isNaN();
 	}
 
 	@Test

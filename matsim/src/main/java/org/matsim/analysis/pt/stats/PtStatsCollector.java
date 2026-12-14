@@ -41,6 +41,11 @@ import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.router.AnalysisMainModeIdentifier;
 import org.matsim.core.router.StageActivityTypeIdentifier;
 import org.matsim.core.router.TripStructureUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleCapacity;
 import org.matsim.vehicles.Vehicles;
@@ -67,12 +72,15 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	private final AnalysisMainModeIdentifier mainModeIdentifier;
 	private final Set<String> transitModes;
 	private final Set<String> farePartners;
+	private final ScheduleHeadways headways;
 
 	private final Map<Id<Person>, TripState> tripsInProgress = new HashMap<>();
 	private final Map<Id<Person>, VehicleState> vehicleByDriver = new HashMap<>();
 	private final Map<Id<Vehicle>, VehicleState> vehicles = new LinkedHashMap<>();
 	private final List<PtTripRecord> trips = new ArrayList<>();
 	private final Map<Anomaly, Integer> anomalyCounts = new EnumMap<>(Anomaly.class);
+	/** Completed transit trips without a schedule delay, see {@link PtCustomerStats#SCHEDULE_DELAY_MEAN}. */
+	private int tripsWithoutScheduleDelay;
 	private double fareSum;
 	private double arrivalDelaySum;
 	private long arrivalDelayCount;
@@ -83,9 +91,11 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	 * @param transitModes main modes that count as transit
 	 * @param farePartners transaction partners whose money events count as fare, refunds included
 	 *                     ({@code transit.farePartners}, the transit modes by default)
+	 * @param schedule     the scheduled departures, for the schedule delay; its headways are computed once here
 	 */
-	public PtStatsCollector(Network network, Vehicles transitVehicles, AnalysisMainModeIdentifier mainModeIdentifier, Set<String> transitModes,
-							Set<String> farePartners) {
+	public PtStatsCollector(Network network, Vehicles transitVehicles, TransitSchedule schedule, AnalysisMainModeIdentifier mainModeIdentifier,
+							Set<String> transitModes, Set<String> farePartners) {
+		this.headways = new ScheduleHeadways(schedule);
 		this.network = network;
 		this.transitVehicles = transitVehicles;
 		this.mainModeIdentifier = mainModeIdentifier;
@@ -100,6 +110,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		vehicles.clear();
 		trips.clear();
 		anomalyCounts.clear();
+		tripsWithoutScheduleDelay = 0;
 		fareSum = 0;
 		arrivalDelaySum = 0;
 		arrivalDelayCount = 0;
@@ -119,6 +130,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			log.warn("PT stats: {} scheduled departures had not arrived when the iteration ended; they are closed at the last time their vehicle was observed.",
 				unfinished);
 		}
+		if (tripsWithoutScheduleDelay > 0) {
+			log.warn("PT stats: {} completed transit trips have no schedule delay (first boarding not at a scheduled stop of the schedule, "
+				+ "or the line serves that stop only once); they are left out of the scheduleDelay columns.", tripsWithoutScheduleDelay);
+		}
 		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, new PtStatsData.Delays(arrivalDelaySum, arrivalDelayCount),
 			new PtStatsData.Delays(departureDelaySum, departureDelayCount));
 	}
@@ -130,6 +145,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		VehicleState vehicle = vehicle(event.getVehicleId());
 		boolean turnAround = event.getTransitLineId().toString().equals(AbstractTransitDriverAgent.TURN_AROUND_ID);
 		vehicle.startDeparture(event.getTime(), !turnAround);
+		vehicle.lineId = event.getTransitLineId();
+		vehicle.routeId = event.getTransitRouteId();
+		vehicle.departureId = event.getDepartureId();
+		vehicle.facilityId = null;
 		vehicleByDriver.put(event.getDriverId(), vehicle);
 	}
 
@@ -163,6 +182,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	@Override
 	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
 		observe(event.getVehicleId(), event.getTime());
+		VehicleState vehicle = vehicles.get(event.getVehicleId());
+		if (vehicle != null) {
+			vehicle.facilityId = event.getFacilityId(); // passengers board while the vehicle is at this facility
+		}
 		if (Double.isFinite(event.getDelay())) {
 			arrivalDelaySum += event.getDelay();
 			arrivalDelayCount++;
@@ -224,6 +247,9 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		TripState trip = tripOrNull(event.getPersonId(), event);
 		if (trip == null) {
 			return;
+		}
+		if (trip.boardings == 0) {
+			trip.scheduleDelay = vehicle.scheduleDelay(headways, event.getTime());
 		}
 		trip.boardings++;
 		trip.boardingTime = event.getTime();
@@ -310,8 +336,12 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		if (!transitModes.contains(mainModeIdentifier.identifyMainMode(trip.legs))) {
 			return;
 		}
+		if (completed && !trip.ptLegs.isEmpty() && Double.isNaN(trip.scheduleDelay)) {
+			tripsWithoutScheduleDelay++;
+		}
 		trips.add(new PtTripRecord(trip.personId, trip.departureTime, completed ? trip.arrivalTime : Double.NaN, trip.departureLinkId,
-			completed ? trip.arrivalLinkId : null, completed, List.copyOf(trip.ptLegs), trip.boardings, trip.deniedBoardings));
+			completed ? trip.arrivalLinkId : null, completed, List.copyOf(trip.ptLegs), trip.boardings, trip.deniedBoardings,
+			trip.scheduleDelay));
 	}
 
 	/** The person's trip in progress, or null after recording an {@link Anomaly#NO_TRIP_IN_PROGRESS}; the caller skips the event. */
@@ -365,6 +395,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		double legDistance;
 		int boardings;
 		int deniedBoardings;
+		/** Half the scheduled headway at the first boarding, NaN if unknown. */
+		double scheduleDelay = Double.NaN;
 		/** The transit vehicle the passenger is in, null between rides. */
 		VehicleState vehicle;
 
@@ -405,6 +437,12 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		boolean departureOpen;
 		/** Time of the latest event of this vehicle or its driver. */
 		double lastObservedTime = Double.NEGATIVE_INFINITY;
+		/** The current departure; null before a driver has started. */
+		Id<TransitLine> lineId;
+		Id<TransitRoute> routeId;
+		Id<Departure> departureId;
+		/** The facility the vehicle arrived at last in this departure; null before its first stop. */
+		Id<TransitStopFacility> facilityId;
 
 		VehicleState(Id<Vehicle> vehicleId, int capacity) {
 			this.vehicleId = vehicleId;
@@ -436,6 +474,14 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		/** Records that the vehicle was seen alive at this time. */
 		void observe(double time) {
 			lastObservedTime = Math.max(lastObservedTime, time);
+		}
+
+		/** Half the scheduled headway of the current departure at the facility it stands at, NaN if not known. */
+		double scheduleDelay(ScheduleHeadways headways, double boardingTime) {
+			if (lineId == null || facilityId == null) {
+				return Double.NaN;
+			}
+			return headways.scheduleDelay(lineId, routeId, departureId, facilityId, boardingTime);
 		}
 
 		void drive(double length) {

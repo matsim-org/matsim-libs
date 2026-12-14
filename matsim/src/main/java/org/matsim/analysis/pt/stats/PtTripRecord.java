@@ -36,9 +36,11 @@ import java.util.List;
  * @param legs            completed transit rides, in order
  * @param boardings       number of times the passenger entered a transit vehicle
  * @param deniedBoardings number of boardings the passenger was denied because the vehicle was full
+ * @param scheduleDelay   half the scheduled headway [s] of the first boarded line at the first boarding stop; NaN if unknown
+ *                        (see {@link PtCustomerStats#SCHEDULE_DELAY_MEAN})
  */
 public record PtTripRecord(Id<Person> personId, double departureTime, double arrivalTime, Id<Link> fromLinkId, Id<Link> toLinkId,
-						   boolean completed, List<PtLegRecord> legs, int boardings, int deniedBoardings) {
+						   boolean completed, List<PtLegRecord> legs, int boardings, int deniedBoardings, double scheduleDelay) {
 
 	/** Door to door. */
 	public double travelTime() {

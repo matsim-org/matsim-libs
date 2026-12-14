@@ -30,7 +30,13 @@ public enum PtCustomerStats implements StatsColumn {
 	LEGS("legs"),
 	/** Mean over completed trips of max(rides of the trip − 1, 0). */
 	TRANSFERS_MEAN("transfers_mean"),
-	/** Initial wait [s] = first boarding − AgentWaitingForPt at the first stop; mean. Denied boardings extend it. */
+	/**
+	 * Initial wait [s] = first boarding − AgentWaitingForPt at the first stop; mean. Denied boardings extend it.
+	 * <p>
+	 * This is the wait at the stop only. DRT's {@code wait_average} runs from the request, so the two are not comparable
+	 * as they stand: agents learn to time their departure to the timetable, which hides the schedule delay. The PT
+	 * counterpart of DRT's wait is {@code wait_average + scheduleDelay_mean}.
+	 */
 	WAIT_AVERAGE("wait_average"),
 	/** Initial wait [s], maximum. */
 	WAIT_MAX("wait_max"),
@@ -44,6 +50,20 @@ public enum PtCustomerStats implements StatsColumn {
 	PERCENTAGE_WT_BELOW_10("percentage_WT_below_10"),
 	/** Share of initial waits strictly below 900 s, in percent. */
 	PERCENTAGE_WT_BELOW_15("percentage_WT_below_15"),
+	/**
+	 * Schedule delay [s], mean over completed trips with a boarding: the expected wait of a passenger arriving at random, which
+	 * the learned departure times hide in {@code wait_average}.
+	 * <pre>
+	 * scheduleDelay = 0.5 * headway(line, boarding stop, boarded departure)
+	 * headway       = scheduled departure at the stop - previous scheduled departure of the same line at the same stop facility
+	 * </pre>
+	 * Line and stop are those of the first boarding of the trip; the line counts with all its routes. A departure without a
+	 * previous one uses the gap to the next one. Trips without a value (the line serves the stop at one time only, or the
+	 * boarding cannot be matched to a scheduled stop) are NaN, left out of the mean and counted in the log.
+	 */
+	SCHEDULE_DELAY_MEAN("scheduleDelay_mean"),
+	/** Schedule delay [s], 95th percentile (as {@link #WAIT_P95}). */
+	SCHEDULE_DELAY_P95("scheduleDelay_p95"),
 	/** Wait [s] before the 2nd and later rides of a trip, mean. */
 	TRANSFER_WAIT_AVERAGE("transferWait_average"),
 	/** Transfer wait [s], maximum. */

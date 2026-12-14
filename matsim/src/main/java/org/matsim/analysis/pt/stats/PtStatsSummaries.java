@@ -67,6 +67,7 @@ public final class PtStatsSummaries {
 		List<PtTripRecord> completed = data.trips().stream().filter(PtTripRecord::completed).toList();
 
 		DescriptiveStatistics waits = new DescriptiveStatistics();
+		DescriptiveStatistics scheduleDelays = new DescriptiveStatistics();
 		DescriptiveStatistics transferWaits = new DescriptiveStatistics();
 		DescriptiveStatistics transfers = new DescriptiveStatistics();
 		DescriptiveStatistics inVehicleTimes = new DescriptiveStatistics();
@@ -81,6 +82,9 @@ public final class PtStatsSummaries {
 				if (Double.isFinite(wait)) {
 					(i == 0 ? waits : transferWaits).addValue(wait);
 				}
+			}
+			if (Double.isFinite(trip.scheduleDelay())) {
+				scheduleDelays.addValue(trip.scheduleDelay());
 			}
 			transfers.addValue(trip.transfers());
 			inVehicleTimes.addValue(trip.inVehicleTime());
@@ -105,7 +109,9 @@ public final class PtStatsSummaries {
 		row.put(WAIT_MEDIAN, waits.getPercentile(50));
 		row.put(PERCENTAGE_WT_BELOW_10, StatisticsUtils.percentageBelow(waits, TEN_MINUTES));
 		row.put(PERCENTAGE_WT_BELOW_15, StatisticsUtils.percentageBelow(waits, FIFTEEN_MINUTES));
-		row.put(TRANSFER_WAIT_AVERAGE, transferWaits.getMean());
+		row.put(SCHEDULE_DELAY_MEAN, scheduleDelays.getMean());
+		row.put(SCHEDULE_DELAY_P95, scheduleDelays.getPercentile(95));
+		row.put(TRANSFER_WAIT_AVERAGE,transferWaits.getMean());
 		row.put(TRANSFER_WAIT_MAX, transferWaits.getMax());
 		row.put(TRANSFER_WAIT_P95, transferWaits.getPercentile(95));
 		row.put(TRANSFER_WAIT_MEDIAN, transferWaits.getPercentile(50));
