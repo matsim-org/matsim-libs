@@ -78,6 +78,8 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 
 	private final TravelDisutility travelDisutility;
 	private final boolean includeDailyMonetaryConstant;
+	// daily monetary constant of the mode (default parameters) if includeDailyMonetaryConstant, otherwise 0
+	private final double defaultFixedUtility;
 	private final TravelDisutilityFactory travelDisutilityFactory;
 	private final TravelTime travelTime;
 
@@ -99,6 +101,7 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 		this.travelDisutilityFactory = travelDisutilityFactory;
 		this.travelDisutility = travelDisutilityFactory.createTravelDisutility(travelTime);
 		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
+		this.defaultFixedUtility = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant).fixedUtility();
 	}
 
 
@@ -127,7 +130,7 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 		ScoringParameters personParams = ModeUtilityParams.getScoringParameters(origin);
 		ModeUtilityParams personModeParams = personParams == null ? null : ModeUtilityParams.fromPerson(personParams, mode, includeDailyMonetaryConstant);
 		double betaWalkTT = personParams == null ? this.betaWalkTT : ModeUtilityParams.fromPerson(personParams, TransportMode.walk, false).betaTravelTime_h();
-		double fixedUtility = personParams == null ? ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant).fixedUtility() : 0.;
+		double fixedUtility = personParams == null ? defaultFixedUtility : 0.;
 
 		for (final AggregationObject destination : aggregatedOpportunities.values()) {
 

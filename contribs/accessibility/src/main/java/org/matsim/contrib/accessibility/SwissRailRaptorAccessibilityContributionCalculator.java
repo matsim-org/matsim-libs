@@ -123,11 +123,11 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
             }
             aggregatedMeasurePoints.get(facilityId).add(measuringPoint);
 
-            ScoringParameters params = ModeUtilityParams.getScoringParameters(measuringPoint);
-            if (params != null) {
-                Person person = (Person) measuringPoint.getAttributes().getAttribute("person");
-                personParams.put(person.getId(), params);
-            }
+			ScoringParameters params = ModeUtilityParams.getScoringParameters(measuringPoint);
+			if (params != null) {
+				Person person = (Person) measuringPoint.getAttributes().getAttribute("person");
+				personParams.put(person.getId(), params);
+			}
         }
 
 
@@ -175,34 +175,36 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
             Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, Double departureTime) {
         double expSum = 0.;
 
-        // person-based accessibility: the person's raptor parameters and scoring parameters for walk and pt
-        ScoringParameters params = ModeUtilityParams.getScoringParameters(origin);
-        Person person = params == null ? null : (Person) origin.getAttributes().getAttribute("person");
-        final double betaWalkTT_h;
-        final double betaWalkDist_m;
-        final double ascWalk;
-        final double ascPt;
-        final double fixedUtilityPt;
-        final double betaPtDist_m;
-        if (params == null) {
-            betaWalkTT_h = this.betaWalkTT_h;
-            betaWalkDist_m = this.betaWalkDist_m;
-            ascWalk = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup);
-            ascPt = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup);
-            fixedUtilityPt = defaultPtParams.fixedUtility();
-            betaPtDist_m = defaultPtParams.betaDistance_m();
-        } else {
-            ModeUtilityParams walkParams = ModeUtilityParams.fromPerson(params, TransportMode.walk, false);
-            ModeUtilityParams ptParams = ModeUtilityParams.fromPerson(params, mode, includeDailyMonetaryConstant);
-            betaWalkTT_h = walkParams.betaTravelTime_h();
-            betaWalkDist_m = walkParams.betaDistance_m();
-            ascWalk = walkParams.constant();
-            ascPt = ptParams.constant();
-            fixedUtilityPt = ptParams.fixedUtility();
-            betaPtDist_m = ptParams.betaDistance_m();
-        }
+		// person-based accessibility: the person's raptor parameters and scoring parameters for walk and pt
+		ScoringParameters params = ModeUtilityParams.getScoringParameters(origin);
+		Person person = params == null ? null : (Person) origin.getAttributes().getAttribute("person");
+		final double betaWalkTT_h;
+		final double betaWalkDist_m;
+		final double ascWalk;
+		final double ascPt;
+		final double fixedUtilityPt;
+		final double betaPtDist_m;
+		if (params == null) {
+			betaWalkTT_h = this.betaWalkTT_h;
+			betaWalkDist_m = this.betaWalkDist_m;
+			ascWalk = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup);
+			ascPt = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup);
+			fixedUtilityPt = defaultPtParams.fixedUtility();
+			betaPtDist_m = defaultPtParams.betaDistance_m();
+		} else {
+			ModeUtilityParams walkParams = ModeUtilityParams.fromPerson(params, TransportMode.walk, false);
+			ModeUtilityParams ptParams = ModeUtilityParams.fromPerson(params, mode, includeDailyMonetaryConstant);
+			betaWalkTT_h = walkParams.betaTravelTime_h();
+			betaWalkDist_m = walkParams.betaDistance_m();
+			ascWalk = walkParams.constant();
+			ascPt = ptParams.constant();
+			fixedUtilityPt = ptParams.fixedUtility();
+			betaPtDist_m = ptParams.betaDistance_m();
+		}
 
-        final Map<Id<TransitStopFacility>, SwissRailRaptorCore.TravelInfo> idTravelInfoMap = raptor.calcTree(origin, departureTime, person, new AttributesImpl());
+		final Map<Id<TransitStopFacility>, SwissRailRaptorCore.TravelInfo> idTravelInfoMap = raptor.calcTree(origin, departureTime, person, new AttributesImpl());
+		// in-vehicle distance of the route to each stop; the same for all opportunities near that stop, so computed once per origin
+		final Map<Id<TransitStopFacility>, Double> inVehicleDistances_m = new HashMap<>();
 
         for (final AggregationObject destination : aggregatedOpportunities.values()) {
             //compute direct walk costs
@@ -230,7 +232,8 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 					double utilityEgressWalk = egressWalkTime_h * betaWalkTT_h + egressWalkDist_m * betaWalkDist_m;
 					// the raptor costs contain no distance term: add (marginal utility of distance + monetary distance rate * marginal
 					// utility of money) * in-vehicle distance, as the leg scoring does for pt legs
-					double utilityPtDistance = betaPtDist_m == 0. ? 0. : betaPtDist_m * inVehicleDistance_m(travelInfo);
+					double utilityPtDistance = betaPtDist_m == 0. ? 0. :
+						betaPtDist_m * inVehicleDistances_m.computeIfAbsent(stop.getId(), id -> inVehicleDistance_m(travelInfo));
 					double utility = -travelInfo.accessCost - travelInfo.travelCost  - travelInfo.waitingCost + utilityPtDistance
 						+ utilityEgressWalk + ascPt + fixedUtilityPt;
 					travelUtility = Math.max(travelUtility, utility);

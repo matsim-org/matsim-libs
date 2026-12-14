@@ -54,7 +54,6 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 	private final boolean personBased;
 	private final boolean includeDailyMonetaryConstant;
 	private final ModeUtilityParams defaultModeParams;
-	private final ModeUtilityParams defaultWalkParams;
 
 	private Node fromNode = null;
 	private LeastCostPathTree lcpt;
@@ -85,7 +84,6 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 		this.personBased = acg.isPersonBased();
 		this.includeDailyMonetaryConstant = acg.isIncludeDailyMonetaryConstant();
 		this.defaultModeParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
-		this.defaultWalkParams = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.walk, false);
 
 		RoadPricingScheme scheme = (RoadPricingScheme) scenario.getScenarioElement( RoadPricingScheme.ELEMENT_NAME );
 		if (personBased) {
@@ -166,8 +164,10 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 		double distanceFraction = distance.getDistanceIntersection2Node() / nearestLink.getLength();
 		double congestedCarUtilityRoad2Node = -travelDisutility.getLinkTravelDisutility(nearestLink, departureTime, null, null) * distanceFraction;
 
-		// Combine all utility components (using the identity: exp(a+b) = exp(a) * exp(b))
-		double modeSpecificConstant = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup);
+		// Combine all utility components (using the identity: exp(a+b) = exp(a) * exp(b)); the fixed utility is the daily monetary
+		// constant if includeDailyMonetaryConstant, otherwise 0
+		double modeSpecificConstant = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup)
+			+ defaultModeParams.fixedUtility();
 
 		for (final AggregationObject destination : aggregatedOpportunities.values()) {
 
