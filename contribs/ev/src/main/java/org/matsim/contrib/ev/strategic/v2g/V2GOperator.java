@@ -60,6 +60,10 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
     private final Map<Id<Vehicle>, Session> sessions = new LinkedHashMap<>();
     private Map<Session, TimeSequence<Double>> schedules = Map.of();
     private Map<Session, Double> tickPowers = Map.of();
+    // Events can arrive after another partition advances dispatch or retires a session.
+    // Remove entries on receipt; unmatched commands (e.g. fully clipped by a charger)
+    // are retained until iteration reset, since absence of an event is not an acknowledgement.
+    private final Map<TransferKey, Dispatch> pendingTransfers = new HashMap<>();
     private Set<Session> plannedSessions = Set.of();
     private Map<Session, Double> plannedDepartures = Map.of();
     private Map<Session, Double> expectedEnergy = Map.of();
@@ -211,7 +215,12 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
                     s -> s.energy() + tickPowers.get(s.session()) * chargeTimeStep));
             tickTime = now;
         }
-        return tickPowers.getOrDefault(session, 0.0);
+        double power = tickPowers.getOrDefault(session, 0.0);
+        if (power != 0.0) {
+            pendingTransfers.putIfAbsent(new TransferKey(session.vehicle.getId(), session.charger.getId(), now),
+                    new Dispatch(session, power));
+        }
+        return power;
     }
 
     private List<State> snapshot(double now) {
@@ -410,22 +419,25 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
 
     @Override
     public synchronized void handleEvent(EnergyChargedEvent event) {
-        Session session = sessions.get(event.getVehicleId());
-        if (session == null || !session.charger.getId().equals(event.getChargerId())
-                || !tickPowers.containsKey(session)) {
+        Dispatch dispatch = pendingTransfers.remove(
+                new TransferKey(event.getVehicleId(), event.getChargerId(), event.getTime()));
+        if (dispatch == null) {
             return;
         }
-        updateInterval(event.getTime());
         double energy = event.getEnergy();
-        if (energy != 0.0) {
-            realizedDirections.put(session, energy > 0.0 ? 1 : -1);
-        }
         double price = averagePrice(
                 energy >= 0.0 ? parameters.getChargingPrice_kWh() : parameters.getFeedingPrice_kWh(),
                 event.getTime(), event.getTime() + chargeTimeStep);
         tariff.record(energy, Math.abs(energy) / EvUnits.J_PER_kWh * price);
-        if (Math.abs(energy - tickPowers.get(session) * chargeTimeStep) > 1e-3) {
-            invalidated = true;
+        // A late event must not rewind the operator interval or modify a newer tick.
+        // Newer dispatches already reconcile actual battery energy in snapshot().
+        if (event.getTime() == tickTime && sessions.get(event.getVehicleId()) == dispatch.session()) {
+            if (energy != 0.0) {
+                realizedDirections.put(dispatch.session(), energy > 0.0 ? 1 : -1);
+            }
+            if (Math.abs(energy - dispatch.power() * chargeTimeStep) > 1e-3) {
+                invalidated = true;
+            }
         }
     }
 
@@ -451,6 +463,7 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
         sessions.clear();
         schedules = Map.of();
         tickPowers = Map.of();
+        pendingTransfers.clear();
         plannedSessions = Set.of();
         plannedDepartures = Map.of();
         expectedEnergy = Map.of();
@@ -475,6 +488,12 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
 
     public synchronized int getInfeasibleReplans() {
         return infeasibleReplans;
+    }
+
+    private record TransferKey(Id<Vehicle> vehicle, Id<Charger> charger, double time) {
+    }
+
+    private record Dispatch(Session session, double power) {
     }
 
     private record State(Session session, double end, double energy, double chargingPower, double feedingPower) {
