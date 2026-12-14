@@ -499,6 +499,88 @@ class V2GOperatorTest {
 
     @ParameterizedTest
     @EnumSource(ResolutionAlgorithm.class)
+    void delayedTransferIsAccountedAfterDispatchMovesToAnotherSession(ResolutionAlgorithm algorithm) {
+        Fixture f = new Fixture(6 * E, 6 * E, "2.0;10=4.0", "1.0;10=3.0", algorithm);
+        Car exporting = f.car("a", 8 * E, 10, true);
+        double exported = exporting.strategy.getPower(0, DT) * DT;
+        assertEquals(-E, exported, 1e-4);
+        exporting.battery.setCharge(8 * E + exported);
+        f.plugged.clear();
+        V2GAttributes.setDepartureSoc(f.activity("b"), 0.4);
+        Car charging = f.car("b", 2 * E, 30, true);
+        charging.strategy.getPower(10, DT);
+
+        // DSim delivers the old tick after the shared operator has moved on.
+        var event = new EnergyChargedEvent(0, f.charger.getId(), exporting.vehicle.getId(),
+                exported, exporting.battery.getCharge());
+        f.operator.handleEvent(event);
+        assertEquals(1.0, f.tariff.getStatistics().feedingRevenue(), 1e-9);
+        assertEquals(-E, f.tariff.getStatistics().netDeliveredEnergy(), 1e-4);
+        f.operator.handleEvent(event);
+        assertEquals(-E, f.tariff.getStatistics().netDeliveredEnergy(), 1e-4,
+                "A dispatch must not be accounted twice");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResolutionAlgorithm.class)
+    void delayedTransferIsAccountedAfterSessionEnds(ResolutionAlgorithm algorithm) {
+        Fixture f = new Fixture(6 * E, 6 * E, "2.0", "1.0", algorithm);
+        Car car = f.car("a", 0, 60, true);
+        double energy = car.strategy.getPower(0, DT) * DT;
+        assertTrue(energy > 0.0);
+        car.battery.setCharge(energy);
+        f.plugged.clear();
+        f.operator.handleEvent(new ChargingEndEvent(10, f.charger.getId(), car.vehicle.getId(), energy));
+        f.operator.handleEvent(new EnergyChargedEvent(0, f.charger.getId(), car.vehicle.getId(), energy, energy));
+        assertEquals(2.0 * energy / E, f.tariff.getStatistics().purchasingCost(), 1e-9);
+        assertEquals(energy, f.tariff.getStatistics().netDeliveredEnergy(), 1e-4);
+        assertEquals(0.0, car.strategy.getPower(10, DT), "Accounting must not reactivate an ended session");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResolutionAlgorithm.class)
+    void delayedClippedTransferIsAccountedAfterSessionEndsAndIsReplaced(ResolutionAlgorithm algorithm) {
+        Fixture f = new Fixture(6 * E, 6 * E, "2.0;10=4.0", "1.0", algorithm);
+        Car first = f.car("a", 0, 60, true);
+        assertTrue(first.strategy.getPower(0, DT) > 0.0);
+        // Only a quarter kWh was actually delivered, not the full dispatch command.
+        first.battery.setCharge(0.25 * E);
+        f.plugged.clear();
+        f.operator.handleEvent(new ChargingEndEvent(10, f.charger.getId(), first.vehicle.getId(), 0.25 * E));
+        Car replacement = f.car("a", 2 * E, 60, true);
+        replacement.strategy.getPower(10, DT);
+        f.operator.handleEvent(new EnergyChargedEvent(0, f.charger.getId(), first.vehicle.getId(), 0.25 * E, 0.25 * E));
+        assertEquals(0.5, f.tariff.getStatistics().purchasingCost(), 1e-9);
+        assertEquals(0.25 * E, f.tariff.getStatistics().netDeliveredEnergy(), 1e-4);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResolutionAlgorithm.class)
+    void onlyMatchingDispatchedTransfersAreAccounted(ResolutionAlgorithm algorithm) {
+        Fixture f = new Fixture(6 * E, 6 * E, "2.0", "1.0", algorithm);
+        Car car = f.car("a", 0, 60, true);
+        car.strategy.getPower(0, DT);
+        f.operator.handleEvent(new EnergyChargedEvent(0, Id.create("other", Charger.class), car.vehicle.getId(), E, E));
+        f.operator.handleEvent(new EnergyChargedEvent(0, f.charger.getId(), Id.createVehicleId("b"), E, E));
+        f.operator.handleEvent(new EnergyChargedEvent(10, f.charger.getId(), car.vehicle.getId(), E, E));
+        assertEquals(0.0, f.tariff.getStatistics().netDeliveredEnergy());
+        f.operator.handleEvent(new EnergyChargedEvent(0, f.charger.getId(), car.vehicle.getId(), E, E));
+        assertEquals(E, f.tariff.getStatistics().netDeliveredEnergy(), 1e-4);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResolutionAlgorithm.class)
+    void resetClearsOutstandingDispatchAccounting(ResolutionAlgorithm algorithm) {
+        Fixture f = new Fixture(6 * E, 6 * E, "2.0", "1.0", algorithm);
+        Car car = f.car("a", 0, 60, true);
+        car.strategy.getPower(0, DT);
+        f.operator.reset(1);
+        f.operator.handleEvent(new EnergyChargedEvent(0, f.charger.getId(), car.vehicle.getId(), E, E));
+        assertEquals(0.0, f.tariff.getStatistics().netDeliveredEnergy());
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResolutionAlgorithm.class)
     void completeChargerClippingIsDetectedEvenWithoutAnEnergyEvent(ResolutionAlgorithm algorithm) {
         Fixture f = new Fixture(6 * E, 6 * E, "10.0", "0.0", algorithm);
         V2GAttributes.setDepartureSoc(f.activity("a"), 0.3);
