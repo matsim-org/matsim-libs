@@ -45,7 +45,7 @@ class PtStatsCsvTest {
 		PtStatsSummaries.Rows iteration0 = rows(column -> column.ordinal() + 0.25);
 		PtStatsSummaries.Rows iteration1 = rows(column -> column.ordinal() % 2 == 0 ? Double.NaN : -column.ordinal());
 
-		write(null, 0, iteration0);
+		write(null, 0, true, iteration0);
 		write("run", 1, iteration1);
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER)).containsExactly(
@@ -57,8 +57,23 @@ class PtStatsCsvTest {
 	}
 
 	@Test
+	void restartedRun_replacesTheRowsOfTheEarlierRun() {
+		PtStatsSummaries.Rows oldRun = rows(column -> 1);
+		PtStatsSummaries.Rows newRun = rows(column -> 2);
+		write("old", 0, true, oldRun);
+		write("old", 1, oldRun);
+
+		write("new", 0, true, newRun);
+
+		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER))
+			.containsExactly(new PtStatsCsv.Line<>("new", 0, newRun.customerStats()));
+		assertThat(PtStatsCsv.readVehicleStats(vehicleFile(), DELIMITER))
+			.containsExactly(new PtStatsCsv.Line<>("new", 0, newRun.vehicleStats()));
+	}
+
+	@Test
 	void write_roundsToTwoDecimals() {
-		write(null, 0, rows(column -> 1.23456));
+		write(null, 0, true, rows(column -> 1.23456));
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER).getFirst().stats().get(PtCustomerStats.WAIT_AVERAGE))
 			.isEqualTo(1.23);
@@ -87,7 +102,11 @@ class PtStatsCsvTest {
 	}
 
 	private void write(String runId, int iteration, PtStatsSummaries.Rows rows) {
-		PtStatsCsv.appendRows(customerFile().toString(), vehicleFile().toString(), DELIMITER, runId, iteration, rows);
+		write(runId, iteration, false, rows);
+	}
+
+	private void write(String runId, int iteration, boolean startNewFiles, PtStatsSummaries.Rows rows) {
+		PtStatsCsv.writeRows(customerFile().toString(), vehicleFile().toString(), DELIMITER, runId, iteration, startNewFiles, rows);
 	}
 
 	private Path customerFile() {

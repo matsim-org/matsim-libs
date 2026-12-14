@@ -40,7 +40,6 @@ import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
 import picocli.CommandLine;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -90,11 +89,9 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 
 		Path customerStats = output.getPath(PtStatsCsv.CUSTOMER_STATS_FILE);
 		Path vehicleStats = output.getPath(PtStatsCsv.VEHICLE_STATS_FILE);
-		// the writer appends; a rerun replaces the single row
-		Files.deleteIfExists(customerStats);
-		Files.deleteIfExists(vehicleStats);
-		PtStatsCsv.appendRows(customerStats.toString(), vehicleStats.toString(), config.global().getDefaultDelimiter(),
-			config.controller().getRunId(), config.controller().getLastIteration(), rows);
+		// a rerun replaces the single row
+		PtStatsCsv.writeRows(customerStats.toString(), vehicleStats.toString(), config.global().getDefaultDelimiter(),
+			config.controller().getRunId(), config.controller().getLastIteration(), true, rows);
 		return 0;
 	}
 }

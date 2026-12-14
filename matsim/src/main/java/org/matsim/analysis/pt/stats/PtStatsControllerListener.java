@@ -68,8 +68,8 @@ final class PtStatsControllerListener implements IterationEndsListener {
 		// the time is almost all routing of the direct distances; logged so the overhead on large scenarios is visible
 		log.info("PT stats for {} trips and {} vehicles took {} s", data.trips().size(), data.vehicles().size(),
 			(System.nanoTime() - start) / 1e9);
-		PtStatsCsv.appendRows(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
+		PtStatsCsv.writeRows(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
 			controllerIO.getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE), config.global().getDefaultDelimiter(),
-			config.controller().getRunId(), event.getIteration(), rows);
+			config.controller().getRunId(), event.getIteration(), event.getIteration() == config.controller().getFirstIteration(), rows);
 	}
 }

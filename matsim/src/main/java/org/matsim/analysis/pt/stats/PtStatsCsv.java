@@ -24,7 +24,6 @@ import org.matsim.core.utils.io.IOUtils;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
-import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -66,11 +65,14 @@ public final class PtStatsCsv {
 		return read(file, delimiter, PtVehicleStats.class);
 	}
 
-	/** Adds one row to each file; writes the header first if a file does not exist yet. */
-	public static void appendRows(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId, int iteration,
-								  PtStatsSummaries.Rows rows) {
-		append(customerStatsFile, delimiter, runId, iteration, PtCustomerStats.class, rows.customerStats());
-		append(vehicleStatsFile, delimiter, runId, iteration, PtVehicleStats.class, rows.vehicleStats());
+	/**
+	 * Adds one row to each file. With {@code startNewFiles} (the first iteration of a run) the files are truncated and the
+	 * header is written first, so that a restart does not append below the rows of an earlier run.
+	 */
+	public static void writeRows(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId, int iteration,
+								 boolean startNewFiles, PtStatsSummaries.Rows rows) {
+		write(customerStatsFile, delimiter, runId, iteration, startNewFiles, PtCustomerStats.class, rows.customerStats());
+		write(vehicleStatsFile, delimiter, runId, iteration, startNewFiles, PtVehicleStats.class, rows.vehicleStats());
 	}
 
 	/** Fails if the header is not exactly the one this version writes. */
@@ -105,11 +107,10 @@ public final class PtStatsCsv {
 		return result;
 	}
 
-	private static <C extends Enum<C> & StatsColumn> void append(String file, String delimiter, @Nullable String runId, int iteration,
-																	Class<C> type, StatsRow<C> row) {
-		boolean newFile = !new File(file).exists();
-		try (BufferedWriter writer = IOUtils.getAppendingBufferedWriter(file)) {
-			if (newFile) {
+	private static <C extends Enum<C> & StatsColumn> void write(String file, String delimiter, @Nullable String runId, int iteration,
+																  boolean startNewFile, Class<C> type, StatsRow<C> row) {
+		try (BufferedWriter writer = startNewFile ? IOUtils.getBufferedWriter(file) : IOUtils.getAppendingBufferedWriter(file)) {
+			if (startNewFile) {
 				writer.write(line(delimiter, header(type)));
 			}
 			writer.write(line(delimiter, values(runId, iteration, type, row)));
