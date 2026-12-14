@@ -100,7 +100,7 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 		this.tripRouter = tripRouter;
 
 		this.betaWalkTT_h = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		this.betaWalkDist_m = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfDistance();
+		this.betaWalkDist_m = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.walk, false).betaDistance_m();
 
 		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
 		this.defaultPtParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
@@ -183,12 +183,14 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
         final double ascWalk;
         final double ascPt;
         final double fixedUtilityPt;
+        final double betaPtDist_m;
         if (params == null) {
             betaWalkTT_h = this.betaWalkTT_h;
             betaWalkDist_m = this.betaWalkDist_m;
             ascWalk = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup);
             ascPt = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup);
             fixedUtilityPt = defaultPtParams.fixedUtility();
+            betaPtDist_m = defaultPtParams.betaDistance_m();
         } else {
             ModeUtilityParams walkParams = ModeUtilityParams.fromPerson(params, TransportMode.walk, false);
             ModeUtilityParams ptParams = ModeUtilityParams.fromPerson(params, mode, includeDailyMonetaryConstant);
@@ -197,6 +199,7 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
             ascWalk = walkParams.constant();
             ascPt = ptParams.constant();
             fixedUtilityPt = ptParams.fixedUtility();
+            betaPtDist_m = ptParams.betaDistance_m();
         }
 
         final Map<Id<TransitStopFacility>, SwissRailRaptorCore.TravelInfo> idTravelInfoMap = raptor.calcTree(origin, departureTime, person, new AttributesImpl());
@@ -225,7 +228,11 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 					double egressWalkTime_h = egressWalkLeg.getTravelTime().seconds() / 3600;
 					double egressWalkDist_m = egressWalkLeg.getRoute().getDistance();
 					double utilityEgressWalk = egressWalkTime_h * betaWalkTT_h + egressWalkDist_m * betaWalkDist_m;
-					double utility = -travelInfo.accessCost - travelInfo.travelCost  - travelInfo.waitingCost + utilityEgressWalk + ascPt + fixedUtilityPt;
+					// the raptor costs contain no distance term: add (marginal utility of distance + monetary distance rate * marginal
+					// utility of money) * in-vehicle distance, as the leg scoring does for pt legs
+					double utilityPtDistance = betaPtDist_m == 0. ? 0. : betaPtDist_m * inVehicleDistance_m(travelInfo);
+					double utility = -travelInfo.accessCost - travelInfo.travelCost  - travelInfo.waitingCost + utilityPtDistance
+						+ utilityEgressWalk + ascPt + fixedUtilityPt;
 					travelUtility = Math.max(travelUtility, utility);
                 }
             }
@@ -237,6 +244,28 @@ class SwissRailRaptorAccessibilityContributionCalculator implements Accessibilit
 
         }
         return expSum;
+	}
+
+
+	/**
+	 * @return the distance travelled in pt vehicles (sum over the pt legs, without access, egress and transfer walks), as in the routed pt
+	 * legs; the beeline between boarding and alighting stop where the raptor has no distance
+	 */
+	private static double inVehicleDistance_m(SwissRailRaptorCore.TravelInfo travelInfo) {
+		if (travelInfo.isWalkOnly) {
+			return 0.;
+		}
+		double distance_m = 0.;
+		for (RaptorRoute.RoutePart routePart : travelInfo.getRaptorRoute().getParts()) {
+			for (RaptorRoute.RoutePart part = routePart; part != null; part = part.chainedPart) {
+				if (part.line != null) {
+					// NaN if a stop's link is not on the transit route's network route: use the beeline between the stops
+					distance_m += Double.isNaN(part.distance) ?
+						CoordUtils.calcEuclideanDistance(part.fromStop.getCoord(), part.toStop.getCoord()) : part.distance;
+				}
+			}
+		}
+		return distance_m;
 	}
 
 

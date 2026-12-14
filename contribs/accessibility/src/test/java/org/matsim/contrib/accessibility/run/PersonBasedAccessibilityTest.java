@@ -394,7 +394,7 @@ public class PersonBasedAccessibilityTest {
 	void testIncomeDependentScoringParameters() throws IOException {
 		Map<String, Double> car = new HashMap<>();
 		Map<String, Double> pt = new HashMap<>();
-		runIncomeDependentScenario(true, car, pt);
+		runIncomeDependentScenario(true, 0., car, pt);
 		LOG.info("income-dependent car accessibilities: " + car);
 		LOG.info("income-dependent pt accessibilities: " + pt);
 
@@ -407,7 +407,7 @@ public class PersonBasedAccessibilityTest {
 		// without the daily monetary constant, pt has no monetary costs, so income does not matter for pt
 		Map<String, Double> carWithoutDaily = new HashMap<>();
 		Map<String, Double> ptWithoutDaily = new HashMap<>();
-		runIncomeDependentScenario(false, carWithoutDaily, ptWithoutDaily);
+		runIncomeDependentScenario(false, 0., carWithoutDaily, ptWithoutDaily);
 		Assertions.assertEquals(ptWithoutDaily.get("testPerson_rich"), ptWithoutDaily.get("testPerson_poor"), MatsimTestUtils.EPSILON);
 		Assertions.assertTrue(carWithoutDaily.get("testPerson_rich") > carWithoutDaily.get("testPerson_poor"));
 		// the daily monetary constant lowers every accessibility
@@ -415,12 +415,34 @@ public class PersonBasedAccessibilityTest {
 		Assertions.assertTrue(pt.get("testPerson_rich") < ptWithoutDaily.get("testPerson_rich"));
 	}
 
-	private void runIncomeDependentScenario(boolean includeDailyMonetaryConstant, Map<String, Double> car, Map<String, Double> pt) {
+	@Test
+	void testPtMonetaryDistanceRate() throws IOException {
+		Map<String, Double> car = new HashMap<>();
+		Map<String, Double> ptWithoutRate = new HashMap<>();
+		runIncomeDependentScenario(false, 0., car, ptWithoutRate);
+		Map<String, Double> ptWithRate = new HashMap<>();
+		runIncomeDependentScenario(false, -0.002, new HashMap<>(), ptWithRate);
+		LOG.info("pt accessibilities without / with monetary distance rate: " + ptWithoutRate + " / " + ptWithRate);
+
+		// the monetary distance rate is charged on the in-vehicle distance, valued with the person's marginal utility of money
+		for (String person : List.of("testPerson_rich", "testPerson_noIncome", "testPerson_poor")) {
+			Assertions.assertTrue(ptWithRate.get(person) < ptWithoutRate.get(person), "pt distance costs lower the accessibility of " + person);
+		}
+		Assertions.assertTrue(ptWithRate.get("testPerson_rich") > ptWithRate.get("testPerson_noIncome"));
+		Assertions.assertTrue(ptWithRate.get("testPerson_noIncome") > ptWithRate.get("testPerson_poor"));
+		double lossRich = ptWithoutRate.get("testPerson_rich") - ptWithRate.get("testPerson_rich");
+		double lossPoor = ptWithoutRate.get("testPerson_poor") - ptWithRate.get("testPerson_poor");
+		Assertions.assertTrue(lossPoor > lossRich, "distance costs weigh more for a poorer person");
+	}
+
+	private void runIncomeDependentScenario(boolean includeDailyMonetaryConstant, double ptMonetaryDistanceRate, Map<String, Double> car,
+											Map<String, Double> pt) {
 		final Config config = createPersonBasedConfig(Modes4Accessibility.car, Modes4Accessibility.pt);
 		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setIncludeDailyMonetaryConstant(includeDailyMonetaryConstant);
 		config.scoring().getOrCreateDefaultModeParams(TransportMode.car).setMonetaryDistanceRate(-0.002);
 		config.scoring().getOrCreateDefaultModeParams(TransportMode.car).setDailyMonetaryConstant(-5.);
 		config.scoring().getOrCreateDefaultModeParams(TransportMode.pt).setDailyMonetaryConstant(-3.);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.pt).setMonetaryDistanceRate(ptMonetaryDistanceRate);
 		// make walking unattractive, so that pt (short access and egress walks) is better than walking directly to the opportunities
 		config.scoring().getOrCreateDefaultModeParams(TransportMode.walk).setMarginalUtilityOfTraveling(-100.);
 		TasteVariationsConfigParameterSet tasteVariations = new TasteVariationsConfigParameterSet();

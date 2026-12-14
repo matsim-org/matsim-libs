@@ -173,11 +173,12 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 
 				// Note: The following computation where the end link length is added is only correct once the end link is removed from the route
 				// in the NetworkRoutingModule (route.setDistance(RouteUtils.calcDistance(route, 1.0, 0.0, this.network));)
-				if (this.scoringConfigGroup.getDefaultModeParams().get(leg.getMode()).getMarginalUtilityOfDistance() != 0.) {
+				double betaLegDist_m = ModeUtilityParams.fromConfig(this.scoringConfigGroup, leg.getMode(), false).betaDistance_m();
+				if (betaLegDist_m != 0.) {
 					LOG.warn("A computation including a marginal utility of distance will only be correct if the route time/distance" +
 							"inconsistency in the NetworkRoutingModule is solved.");
 				}
-				utility += (leg.getRoute().getDistance() + endLinkLength) * this.scoringConfigGroup.getDefaultModeParams().get(leg.getMode()).getMarginalUtilityOfDistance();
+				utility += (leg.getRoute().getDistance() + endLinkLength) * betaLegDist_m;
 				utility += (leg.getRoute().getTravelTime().seconds() + estimatedEndLinkTT) * this.scoringConfigGroup.getDefaultModeParams().get(leg.getMode()).getMarginalUtilityOfTraveling() / 3600.;
 				utility += -(leg.getRoute().getTravelTime().seconds() + estimatedEndLinkTT) * this.scoringConfigGroup.getDefaultPerforming_utils_hr() / 3600.;
 			}

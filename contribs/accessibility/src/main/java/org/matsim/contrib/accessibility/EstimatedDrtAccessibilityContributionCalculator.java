@@ -108,11 +108,12 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 		// drt params
 		this.betaDrtTT_h = scoringConfigGroup.getDefaultModeParams().get(TransportMode.drt).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		this.betaDrtDist_m = scoringConfigGroup.getDefaultModeParams().get(TransportMode.drt).getMarginalUtilityOfDistance();
+		// marginal utility of distance + monetary distance rate * marginal utility of money, as for persons
+		this.betaDrtDist_m = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.drt, false).betaDistance_m();
 
 		// walk params
 		this.betaWalkTT_h = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		this.betaWalkDist_m = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfDistance();
+		this.betaWalkDist_m = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.walk, false).betaDistance_m();
 
 		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
 		this.defaultDrtParams = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.drt, includeDailyMonetaryConstant);

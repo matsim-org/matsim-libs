@@ -78,10 +78,6 @@ final class ConstantSpeedAccessibilityExpContributionCalculator implements Acces
 		this.config = scenario.getConfig();
 		final ScoringConfigGroup scoringConfigGroup = config.scoring() ;
 
-		if (scoringConfigGroup.getOrCreateDefaultModeParams(mode).getMonetaryDistanceRate() != 0.) {
-			LOG.error("Monetary distance cost rate for " + mode + " different from zero, but not used in accessibility computations");
-		}
-
 		logitScaleParameter = scoringConfigGroup.getBrainExpBeta();
 
 		if (config.routing().getTeleportedModeSpeeds().get(mode) == null) {

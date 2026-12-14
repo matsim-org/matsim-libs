@@ -29,15 +29,16 @@ record ModeUtilityParams(double betaTravelTime_h, double betaDistance_m, double 
 	static final String SCORING_PARAMETERS_ATTRIBUTE = "scoringParameters";
 
 	/**
-	 * From the default scoring parameters of the config. As before person-specific parameters, the monetary distance rate is not
-	 * included (network modes include it through the travel disutility).
+	 * From the default scoring parameters of the config, as the leg scoring uses them: the monetary distance rate and the daily monetary
+	 * constant are converted to utils with the default marginal utility of money.
 	 */
 	static ModeUtilityParams fromConfig(ScoringConfigGroup scoring, String mode, boolean includeDailyMonetaryConstant) {
 		ScoringConfigGroup.ModeParams modeParams = scoring.getOrCreateDefaultModeParams(scoringMode(mode));
 		double fixedUtility = includeDailyMonetaryConstant ?
 			modeParams.getDailyMonetaryConstant() * scoring.getDefaultMarginalUtilityOfMoney() : 0.;
 		return new ModeUtilityParams(modeParams.getMarginalUtilityOfTraveling() - scoring.getDefaultPerforming_utils_hr(),
-			modeParams.getMarginalUtilityOfDistance(), modeParams.getConstant(), fixedUtility);
+			modeParams.getMarginalUtilityOfDistance() + modeParams.getMonetaryDistanceRate() * scoring.getDefaultMarginalUtilityOfMoney(),
+			modeParams.getConstant(), fixedUtility);
 	}
 
 	/**
