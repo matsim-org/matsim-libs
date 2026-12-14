@@ -60,10 +60,10 @@ public enum PtVehicleStats implements StatsColumn {
 	D_P_D_T("d_p/d_t"),
 	/**
 	 * totalDistance / (rides × directDistance_m_mean): vehicle-km per direct passenger-km, as in DRT. NaN when
-	 * directDistance_m_mean is, e.g. while the direct distance is switched off (default).
+	 * directDistance_m_mean is, e.g. while the direct distance is switched off.
 	 * <p>
-	 * Means little for a fixed line: vehicles run regardless of demand, so it is essentially the inverse of demand. Kept for
-	 * symmetry with DRT.
+	 * The efficiency measure to compare with DRT. For a fixed line the vehicle-km are set by the schedule, so it falls as
+	 * demand grows.
 	 */
 	L_DET("l_det"),
 	/** Σ over entered links of length × capacity (seats + standing room) [m]. */

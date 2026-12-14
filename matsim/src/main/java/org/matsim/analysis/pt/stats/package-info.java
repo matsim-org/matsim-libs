@@ -43,8 +43,8 @@
  * <li><b>Vehicles vs. DRT.</b> With schedules imported from GTFS there is usually one vehicle per departure. Then
  * {@code vehicles} ~ {@code departures}, {@code totalServiceDuration} ~ {@code totalRevenueDuration}, and the per-vehicle
  * averages reflect the schedule import, not operations (OpenBerlin v6.4 10%: vehicles = departures = 78,106).
- * {@code l_det} means little for a fixed line: vehicles run regardless of demand, so it is essentially the inverse of
- * demand; it is kept for symmetry with DRT. {@code loadFactor} counts seats plus standing room. Transit vehicle capacities
+ * {@code l_det} compares with DRT as vehicle-km per direct passenger-km; for a fixed line the vehicle-km are set by the
+ * schedule, so it falls as demand grows. {@code loadFactor} counts seats plus standing room. Transit vehicle capacities
  * are usually not scaled to the population sample, so in a 10 % sample {@code loadFactor} (and seat distance relative to
  * passenger distance) reads about 1/sample of the real value (OpenBerlin 10 %: 0.01).</li>
  * <li><b>Punctuality.</b> {@code arrivalDelay_mean} and {@code departureDelay_mean} are signed, early and late cancel out.

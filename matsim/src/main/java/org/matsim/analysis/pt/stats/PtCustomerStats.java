@@ -84,8 +84,9 @@ public enum PtCustomerStats implements StatsColumn {
 	/** Per trip Σ length of links entered by the vehicle while aboard [m]; mean over completed trips. */
 	DISTANCE_M_MEAN("distance_m_mean"),
 	/**
-	 * Fastest car path from first departure link to last arrival link [m], path + destination link; mean. NaN unless
-	 * the direct distance is switched on (default off), or without car travel times or car network.
+	 * Fastest car path from first departure link to last arrival link [m], path + destination link; mean. Door to door,
+	 * like door-to-door DRT; against stop-based DRT (stop to stop) it includes the access and egress span. NaN unless the
+	 * direct distance is switched on, or without car travel times or car network.
 	 */
 	DIRECT_DISTANCE_M_MEAN("directDistance_m_mean"),
 	/** Door to door [s] = last arrival − first departure, walks and waits included; mean. */
