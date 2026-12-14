@@ -139,6 +139,12 @@ public final class AccessibilityModule extends AbstractModule {
 			int tileSize_m = acg.getTileSize();
 			if (tileSize_m <= 0) { LOG.error("Tile Size must be assigned a value greater than zero."); }
 
+			final boolean measuringPointsFromPopulation = acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromPopulation;
+			if ((measuringPointsFromPopulation || acg.isPersonBased()) && (pushing2Geoserver || createQGisOutput || !additionalFacs.isEmpty())) {
+				throw new IllegalArgumentException("Person-based accessibility (personBased=true or areaOfAccessibilityComputation=fromPopulation) " +
+					"does not support Geoserver/QGis output or additional facility data, since there are no measure-point geometries.");
+			}
+
 			if (acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromShapeFile) {
 				Geometry boundary = GridUtils.getBoundary(acg.getShapeFileCellBasedAccessibility());
 				Envelope envelope = boundary.getEnvelopeInternal();
@@ -178,8 +184,14 @@ public final class AccessibilityModule extends AbstractModule {
 				measuringPoints = FacilitiesUtils.createActivityFacilities();
 
 				for (Person person : scenario.getPopulation().getPersons().values()) {
-					double homeX = (Double) person.getAttributes().getAttribute("home_x");
-					double homeY = (Double) person.getAttributes().getAttribute("home_y");
+					Object homeXAttr = person.getAttributes().getAttribute("home_x");
+					Object homeYAttr = person.getAttributes().getAttribute("home_y");
+					if (!(homeXAttr instanceof Number) || !(homeYAttr instanceof Number)) {
+						throw new IllegalArgumentException("Person " + person.getId() + " needs numeric attributes home_x and home_y " +
+							"when areaOfAccessibilityComputation=fromPopulation (found home_x=" + homeXAttr + ", home_y=" + homeYAttr + ").");
+					}
+					double homeX = ((Number) homeXAttr).doubleValue();
+					double homeY = ((Number) homeYAttr).doubleValue();
 					ActivityFacility facility = scenario.getActivityFacilities().getFactory().createActivityFacility(
 						Id.create(person.getId().toString(), ActivityFacility.class),
 						new Coord(homeX, homeY),
@@ -198,12 +210,18 @@ public final class AccessibilityModule extends AbstractModule {
 			}
 
 			Map<Id<ActivityFacility>, Geometry> measurePointGeometryMap;
-			if (acg.getMeasurePointGeometryProvision() == MeasurePointGeometryProvision.fromShapeFile) {
-				measurePointGeometryMap = acg.getMeasurePointGeometryMap();
+			if (measuringPointsFromPopulation) {
+				// Measure points are home locations, which can coincide (e.g. households), so no Voronoi polygons can be built.
+				// The geometries are only needed for additional facility data and Geoserver/QGis output, both excluded above.
+				measurePointGeometryMap = null;
 			} else {
-				measurePointGeometryMap = VoronoiGeometryUtils.buildMeasurePointGeometryMap(measuringPoints, boundingBox, tileSize_m);
+				if (acg.getMeasurePointGeometryProvision() == MeasurePointGeometryProvision.fromShapeFile) {
+					measurePointGeometryMap = acg.getMeasurePointGeometryMap();
+				} else {
+					measurePointGeometryMap = VoronoiGeometryUtils.buildMeasurePointGeometryMap(measuringPoints, boundingBox, tileSize_m);
+				}
+				AccessibilityUtils.assignAdditionalFacilitiesDataToMeasurePoint(measuringPoints, measurePointGeometryMap, additionalFacs);
 			}
-			AccessibilityUtils.assignAdditionalFacilitiesDataToMeasurePoint(measuringPoints, measurePointGeometryMap, additionalFacs);
 
 			String outputDirectory = scenario.getConfig().controller().getOutputDirectory() + "/analysis/accessibility/" + activityType;
 			AccessibilityComputationShutdownListener accessibilityShutdownListener = new AccessibilityComputationShutdownListener(scenario, measuringPoints, opportunities, outputDirectory);
