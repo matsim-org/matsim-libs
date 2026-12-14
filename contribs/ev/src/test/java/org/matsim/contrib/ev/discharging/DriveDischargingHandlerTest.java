@@ -54,7 +54,7 @@ public class DriveDischargingHandlerTest {
 		// the first VehicleLeavesTrafficEvent (also t=1) can remove it — leaving the second
 		// VehicleLeavesTrafficEvent (t=2) without a valid EvDrive, causing an NPE.
 
-		int retries = 1000; // switch to a high number (1000) to stress-test the race condition
+		int retries = 5; // switch to a high number (1000) to stress-test the race condition
 
 		for (int k = 0; k < retries; k++) {
 			Config config = createBaseConfig(utils.getOutputDirectory(), 5.0);
