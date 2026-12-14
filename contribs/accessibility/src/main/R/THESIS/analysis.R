@@ -198,7 +198,7 @@ read_person_data <- function(path) {
     matches[1L]
   }, integer(1))]
   people$within <- if_else(lengths(st_intersects(homes, ring_sf)) > 0,
-                           "Within Ring", "Outside Ring")
+                           "Within LEZ", "Outside LEZ")
   if (berlin_only) {
     people <- people[lengths(districts) > 0, ]
   }
@@ -1329,24 +1329,8 @@ message(
     paste0(" | Failed: ", paste(failed_opportunities, collapse = ", "))
 )
 
-##### !!!!
-
 source("~/git/matsim-libs/contribs/accessibility/src/main/R/THESIS/debug_tmap.R")                      # all persons, pan/zoom in the Viewer
-view_persons(
-  mm_persons |>
-    mutate(personId = as.character(personId)) |>
-    semi_join(
-      read_persons_attr("economic_status") |>
-        filter(economic_status %in% c("very_low", "low", "high", "very_high")),
-      by = "personId"
-    ) |>
-    filter(!is.na(homeX), !is.na(homeY)) |>
-    st_as_sf(coords = c("homeX", "homeY"), crs = st_crs(berlin_sf), remove = FALSE) |>
-    # st_filter(filter(berlin_sf, Gemeinde_n == "Pankow")) |>
-    st_drop_geometry(),
-  sample_n = NULL,
-  shape_by = "economic_status"
-)
+view_persons(sample_n = 20000, shape_by = "economic_status")        # if it's slow
 
 # source("debug_tmap.R")   # once per session
 # 
@@ -1361,13 +1345,26 @@ view_persons(
 #   shape_by = "economic_status"
 # )
 
-# save_persons_map(
-#   "lichtenberg_uni.png",
-#   half_width = 1000,   
-#   mm_persons %>% filter(abs(homeX - lichtenberg_x) <= half_width,
-#          abs(homeY - lichtenberg_y) <= half_width),                       
-#   shape_by = "economic_status",
-# )
+steglitz_x <- 793544
+steglitz_y <- 5820541
+half_width <- 1000
+steglitz <- in_area(mm_persons, c(steglitz_x, steglitz_y), half_width)
 
-# save_persons_map("lichtenberg_uni.png", half_width = 1000, shape_by = "income_level")
+
+# 1. Steglitz detail map, now with a black outline of the study area
+save_persons_map(
+  "steglitz_citycenter.png",
+  steglitz,
+  center = c(steglitz_x, steglitz_y),
+  breaks = c(-Inf, seq(-1, 1, by = 0.25), Inf),
+  half_width = half_width,
+  shape_by = "economic_status"
+)
+
+# 2. Berlin overview map (city center) with the same box
+save_berlin_map_with_boxes(
+  "berlin_citycenter_steglitz_box.png",
+  areas = list(Steglitz = c(steglitz_x, steglitz_y)),
+  half_width = half_width
+)
 
