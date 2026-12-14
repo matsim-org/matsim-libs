@@ -60,7 +60,11 @@ public enum PtCustomerStats implements StatsColumn {
 	DIRECT_DISTANCE_M_MEAN("directDistance_m_mean"),
 	/** Door to door [s] = last arrival − first departure, walks and waits included; mean. */
 	TOTAL_TRAVEL_TIME_MEAN("totalTravelTime_mean"),
-	/** −Σ PersonMoneyEvent amounts with a transit transaction partner (refunds included) / max(rides, 1), as in DRT. */
+	/**
+	 * −Σ PersonMoneyEvent amounts with a transaction partner in {@code transit.farePartners} (transit modes if empty),
+	 * refunds included / max(rides, 1), as in DRT. A fare module that charges under its own partner and refunds under
+	 * {@code pt} needs both partners configured, else fares or refunds are missed.
+	 */
 	FARE_ALL_REFERENCES_MEAN("fareAllReferences_mean"),
 	/** BoardingDeniedEvents in all transit trips, stuck ones included. */
 	DENIED_BOARDINGS("deniedBoardings"),

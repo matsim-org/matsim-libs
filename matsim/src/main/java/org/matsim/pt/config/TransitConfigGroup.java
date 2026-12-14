@@ -51,6 +51,7 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 	private static final String INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE = "insistingOnUsingDeprecatedAttributeFiles" ;
 	private static final String USING_TRANSIT_IN_MOBSIM = "usingTransitInMobsim" ;
 	private static final String WRITE_PT_STATS = "writePtStats";
+	private static final String FARE_PARTNERS = "farePartners";
 
 	public enum TransitRoutingAlgorithmType {@Deprecated DijkstraBased, SwissRailRaptor}
 
@@ -115,6 +116,9 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		comments.put(WRITE_PT_STATS, "If true (default) and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
 				"get one row per iteration, the counterparts of the DRT stats files. Routes one car path per pt trip and travel time bin.");
 
+		comments.put(FARE_PARTNERS, "Comma-separated transaction partners of the PersonMoneyEvents that the pt stats count as fare, " +
+				"refunds included (fare = -sum of amounts). Empty (default) means the transit modes. A fare module that charges under its own " +
+				"partner but refunds under 'pt' needs both, e.g. 'Deutschlandtarif,pt'.");
 		comments.put( SCHEDULE_CRS , "The Coordinates Reference System in which the coordinates are expressed in the input file." +
 				" At import, the coordinates will be converted to the coordinate system defined in \"global\", and will" +
 				"be converted back at export. If not specified, no conversion happens." );
@@ -239,6 +243,23 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 	@StringGetter( WRITE_PT_STATS )
 	public final boolean isWritePtStats() {
 		return writePtStats;
+	}
+
+	private Set<String> farePartners = Set.of();
+	@StringSetter( FARE_PARTNERS )
+	private void setFarePartnersString( final String value ) {
+		this.farePartners = Collections.unmodifiableSet(CollectionUtils.stringToSet(value));
+	}
+	@StringGetter( FARE_PARTNERS )
+	private String getFarePartnersString() {
+		return String.join(",", this.farePartners);
+	}
+	public void setFarePartners( final Set<String> partners ) {
+		this.farePartners = Collections.unmodifiableSet(new LinkedHashSet<>(partners));
+	}
+	/** The transaction partners whose money events count as pt fare in the pt stats; the transit modes if none is configured. */
+	public Set<String> getFarePartners() {
+		return farePartners.isEmpty() ? transitModes : farePartners;
 	}
 
 	@StringSetter(INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE)

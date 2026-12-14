@@ -73,7 +73,8 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 
 		PtStatsCollector collector = new PtStatsCollector(scenario.getNetwork(), scenario.getTransitVehicles(),
-			new DefaultAnalysisMainModeIdentifier(), config.transit().getTransitModes());
+			new DefaultAnalysisMainModeIdentifier(), config.transit().getTransitModes(),
+			config.transit().getFarePartners());
 		TravelTimeCalculator carTravelTimes = TravelTimeCalculator.createAsBoundForMode(scenario.getNetwork(), config.travelTimeCalculator(),
 			TransportMode.car);
 

@@ -23,6 +23,9 @@
  * ({@code PersonContinuesInVehicleEvent}) continues the same ride.</li>
  * <li>Means are over completed trips. Stuck trips count only in {@code stuck}, {@code stuckRate}, {@code deniedBoardings}
  * and {@code deniedBoardingRate}.</li>
+ * <li><b>Fare</b> is the negated sum of {@code PersonMoneyEvent} amounts whose transaction partner is in
+ * {@code transit.farePartners}, refunds included. Empty (default) means the transit modes. The vsp pt fare module charges
+ * under its configured partner but refunds under {@code pt}, so configure both, e.g. {@code Deutschlandtarif,pt}.</li>
  * <li>Columns named as in the DRT files mean the same.</li>
  * </ul>
  *

@@ -62,6 +62,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	private final Vehicles transitVehicles;
 	private final AnalysisMainModeIdentifier mainModeIdentifier;
 	private final Set<String> transitModes;
+	private final Set<String> farePartners;
 
 	private final Map<Id<Person>, TripState> tripsInProgress = new HashMap<>();
 	private final Map<Id<Person>, VehicleState> vehicleByDriver = new HashMap<>();
@@ -74,13 +75,17 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	private long departureDelayCount;
 
 	/**
-	 * @param transitModes main modes that count as transit, and transaction partners whose money counts as transit fare
+	 * @param transitModes main modes that count as transit
+	 * @param farePartners transaction partners whose money events count as fare, refunds included
+	 *                     ({@code transit.farePartners}, the transit modes by default)
 	 */
-	public PtStatsCollector(Network network, Vehicles transitVehicles, AnalysisMainModeIdentifier mainModeIdentifier, Set<String> transitModes) {
+	public PtStatsCollector(Network network, Vehicles transitVehicles, AnalysisMainModeIdentifier mainModeIdentifier, Set<String> transitModes,
+							Set<String> farePartners) {
 		this.network = network;
 		this.transitVehicles = transitVehicles;
 		this.mainModeIdentifier = mainModeIdentifier;
 		this.transitModes = Set.copyOf(transitModes);
+		this.farePartners = Set.copyOf(farePartners);
 	}
 
 	@Override
@@ -254,7 +259,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 
 	@Override
 	public void handleEvent(PersonMoneyEvent event) {
-		if (event.getTransactionPartner() != null && transitModes.contains(event.getTransactionPartner())) {
+		if (event.getTransactionPartner() != null && farePartners.contains(event.getTransactionPartner())) {
 			// the person pays, so the amount is negative; for the operator it is income
 			fareSum -= event.getAmount();
 		}

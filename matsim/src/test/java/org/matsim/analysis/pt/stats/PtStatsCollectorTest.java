@@ -62,10 +62,12 @@ class PtStatsCollectorTest {
 	private static final int BUS_CAPACITY = 3;
 
 	private PtStatsCollector collector;
+	private Network network;
+	private Vehicles transitVehicles;
 
 	@BeforeEach
 	void setUp() {
-		Network network = NetworkUtils.createNetwork();
+		network = NetworkUtils.createNetwork();
 		Node n0 = NetworkUtils.createAndAddNode(network, Id.createNodeId("0"), new Coord(0, 0));
 		Node n1 = NetworkUtils.createAndAddNode(network, Id.createNodeId("1"), new Coord(100, 0));
 		Node n2 = NetworkUtils.createAndAddNode(network, Id.createNodeId("2"), new Coord(1100, 0));
@@ -75,7 +77,7 @@ class PtStatsCollectorTest {
 		NetworkUtils.createAndAddLink(network, STOP_B, n2, n3, 500, 10, 1000, 1);
 		NetworkUtils.createAndAddLink(network, WORK, n3, n0, 100, 10, 1000, 1);
 
-		Vehicles transitVehicles = VehicleUtils.createVehiclesContainer();
+		transitVehicles = VehicleUtils.createVehiclesContainer();
 		VehicleType busType = VehicleUtils.createVehicleType(Id.create("bus", VehicleType.class));
 		busType.getCapacity().setSeats(2);
 		busType.getCapacity().setStandingRoom(BUS_CAPACITY - 2);
@@ -83,7 +85,13 @@ class PtStatsCollectorTest {
 		transitVehicles.addVehicle(VehicleUtils.createVehicle(BUS, busType));
 		transitVehicles.addVehicle(VehicleUtils.createVehicle(NEXT_BUS, busType));
 
-		collector = new PtStatsCollector(network, transitVehicles, new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt));
+		this.network = network;
+		this.transitVehicles = transitVehicles;
+		collector = collectorWithFarePartners(Set.of(TransportMode.pt));
+	}
+
+	private PtStatsCollector collectorWithFarePartners(Set<String> farePartners) {
+		return new PtStatsCollector(network, transitVehicles, new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt), farePartners);
 	}
 
 	@Test
@@ -206,6 +214,26 @@ class PtStatsCollectorTest {
 			new PersonMoneyEvent(0, person, -5, "parking", "parking operator", null));
 
 		assertThat(collector.getData().fareSum()).isEqualTo(2);
+	}
+
+	@Test
+	void fare_withConfiguredPartnerAndPtRefund_isNetOfRefund() {
+		collector = collectorWithFarePartners(Set.of("Deutschlandtarif", TransportMode.pt));
+		Id<Person> person = Id.createPersonId("p");
+		process(
+			new PersonMoneyEvent(0, person, -5, "pt fare", "Deutschlandtarif", null),
+			new PersonMoneyEvent(0, person, 2, "pt fare refund", TransportMode.pt, null),
+			new PersonMoneyEvent(0, person, -4, "parking", "parking operator", null));
+
+		assertThat(collector.getData().fareSum()).isEqualTo(3);
+	}
+
+	@Test
+	void fare_partnerNotConfigured_isIgnored() {
+		Id<Person> person = Id.createPersonId("p");
+		process(new PersonMoneyEvent(0, person, -5, "pt fare", "Deutschlandtarif", null));
+
+		assertThat(collector.getData().fareSum()).isZero();
 	}
 
 	@Test
