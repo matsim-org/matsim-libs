@@ -378,8 +378,25 @@ class PtStatsCollectorTest {
 
 		PtStatsData data = collector.getData();
 
+		assertThat(data.arrivalDelays().count()).isEqualTo(1);
 		assertThat(data.arrivalDelays().mean()).isEqualTo(30);
 		assertThat(data.departureDelays().mean()).isEqualTo(10);
+	}
+
+	@Test
+	void arrivalDelays_countLateArrivalsStrictlyAboveThresholds() {
+		Id<TransitStopFacility> stop = Id.create("a", TransitStopFacility.class);
+		process(
+			new VehicleArrivesAtFacilityEvent(0, BUS, stop, -20),
+			new VehicleArrivesAtFacilityEvent(0, BUS, stop, 60),
+			new VehicleArrivesAtFacilityEvent(0, BUS, stop, 61),
+			new VehicleArrivesAtFacilityEvent(0, BUS, stop, 181));
+
+		PtStatsData.Delays delays = collector.getData().arrivalDelays();
+
+		assertThat(delays.countAbove60()).isEqualTo(2);
+		assertThat(delays.countAbove180()).isEqualTo(1);
+		assertThat(delays.positiveMean()).as("(0+60+61+181)/4").isEqualTo(75.5);
 	}
 
 	@Test

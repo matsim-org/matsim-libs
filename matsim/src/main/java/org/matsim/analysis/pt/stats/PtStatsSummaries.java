@@ -167,7 +167,10 @@ public final class PtStatsSummaries {
 		row.put(TOTAL_SEAT_DISTANCE, seatDistance);
 		row.put(LOAD_FACTOR, passengerDistance.getSum() / seatDistance);
 		row.put(ARRIVAL_DELAY_MEAN, data.arrivalDelays().mean());
-		row.put(DEPARTURE_DELAY_MEAN, data.departureDelays().mean());
+		row.put(ARRIVAL_DELAY_SHARE_ABOVE_60S, data.arrivalDelays().shareAbove60());
+		row.put(ARRIVAL_DELAY_SHARE_ABOVE_180S, data.arrivalDelays().shareAbove180());
+		row.put(ARRIVAL_DELAY_POSITIVE_MEAN, data.arrivalDelays().positiveMean());
+		row.put(DEPARTURE_DELAY_MEAN,data.departureDelays().mean());
 		return StatsRow.of(PtVehicleStats.class, row);
 	}
 }

@@ -35,7 +35,7 @@ import static org.matsim.analysis.pt.stats.PtVehicleStats.*;
 class PtStatsSummariesTest {
 
 	private static final ToDoubleFunction<PtTripRecord> DIRECT_DISTANCE_1000 = trip -> 1000;
-	private static final PtStatsData.Delays NO_DELAYS = new PtStatsData.Delays(0, 0);
+	private static final PtStatsData.Delays NO_DELAYS = PtStatsData.Delays.NONE;
 
 	@Test
 	void transferTrip_splitsInitialAndTransferWait() {
@@ -213,12 +213,43 @@ class PtStatsSummariesTest {
 
 	@Test
 	void vehicleStats_delayMeans() {
-		PtStatsData data = new PtStatsData(List.of(), List.of(), 0, new PtStatsData.Delays(60, 3), new PtStatsData.Delays(-30, 2));
+		PtStatsData data = new PtStatsData(List.of(), List.of(), 0, delays(60, -30, 90), delays(-40, 10));
 
 		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
 
-		assertThat(stats.get(ARRIVAL_DELAY_MEAN)).isEqualTo(20);
+		assertThat(stats.get(ARRIVAL_DELAY_MEAN)).isEqualTo(40);
 		assertThat(stats.get(DEPARTURE_DELAY_MEAN)).isEqualTo(-15);
+	}
+
+	@Test
+	void vehicleStats_punctuality() {
+		// 60 is not above 60, 180 is not above 180; early arrivals count as 0 lateness
+		PtStatsData data = new PtStatsData(List.of(), List.of(), 0, delays(-100, 0, 60, 61, 180, 181, 300, -20), delays(5));
+
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+
+		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_60S)).as("61, 180, 181, 300 of 8").isEqualTo(0.5);
+		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_180S)).as("181, 300 of 8").isEqualTo(0.25);
+		assertThat(stats.get(ARRIVAL_DELAY_POSITIVE_MEAN)).as("(60+61+180+181+300) / 8").isEqualTo(97.75);
+		assertThat(stats.get(ARRIVAL_DELAY_MEAN)).as("signed: (-100+0+60+61+180+181+300-20) / 8").isEqualTo(82.75);
+	}
+
+	@Test
+	void vehicleStats_punctuality_isNaNWithoutArrivals() {
+		PtStatsData data = data(List.of(), List.of(), 0);
+
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+
+		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_60S)).isNaN();
+		assertThat(stats.get(ARRIVAL_DELAY_POSITIVE_MEAN)).isNaN();
+	}
+
+	private static PtStatsData.Delays delays(double... delays) {
+		PtStatsData.Delays.Tally tally = new PtStatsData.Delays.Tally();
+		for (double delay : delays) {
+			tally.add(delay);
+		}
+		return tally.toDelays();
 	}
 
 	private static StatsRow<PtCustomerStats> customerStats(PtTripRecord... trips) {

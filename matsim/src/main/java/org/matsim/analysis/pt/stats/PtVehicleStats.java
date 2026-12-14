@@ -62,9 +62,34 @@ public enum PtVehicleStats implements StatsColumn {
 	TOTAL_SEAT_DISTANCE("totalSeatDistance"),
 	/** totalPassengerDistanceTraveled / totalSeatDistance. */
 	LOAD_FACTOR("loadFactor"),
-	/** Mean delay [s] of VehicleArrivesAtFacilityEvents against the schedule; undefined delays skipped. */
+	/**
+	 * Mean delay [s] of VehicleArrivesAtFacilityEvents against the schedule; undefined delays skipped. Signed: early and late
+	 * arrivals cancel out, so it is no punctuality measure; see the next three columns.
+	 * <pre>arrivalDelay_mean = Σ delay / n</pre>
+	 */
 	ARRIVAL_DELAY_MEAN("arrivalDelay_mean"),
-	/** Mean delay [s] of VehicleDepartsAtFacilityEvents against the schedule; undefined delays skipped. */
+	/**
+	 * Share of stop arrivals more than 60 s late, same arrivals as {@link #ARRIVAL_DELAY_MEAN}.
+	 * <pre>arrivalDelay_shareAbove60s = #(delay &gt; 60 s) / n</pre>
+	 */
+	ARRIVAL_DELAY_SHARE_ABOVE_60S("arrivalDelay_shareAbove60s"),
+	/**
+	 * Share of stop arrivals more than 180 s late.
+	 * <pre>arrivalDelay_shareAbove180s = #(delay &gt; 180 s) / n</pre>
+	 */
+	ARRIVAL_DELAY_SHARE_ABOVE_180S("arrivalDelay_shareAbove180s"),
+	/**
+	 * Mean lateness [s] of stop arrivals, earliness counted as 0.
+	 * <pre>arrivalDelay_positiveMean = Σ max(0, delay) / n</pre>
+	 */
+	ARRIVAL_DELAY_POSITIVE_MEAN("arrivalDelay_positiveMean"),
+	/**
+	 * Mean delay [s] of VehicleDepartsAtFacilityEvents against the schedule; undefined delays skipped. Signed, as
+	 * {@link #ARRIVAL_DELAY_MEAN}. There are no share or positive-mean variants: vehicles are held at the stop until the
+	 * scheduled departure, so the departure delay is mostly &ge; 0 and the signed mean is already close to the positive
+	 * mean; lateness is read at the arrival.
+	 * <pre>departureDelay_mean = Σ delay / n</pre>
+	 */
 	DEPARTURE_DELAY_MEAN("departureDelay_mean");
 
 	private final String header;

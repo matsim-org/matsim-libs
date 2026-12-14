@@ -82,10 +82,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	/** Completed transit trips without a schedule delay, see {@link PtCustomerStats#SCHEDULE_DELAY_MEAN}. */
 	private int tripsWithoutScheduleDelay;
 	private double fareSum;
-	private double arrivalDelaySum;
-	private long arrivalDelayCount;
-	private double departureDelaySum;
-	private long departureDelayCount;
+	private final PtStatsData.Delays.Tally arrivalDelays = new PtStatsData.Delays.Tally();
+	private final PtStatsData.Delays.Tally departureDelays = new PtStatsData.Delays.Tally();
 
 	/**
 	 * @param transitModes main modes that count as transit
@@ -112,10 +110,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		anomalyCounts.clear();
 		tripsWithoutScheduleDelay = 0;
 		fareSum = 0;
-		arrivalDelaySum = 0;
-		arrivalDelayCount = 0;
-		departureDelaySum = 0;
-		departureDelayCount = 0;
+		arrivalDelays.clear();
+		departureDelays.clear();
 	}
 
 	/**
@@ -134,8 +130,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			log.warn("PT stats: {} completed transit trips have no schedule delay (first boarding not at a scheduled stop of the schedule, "
 				+ "or the line serves that stop only once); they are left out of the scheduleDelay columns.", tripsWithoutScheduleDelay);
 		}
-		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, new PtStatsData.Delays(arrivalDelaySum, arrivalDelayCount),
-			new PtStatsData.Delays(departureDelaySum, departureDelayCount));
+		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, arrivalDelays.toDelays(),
+			departureDelays.toDelays());
 	}
 
 	// ---- transit vehicles ----
@@ -186,19 +182,13 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		if (vehicle != null) {
 			vehicle.facilityId = event.getFacilityId(); // passengers board while the vehicle is at this facility
 		}
-		if (Double.isFinite(event.getDelay())) {
-			arrivalDelaySum += event.getDelay();
-			arrivalDelayCount++;
-		}
+		arrivalDelays.add(event.getDelay());
 	}
 
 	@Override
 	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
 		observe(event.getVehicleId(), event.getTime());
-		if (Double.isFinite(event.getDelay())) {
-			departureDelaySum += event.getDelay();
-			departureDelayCount++;
-		}
+		departureDelays.add(event.getDelay());
 	}
 
 	private void observe(Id<Vehicle> vehicleId, double time) {
