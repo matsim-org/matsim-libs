@@ -51,7 +51,6 @@ public class PreparePoisForSimWrapper implements MATSimAppCommand {
 	@CommandLine.Mixin
 	private final OutputOptions output = OutputOptions.ofCommand(PreparePoisForSimWrapper.class);
 
-
 	public SimpleFeatureBuilder builder;
 
 	@CommandLine.Mixin
