@@ -20,10 +20,12 @@
 package org.matsim.analysis.pt.stats;
 
 import jakarta.annotation.Nullable;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
 import org.matsim.core.utils.io.IOUtils;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -34,7 +36,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Writes and reads the PT stats files. The format is described in {@link org.matsim.analysis.pt.stats the package documentation}.
@@ -77,46 +78,50 @@ public final class PtStatsCsv {
 
 	/** Fails if the header is not exactly the one this version writes. */
 	private static <C extends Enum<C> & StatsColumn> List<Line<C>> read(Path file, String delimiter, Class<C> type) {
-		List<String> lines;
-		try (BufferedReader reader = IOUtils.getBufferedReader(file.toString())) {
-			lines = reader.lines().toList();
+		List<CSVRecord> records;
+		try (CSVParser parser = format(delimiter).parse(IOUtils.getBufferedReader(file.toString()))) {
+			records = parser.getRecords();
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		if (lines.isEmpty()) {
+		if (records.isEmpty()) {
 			throw new IllegalStateException(file + " is empty; expected a header");
 		}
-		Pattern split = Pattern.compile(Pattern.quote(delimiter));
-		List<String> header = List.of(split.split(lines.getFirst(), -1));
+		List<String> header = records.getFirst().toList();
 		if (!header.equals(header(type))) {
 			throw new IllegalStateException(file + ": unexpected header " + header + ", expected " + header(type));
 		}
 		C[] columns = type.getEnumConstants();
 		List<Line<C>> result = new ArrayList<>();
-		for (String line : lines.subList(1, lines.size())) {
-			String[] cells = split.split(line, -1);
-			if (cells.length != header.size()) {
-				throw new IllegalStateException(file + ": row has " + cells.length + " cells, header " + header.size() + ": " + line);
+		for (CSVRecord record : records.subList(1, records.size())) {
+			if (record.size() != header.size()) {
+				throw new IllegalStateException(file + ": row has " + record.size() + " cells, header " + header.size() + ": " + record.toList());
 			}
 			Map<C, Double> values = new EnumMap<>(type);
 			for (int i = 0; i < columns.length; i++) {
-				values.put(columns[i], Double.parseDouble(cells[2 + i])); // after runId and iteration
+				values.put(columns[i], Double.parseDouble(record.get(2 + i))); // after runId and iteration
 			}
-			result.add(new Line<>(cells[0], Integer.parseInt(cells[1]), StatsRow.of(type, values)));
+			result.add(new Line<>(record.get(0), Integer.parseInt(record.get(1)), StatsRow.of(type, values)));
 		}
 		return result;
 	}
 
 	private static <C extends Enum<C> & StatsColumn> void write(String file, String delimiter, @Nullable String runId, int iteration,
 																  boolean startNewFile, Class<C> type, StatsRow<C> row) {
-		try (BufferedWriter writer = startNewFile ? IOUtils.getBufferedWriter(file) : IOUtils.getAppendingBufferedWriter(file)) {
+		try (CSVPrinter printer = new CSVPrinter(startNewFile ? IOUtils.getBufferedWriter(file) : IOUtils.getAppendingBufferedWriter(file),
+			format(delimiter))) {
 			if (startNewFile) {
-				writer.write(line(delimiter, header(type)));
+				printer.printRecord(header(type));
 			}
-			writer.write(line(delimiter, values(runId, iteration, type, row)));
+			printer.printRecord(values(runId, iteration, type, row));
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	/** Quotes only cells that need it, such as a run id containing the delimiter; lines end in {@code \n}. */
+	private static CSVFormat format(String delimiter) {
+		return CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setRecordSeparator('\n').get();
 	}
 
 	private static List<String> header(Class<? extends StatsColumn> type) {
@@ -142,9 +147,5 @@ public final class PtStatsCsv {
 			cells.add(Double.isFinite(value) ? format.format(value) : Double.toString(value));
 		}
 		return cells;
-	}
-
-	private static String line(String delimiter, List<String> cells) {
-		return String.join(delimiter, cells) + "\n";
 	}
 }
