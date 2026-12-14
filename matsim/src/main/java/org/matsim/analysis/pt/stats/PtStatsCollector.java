@@ -155,7 +155,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	private int capacity(Id<Vehicle> vehicleId) {
 		Vehicle vehicle = transitVehicles.getVehicles().get(vehicleId);
 		if (vehicle == null) {
-			throw new IllegalStateException("Transit vehicle " + vehicleId + " started by a transit driver is not in the transit vehicles");
+			// unreachable in a run (the QSim cannot create a transit vehicle missing from the transit vehicles), so in practice
+			// the events and the transit vehicles file given to the pt-stats command do not match
+			throw new IllegalStateException("Transit vehicle " + vehicleId + " started by a transit driver is not in the transit vehicles; "
+				+ "do the events and the transit vehicles file come from the same run?");
 		}
 		VehicleCapacity capacity = vehicle.getType().getCapacity();
 		return capacity.getSeats() + capacity.getStandingRoom();
