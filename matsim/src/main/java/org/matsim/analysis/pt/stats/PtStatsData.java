@@ -41,6 +41,10 @@ public record PtStatsData(List<PtTripRecord> trips, List<PtVehicleRecord> vehicl
 	 * @param countAbove180 delays strictly above {@link #VERY_LATE_THRESHOLD_S}
 	 */
 	public record Delays(double sum, long count, double positiveSum, long countAbove60, long countAbove180) {
+		/*
+		 * Fixed by convention, not taken from a standard: 60 s is late beyond noise, 180 s noticeably late. Operators define
+		 * punctuality windows differently; the thresholds are part of the column names, so changing them renames columns.
+		 */
 		public static final double LATE_THRESHOLD_S = 60;
 		public static final double VERY_LATE_THRESHOLD_S = 180;
 
