@@ -30,6 +30,7 @@ import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.fleet.ElectricFleetUtils;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.strategic.StrategicChargingUtils;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
 import org.matsim.contrib.ev.strategic.power.DynamicChargingStrategy;
 import org.matsim.contrib.ev.strategic.v2g.V2GProfitMaximization.Plan;
 import org.matsim.contrib.ev.strategic.v2g.V2GProfitMaximization.Request;
@@ -57,6 +58,7 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
     private final V2GChargingTariff tariff;
     private final double chargeTimeStep;
     private final double simulationEndTime;
+    private final ChargingTariffAnalysis analysis;
     private final Map<Id<Vehicle>, Session> sessions = new LinkedHashMap<>();
     private Map<Session, TimeSequence<Double>> schedules = Map.of();
     private Map<Session, Double> tickPowers = Map.of();
@@ -77,6 +79,11 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
 
     public V2GOperator(V2GOperatorParameters parameters, V2GMembership membership, V2GChargingTariff tariff,
             double chargeTimeStep, double simulationEndTime) {
+        this(parameters, membership, tariff, chargeTimeStep, simulationEndTime, null);
+    }
+
+    public V2GOperator(V2GOperatorParameters parameters, V2GMembership membership, V2GChargingTariff tariff,
+            double chargeTimeStep, double simulationEndTime, ChargingTariffAnalysis analysis) {
         Preconditions.checkArgument(Double.isFinite(chargeTimeStep) && chargeTimeStep > 0.0);
         Preconditions.checkArgument(parameters.getTimestep() >= chargeTimeStep
                 && parameters.getTimestep() % chargeTimeStep == 0.0,
@@ -89,6 +96,7 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
         this.tariff = tariff;
         this.chargeTimeStep = chargeTimeStep;
         this.simulationEndTime = simulationEndTime;
+        this.analysis = analysis;
     }
 
     public synchronized ChargingStrategy createChargingStrategy(Person person, Activity activity,
@@ -428,7 +436,11 @@ public final class V2GOperator implements EnergyChargedEventHandler, ChargingEnd
         double price = averagePrice(
                 energy >= 0.0 ? parameters.getChargingPrice_kWh() : parameters.getFeedingPrice_kWh(),
                 event.getTime(), event.getTime() + chargeTimeStep);
-        tariff.record(energy, Math.abs(energy) / EvUnits.J_PER_kWh * price);
+        double costOrRevenue = Math.abs(energy) / EvUnits.J_PER_kWh * price;
+        tariff.record(energy, costOrRevenue);
+        if (analysis != null) {
+            analysis.recordGridTransfer(parameters.getOperatorId(), tariff.getId(), event.getTime(), energy, costOrRevenue);
+        }
         // A late event must not rewind the operator interval or modify a newer tick.
         // Newer dispatches already reconcile actual battery energy in snapshot().
         if (event.getTime() == tickTime && sessions.get(event.getVehicleId()) == dispatch.session()) {

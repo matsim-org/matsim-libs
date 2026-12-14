@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.commons.csv.CSVFormat;
+
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -18,6 +20,7 @@ import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.strategic.power.DailySmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.MyopicSmartPowerStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargerWithTariff;
@@ -37,6 +40,7 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.listener.IterationStartsListener;
 import org.matsim.testcases.MatsimTestUtils;
+import org.matsim.core.utils.io.IOUtils;
 
 class OnlineChargingTariffIntegrationTest {
     @RegisterExtension
@@ -149,6 +153,16 @@ class OnlineChargingTariffIntegrationTest {
         assertEquals(UniformChargingTariff.ID, chargingPlan.getChargingActivities().getFirst().getTariffId());
         double energy = transfers.stream().mapToDouble(EnergyChargedEvent::getEnergy).sum();
         assertEquals(-2 * EvUnits.J_to_kWh(energy) * 0.2, chargingPlan.getScore(), 1e-10);
+        // The analysis must report the executed alternative, not the tariff retained in the plan.
+        String path = utils.getOutputDirectory() + "ITERS/it.1/1." + ChargingTariffAnalysisListener.DETAILS_FILE;
+        try (var parser = CSVFormat.DEFAULT.withDelimiter(';').withFirstRecordAsHeader().parse(IOUtils.getBufferedReader(path))) {
+            var actual = parser.getRecords().stream().filter(r -> r.get("person_id").equals("switch")
+                    && !r.get("tariff_id").isEmpty()).toList();
+            assertEquals(1, actual.size());
+            assertEquals(AttributeBasedChargingTariff.ID.toString(), actual.getFirst().get("tariff_id"));
+            assertEquals(alternativeId.toString(), actual.getFirst().get("charger_id"));
+            assertEquals(EvUnits.J_to_kWh(energy) * 0.2, Double.parseDouble(actual.getFirst().get("expenditure_EUR")), 1e-10);
+        }
     }
 
     @org.matsim.api.core.v01.events.handler.DistributedEventHandler(

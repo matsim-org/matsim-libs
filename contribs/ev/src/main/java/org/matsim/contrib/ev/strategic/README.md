@@ -151,6 +151,48 @@ uses the ordinary minimum SoC and vehicle maximum SoC where provided (otherwise
 operator use; daily/myopic delegated sessions provide their own departure target
 and do not require it.
 
+## Tariff and V2G analysis
+
+`analysisInterval` in `strategic_charging` controls all tariff/V2G time profiles
+(default `900` seconds). It must be a positive, finite multiple of the EV
+`chargeTimeStep`. Bins are anchored at simulation time zero, are half-open
+`[start, end)`, and do not wrap at midnight. Profiles include zero-valued bins
+for registered tariffs/operators through the simulation's last step or last
+fully applied charging tick, whichever is later.
+
+The following semicolon-separated CSVs are written automatically:
+
+| File | Location | Rows |
+| --- | --- | --- |
+| `sevc_charging_tariffs.csv` | Per iteration | One row per attempt in `wevc_charging_attempts.csv`, linked by `person_id`, `vehicle_id`, `process_index`, `attempt_index`. |
+| `sevc_tariff_analysis.csv` | Output root, appended per iteration | Total imported/exported energy and customer expenditure per tariff and iteration. |
+| `sevc_tariff_time_profiles.csv` | Per iteration | Imported/exported energy and customer expenditure per tariff and analysis interval. |
+| `sevc_v2g_cost_time_profiles.csv` | Per iteration | Imported/exported energy, grid purchasing cost and grid feeding revenue per V2G operator, tariff and analysis interval. |
+
+Energy columns are `import_energy_kWh` and `export_energy_kWh`: separate gross,
+nonnegative quantities, not net energy. `expenditure_EUR` is always the customer-facing
+bill in EUR (assuming tariff prices are specified in EUR), including connection, duration/blocking and
+reservation fees. V2G export credits reduce this bill and can make it negative.
+Operator-side `purchasing_cost` and `feeding_revenue` appear only in the V2G file;
+negative grid prices can make these signed monetary amounts negative.
+
+Time profiles use differences of cumulative tariff bills, with the original
+session start retained: connection fees enter the first bin, duration/blocking
+fees accrue over their applicable duration, and energy prices follow the realized
+power profile. For custom non-additive tariffs this convention assigns changes
+in the cumulative bill to the interval in which they arise. The final bin is
+reconciled to the actual total bill. Bills are collected before the iteration-end
+V2G price update. Already-applied charging ticks are included in full even if
+unplugging occurs mid-tick. Reservation fees enter the booking-time bin.
+
+The detail file contains only attempts known to WEVC, including overnight and
+whole-day charging. Start/end times describe the attempt, not its energy-transfer
+window. Attempts without a charging bill have an empty tariff and zero energy
+and expenditure. There are no separate session or reservation rows. Reservation
+fees remain included in the global and time-profile expenditure at booking time,
+so these totals can exceed the sum of attempt-level expenditure. Likewise, a bill
+without a matching WEVC attempt contributes only to the aggregate outputs.
+
 ## Configuration parameters
 
 A range of configuration options control the generation of new charging plans:

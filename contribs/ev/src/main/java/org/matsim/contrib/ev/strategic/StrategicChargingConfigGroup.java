@@ -3,6 +3,7 @@ package org.matsim.contrib.ev.strategic;
 import java.util.stream.Stream;
 
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
+import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.RandomChargerSelector;
@@ -159,6 +160,11 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	private int scoreTrackingInterval = 0;
 
 	@Parameter
+	@Comment("Interval in seconds for tariff and V2G cost analysis. Must be a positive, finite multiple of the EV chargeTimeStep.")
+	@Positive
+	private double analysisInterval = 900.0;
+
+	@Parameter
 	@Comment("Maximum attempts (excluding the initial one) that an agent tries to find a charger before the search is aborted")
 	private int maximumAlternatives = 2;
 
@@ -181,6 +187,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
+		checkAnalysisInterval(EvConfigGroup.get(config).getChargeTimeStep());
 
 		Verify.verify(maximumEnrouteChargingDuration >= minimumEnrouteChargingDuration);
 		Verify.verifyNotNull(scoring, "Charging scoring parameters not found");
@@ -322,6 +329,21 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public void setScoreTrackingInterval(int scoreTrackingInterval) {
 		this.scoreTrackingInterval = scoreTrackingInterval;
+	}
+
+	public double getAnalysisInterval() {
+		return analysisInterval;
+	}
+
+	public void setAnalysisInterval(double analysisInterval) {
+		this.analysisInterval = analysisInterval;
+	}
+
+	public void checkAnalysisInterval(double chargeTimeStep) {
+		Verify.verify(Double.isFinite(analysisInterval) && analysisInterval > 0.0
+				&& Double.isFinite(chargeTimeStep) && chargeTimeStep > 0.0
+				&& analysisInterval % chargeTimeStep == 0.0,
+				"analysisInterval must be a positive, finite multiple of EV chargeTimeStep");
 	}
 
 	public int getMaximumAlternatives() {

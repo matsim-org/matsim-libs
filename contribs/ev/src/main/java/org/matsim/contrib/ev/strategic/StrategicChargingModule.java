@@ -20,6 +20,8 @@ import org.matsim.contrib.ev.strategic.access.ChargerAccess;
 import org.matsim.contrib.ev.strategic.access.SubscriptionRegistry;
 import org.matsim.contrib.ev.strategic.analysis.ChargerTypeAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.ChargingPlanScoringListener;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.PersonSocWriter;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.DefaultChargerProvidersModule;
@@ -137,6 +139,8 @@ public class StrategicChargingModule extends AbstractModule {
 
 		addControllerListenerBinding().to(ChargingPlanScoring.class);
 		addControllerListenerBinding().to(ChargingPlanScoringListener.class);
+		bind(ChargingTariffAnalysisListener.class).in(Singleton.class);
+		addControllerListenerBinding().to(ChargingTariffAnalysisListener.class);
 
 		if (chargingConfig.getChargerSelector().equals(RandomChargerSelector.NAME)) {
 			bind(ChargerSelector.Factory.class).to(RandomChargerSelector.Factory.class);
@@ -185,11 +189,18 @@ public class StrategicChargingModule extends AbstractModule {
 	                                               TimeInterpretation timeInterpretation, ElectricFleetSpecification fleet,
 	                                               ChargingInfrastructureSpecification infrastructure,
 	                                               ChargingTariffRegistry tariffRegistry,
-	                                               StrategicChargingConfigGroup scConfig, WithinDayEvConfigGroup withinConfig, ScoringTracker tracker, EvConfigGroup evConfig) {
+	                                               StrategicChargingConfigGroup scConfig, WithinDayEvConfigGroup withinConfig, ScoringTracker tracker, EvConfigGroup evConfig,
+	                                               ChargingTariffAnalysis analysis) {
 		return new ChargingPlanScoring(eventsManager, population, network, timeInterpretation, fleet, infrastructure,
 			tariffRegistry,
 			scConfig.getScoringParameters(),
-			withinConfig.getCarMode(), tracker, evConfig.getChargeTimeStep());
+			withinConfig.getCarMode(), tracker, evConfig.getChargeTimeStep(), analysis);
+	}
+
+	@Provides
+	@Singleton
+	ChargingTariffAnalysis provideChargingTariffAnalysis(StrategicChargingConfigGroup config, EvConfigGroup evConfig) {
+		return new ChargingTariffAnalysis(config, evConfig.getChargeTimeStep());
 	}
 
 	@Provides
