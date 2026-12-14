@@ -159,9 +159,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		// initialize sum of utilities
 		double expSum = 0.;
 
-		// find the closest stop to measuring point.
-		Assert.isTrue(stopFinder instanceof ClosestAccessEgressFacilityFinder, "So far, findClosestStop() is only implemented in ClosestAccessEgressFacilityFinder");
-		Facility nearestStopAccess = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(origin);
+		// find the closest stop to measuring point (for door-to-door services: the measuring point's link).
+		Facility nearestStopAccess = findClosestStop(origin);
 
 
 		// UTILITY OF ACCESS WALK LEG
@@ -180,7 +179,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 			// find closest DRT stop to opportunity
 			Facility opportunity = (Facility) destination.getNearestBasicLocation();
-			Facility nearestStopEgress = ((ClosestAccessEgressFacilityFinder) stopFinder).findClosestStop(opportunity);
+			Facility nearestStopEgress = findClosestStop(opportunity);
 
 			// DRT Estimator needs a route with stop links. CSV-backed estimates do not require car routing.
 			DrtRoute drtRoute = new DrtRoute(nearestStopAccess.getLinkId(), nearestStopEgress.getLinkId());
@@ -336,13 +335,23 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		return opportunityClusterMap;
 	}
 
+	private Facility findClosestStop(Facility facility) {
+		try {
+			return stopFinder.findClosestStop(facility);
+		} catch (UnsupportedOperationException e) {
+			throw new IllegalStateException("DRT accessibility for mode " + mode + " needs a stop finder that supports findClosestStop(), "
+				+ "e.g. ClosestAccessEgressFacilityFinder (stop-based) or DecideOnLinkAccessEgressFacilityFinder (door-to-door). Got: "
+				+ stopFinder.getClass().getName(), e);
+		}
+	}
+
 	private void recordQueriedStopPair(Facility nearestStopAccess, Facility nearestStopEgress) {
 		if (queriedStopPairRecorder != null) {
-			if (!(nearestStopAccess instanceof DrtStopFacility accessStop) || !(nearestStopEgress instanceof DrtStopFacility egressStop)) {
-				throw new IllegalStateException("DRT accessibility stop finder must return DrtStopFacility instances");
-			}
-			queriedStopPairRecorder.record(new StopPair(accessStop.getId().toString(), accessStop.getLinkId().toString(),
-				egressStop.getId().toString(), egressStop.getLinkId().toString()));
+			queriedStopPairRecorder.record(new StopPair(
+				nearestStopAccess instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopAccess.getLinkId().toString(),
+				nearestStopEgress instanceof DrtStopFacility stop ? stop.getId().toString() : "",
+				nearestStopEgress.getLinkId().toString()));
 		}
 	}
 
@@ -398,7 +407,12 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			if (accessStopComparison != 0) {
 				return accessStopComparison;
 			}
-			return egressStopId.compareTo(other.egressStopId);
+			int egressStopComparison = egressStopId.compareTo(other.egressStopId);
+			if (egressStopComparison != 0) {
+				return egressStopComparison;
+			}
+			int accessLinkComparison = accessLinkId.compareTo(other.accessLinkId);
+			return accessLinkComparison != 0 ? accessLinkComparison : egressLinkId.compareTo(other.egressLinkId);
 		}
 
 	}

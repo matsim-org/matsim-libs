@@ -10,6 +10,8 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	public static final String SET_NAME = "serviceQualityProbe";
 
+	public enum SpatialResolution {STOP_TO_STOP, LINK_TO_LINK}
+
 	public DrtServiceQualityProbeParams() {
 		super(SET_NAME);
 	}
@@ -18,6 +20,8 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 	private String serviceQualityProbeTimes = "";
 	private String serviceQualityProbeOutputFile = "drt_service_quality_probes.csv.gz";
 	private String serviceQualityProbeStopPairInputFiles = "";
+	private boolean serviceQualityProbeSkipInvalidLinkPairs = false;
+	private SpatialResolution serviceQualityProbeSpatialResolution = SpatialResolution.STOP_TO_STOP;
 
 	@StringGetter("writeServiceQualityProbes")
 	public boolean isWriteServiceQualityProbes() { return writeServiceQualityProbes; }
@@ -42,6 +46,20 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	@StringSetter("serviceQualityProbeStopPairInputFiles")
 	public void setServiceQualityProbeStopPairInputFiles(String value) { serviceQualityProbeStopPairInputFiles = value; }
+
+	/** Skip pairs with unknown network links in LINK_TO_LINK input, logging warnings. */
+	@StringGetter("serviceQualityProbeSkipInvalidLinkPairs")
+	public boolean isServiceQualityProbeSkipInvalidLinkPairs() { return serviceQualityProbeSkipInvalidLinkPairs; }
+
+	@StringSetter("serviceQualityProbeSkipInvalidLinkPairs")
+	public void setServiceQualityProbeSkipInvalidLinkPairs(boolean value) { serviceQualityProbeSkipInvalidLinkPairs = value; }
+
+	/** STOP_TO_STOP (default) probes DRT stop pairs; LINK_TO_LINK probes link pairs from serviceQualityProbeStopPairInputFiles (accessLinkId/egressLinkId columns), e.g. for door-to-door services. */
+	@StringGetter("serviceQualityProbeSpatialResolution")
+	public SpatialResolution getServiceQualityProbeSpatialResolution() { return serviceQualityProbeSpatialResolution; }
+
+	@StringSetter("serviceQualityProbeSpatialResolution")
+	public void setServiceQualityProbeSpatialResolution(SpatialResolution value) { serviceQualityProbeSpatialResolution = value; }
 
 	public boolean isEnabled() {
 		return writeServiceQualityProbes && serviceQualityProbeTimes != null && !serviceQualityProbeTimes.isBlank();
