@@ -23,6 +23,10 @@ public class ChargingTariffRegistry {
         return tariffs.get(tariffId);
     }
 
+    public Collection<ChargingTariff> getTariffs() {
+        return List.copyOf(tariffs.values());
+    }
+
     public List<ChargingTariff> getAvailableTariffs(Id<Person> personId, Id<Charger> chargerId) {
         return tariffs.values().stream().filter(tariff -> tariff.checkAvailability(personId, chargerId))
                 .collect(Collectors.toList());

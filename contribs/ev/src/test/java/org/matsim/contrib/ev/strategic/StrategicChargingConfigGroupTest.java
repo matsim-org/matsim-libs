@@ -48,6 +48,18 @@ public class StrategicChargingConfigGroupTest {
 	}
 
 	@Test
+	public void testAnalysisIntervalRoundTrip() {
+		var strategic = new StrategicChargingConfigGroup();
+		assertEquals(900, strategic.getAnalysisInterval());
+		strategic.setAnalysisInterval(1800);
+		var config = ConfigUtils.createConfig(strategic);
+		String path = utils.getOutputDirectory() + "config.xml";
+		new ConfigWriter(config).write(path);
+		var restored = StrategicChargingConfigGroup.get(ConfigUtils.loadConfig(path, new StrategicChargingConfigGroup()));
+		assertEquals(1800, restored.getAnalysisInterval());
+	}
+
+	@Test
 	public void testChargingPricesRoundTrip() {
 		TimeSequence<Double> chargingPrice = TimeSequence.builder(0.5)
 			.breakpoint(8.0 * 3600.0, 0.8)

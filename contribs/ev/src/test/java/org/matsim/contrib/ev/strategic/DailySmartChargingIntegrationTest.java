@@ -81,6 +81,7 @@ class DailySmartChargingIntegrationTest {
         EvConfigGroup.get(scenario.config()).setChargeTimeStep(600);
         ConfigUtils.addOrGetModule(scenario.config(), WithinDayEvConfigGroup.class).setMaximumQueueTime(1200.0);
         var config = StrategicChargingConfigGroup.get(scenario.config());
+        config.setAnalysisInterval(1800); // multiple of the 600-second charging step
         config.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
         config.setChargerSelector(MinimalCostChargerSelector.NAME);
         config.getScoringParameters().setCost(-2.0);

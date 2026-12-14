@@ -4,6 +4,7 @@ import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
 import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.core.modal.AbstractModalModule;
 
@@ -48,7 +49,7 @@ public class V2GOperatorModule extends AbstractModalModule<V2GOp> {
             V2GChargingTariff tariff = getter.getModal(V2GChargingTariff.class);
 
             return new V2GOperator(parameters, membership, tariff, evConfig.getChargeTimeStep(),
-                    sevcConfig.getPlanningEndTime(getter.get(QSimConfigGroup.class)));
+                    sevcConfig.getPlanningEndTime(getter.get(QSimConfigGroup.class)), getter.get(ChargingTariffAnalysis.class));
         })).in(Singleton.class);
 
         addEventHandlerBinding().to(modalKey(V2GOperator.class));

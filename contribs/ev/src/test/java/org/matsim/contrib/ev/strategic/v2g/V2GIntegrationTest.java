@@ -5,12 +5,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.io.IOException;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVRecord;
 
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.ev.EvConfigGroup;
+import org.matsim.contrib.ev.EvUnits;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.charging.EnergyChargedEvent;
 import org.matsim.contrib.ev.charging.EnergyChargedEventHandler;
 import org.matsim.contrib.ev.charging.TimeSequence;
@@ -29,6 +35,7 @@ import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.listener.IterationStartsListener;
 import org.matsim.core.controler.listener.StartupListener;
 import org.matsim.testcases.MatsimTestUtils;
+import org.matsim.core.utils.io.IOUtils;
 
 import com.google.inject.Key;
 
@@ -38,7 +45,7 @@ class V2GIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(ResolutionAlgorithm.class)
-    void moduleDispatchesSignedEnergyAndRegistersTariffAndSerializableStrategy(ResolutionAlgorithm algorithm) {
+    void moduleDispatchesSignedEnergyAndRegistersTariffAndSerializableStrategy(ResolutionAlgorithm algorithm) throws IOException {
         var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
                 .setSimulationEndTime(36000)
                 .addWorkCharger(4, 4, 2, 2.0 / 3.0, "default")
@@ -55,6 +62,7 @@ class V2GIntegrationTest {
         EvConfigGroup.get(scenario.config()).setChargeTimeStep(300);
         WithinDayEvConfigGroup.get(scenario.config()).setMaximumQueueTime(600);
         var strategic = StrategicChargingConfigGroup.get(scenario.config());
+        strategic.setAnalysisInterval(1800);
         strategic.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
         ((RandomChargingPlanInnovator.Parameters) strategic.getInnovationParameters()).setActivityInclusionProbability(1.0);
         var person = scenario.scenario().getPopulation().getPersons().get(Id.createPersonId("operator-user"));
@@ -99,11 +107,16 @@ class V2GIntegrationTest {
         V2GOperator[] operator = new V2GOperator[1];
         V2GChargingTariff[] secondTariff = new V2GChargingTariff[1];
         V2GOperator[] secondOperator = new V2GOperator[1];
+        double[] customerPrices = new double[2];
         scenario.controller().addOverridingModule(new AbstractModule() {
             @Override
             public void install() {
                 addEventHandlerBinding().toInstance((EnergyChargedEventHandler) transfers::add);
-                addControllerListenerBinding().toInstance((IterationStartsListener) event -> transfers.clear());
+                addControllerListenerBinding().toInstance((IterationStartsListener) event -> {
+                    transfers.clear();
+                    customerPrices[0] = tariff[0].getStatistics().price_kWh();
+                    customerPrices[1] = secondTariff[0].getStatistics().price_kWh();
+                });
                 var tariffProvider = binder().getProvider(Key.get(V2GChargingTariff.class, V2GOps.operator("operator")));
                 var operatorProvider = binder().getProvider(Key.get(V2GOperator.class, V2GOps.operator("operator")));
                 var secondTariffProvider = binder().getProvider(Key.get(V2GChargingTariff.class, V2GOps.operator("second")));
@@ -170,5 +183,49 @@ class V2GIntegrationTest {
         var converter = new ChargingPlansConverter(Map.of(MyopicSmartPowerStrategy.NAME, MyopicSmartPowerStrategy.Information.class));
         var restored = converter.convert(converter.convertToString(ChargingPlans.get(person.getSelectedPlan())));
         assertInstanceOf(MyopicSmartPowerStrategy.Information.class, restored.getSelectedPlan().getPowerInformation());
+
+        var totals = readCsv(utils.getOutputDirectory() + ChargingTariffAnalysisListener.TOTALS_FILE);
+        var profiles = readCsv(utils.getOutputDirectory() + "ITERS/it.1/1." + ChargingTariffAnalysisListener.PROFILES_FILE);
+        var gridProfiles = readCsv(utils.getOutputDirectory() + "ITERS/it.1/1." + ChargingTariffAnalysisListener.V2G_FILE);
+        var details = readCsv(utils.getOutputDirectory() + "ITERS/it.1/1." + ChargingTariffAnalysisListener.DETAILS_FILE);
+        for (int i = 0; i < 2; i++) {
+            var actualTariff = i == 0 ? tariff[0] : secondTariff[0];
+            var actualTransfers = i == 0 ? firstTransfers : secondTransfers;
+            String tariffId = actualTariff.getId().toString();
+            var total = totals.stream().filter(r -> r.get("iteration").equals("1") && r.get("tariff_id").equals(tariffId))
+                    .findFirst().orElseThrow();
+            var tariffProfile = profiles.stream().filter(r -> r.get("tariff_id").equals(tariffId)).toList();
+            var gridProfile = gridProfiles.stream().filter(r -> r.get("tariff_id").equals(tariffId)).toList();
+            var tariffDetails = details.stream().filter(r -> r.get("tariff_id").equals(tariffId)).toList();
+            assertFalse(tariffProfile.isEmpty());
+            assertEquals(tariffProfile.size(), gridProfile.size());
+            assertTrue(tariffProfile.stream().allMatch(r -> number(r, "interval_end_time") - number(r, "interval_start_time") == 1800));
+            assertEquals(actualTransfers.stream().mapToDouble(e -> Math.max(0, e.getEnergy()) / EvUnits.J_PER_kWh).sum(),
+                    number(total, "import_energy_kWh"), 1e-10);
+            assertEquals(actualTransfers.stream().mapToDouble(e -> Math.max(0, -e.getEnergy()) / EvUnits.J_PER_kWh).sum(),
+                    number(total, "export_energy_kWh"), 1e-10);
+            assertEquals(actualTransfers.stream().mapToDouble(EnergyChargedEvent::getEnergy).sum() / EvUnits.J_PER_kWh * customerPrices[i],
+                    number(total, "expenditure_EUR"), 1e-10);
+            for (String column : List.of("import_energy_kWh", "export_energy_kWh", "expenditure_EUR")) {
+                assertEquals(number(total, column), tariffProfile.stream().mapToDouble(r -> number(r, column)).sum(), 1e-10);
+                assertEquals(number(total, column), tariffDetails.stream().mapToDouble(r -> number(r, column)).sum(), 1e-10);
+            }
+            assertEquals(actualTariff.getStatistics().purchasingCost(),
+                    gridProfile.stream().mapToDouble(r -> number(r, "purchasing_cost")).sum(), 1e-10);
+            assertEquals(actualTariff.getStatistics().feedingRevenue(),
+                    gridProfile.stream().mapToDouble(r -> number(r, "feeding_revenue")).sum(), 1e-10);
+            assertTrue(tariffDetails.stream().allMatch(r -> !r.get("attempt_index").isEmpty()));
+            assertFalse(tariffDetails.getFirst().isMapped("record_type"));
+        }
+    }
+
+    private static List<CSVRecord> readCsv(String path) throws IOException {
+        try (var parser = CSVFormat.DEFAULT.withDelimiter(';').withFirstRecordAsHeader().parse(IOUtils.getBufferedReader(path))) {
+            return parser.getRecords();
+        }
+    }
+
+    private static double number(CSVRecord record, String column) {
+        return Double.parseDouble(record.get(column));
     }
 }

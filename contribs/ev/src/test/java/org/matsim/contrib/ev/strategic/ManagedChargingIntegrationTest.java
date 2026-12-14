@@ -65,6 +65,7 @@ class ManagedChargingIntegrationTest {
         EvConfigGroup.get(scenario.config()).setChargeTimeStep(600);
         WithinDayEvConfigGroup.get(scenario.config()).setMaximumQueueTime(1200);
         var config = StrategicChargingConfigGroup.get(scenario.config());
+        config.setAnalysisInterval(1800); // multiple of the 600-second charging step
         config.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
         config.setChargerSelector(MinimalCostChargerSelector.NAME);
         ((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters()).setActivityInclusionProbability(1.0);
