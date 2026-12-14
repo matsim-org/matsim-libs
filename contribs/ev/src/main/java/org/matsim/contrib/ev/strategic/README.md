@@ -35,52 +35,121 @@ otherwise `sevc:minimumEndSoc`, otherwise minimum SoC; it is never lower than an
 explicit minimum end-SoC requirement. Infeasible problems progressively relax
 the end requirement, then policy bounds, then energy constraints. Execution still
 enforces physical battery limits, but an impossible itinerary cannot be made
-feasible by the planner. Unplanned recovery sessions without a daily target use
-myopic full charging.
-
-At a daily charging decision, actual arrival energy is compared with the forecast.
-If they differ, only the remaining charging opportunities are reoptimized, using
-the customer's stored travel-consumption and availability forecasts. Forecasts
-are copied and serialized with daily power information. Legacy daily plans without
-forecasts continue using their stored targets until regenerated.
+feasible by the planner. Unplanned
+recovery sessions without a daily target use myopic full charging.
 
 Departure estimates are queried at dispatch time through `ChargingAgentContext`,
 not cached when the strategy is constructed. Daily planning bounds departures
 by its planning horizon. Myopic planning requires a defined departure and does
 not substitute that horizon for an undefined estimate.
 
-Myopic optimization is deferred to the first actual power query, after arrival
-energy has been applied. It obtains the live battery charge, compatible charging
-power, selected tariff's energy prices, and departure estimate through
-`ChargingAgentContext`. It selects the cheapest grid-aligned charging intervals
-and may use fractional power in the final selected interval. The resulting local
-schedule is cached for that session; it is not continuously reoptimized as the
-battery or plan changes. A defined departure estimate is required; no planning
-horizon is substituted for an undefined estimate. This minimizes energy prices,
-not the session's duration, use or reservation fees.
-
-For `minmax`, set useful lower/upper SoC bounds in stored power information;
-the defaults leave a battery between zero and full idle. Export respects the
-vehicle and per-plug feeding limits. A `replay` schedule uses absolute simulation
-times with breakpoints aligned to `chargeTimeStep`. Both keep unplugging under
-the within-day engine's control, including idle gaps.
-
-Custom tariff sources may implement `ManagedChargingTariff` to provide an
-explicitly managed charging service. Daily/myopic dispatch delegates such a session
-through the package-private `ChargingStrategyResolver`, supplying only the desired
-departure energy and a live departure-time callback, not the remaining itinerary.
-Targets must be resolved at dispatch, not while merely queueing. This is a tariff
-capability, not an inference from its ID. No built-in operator is installed here.
-Daily planning respects the service's advertised charging-power bound; that is
-not a reservation of shared capacity or a guarantee of delivery. It uses the
-customer tariff's per-kWh prices, not a full optimization of session, blocking
-or reservation fees; billing still applies the full cost model.
-
 Unknown `sevc:powerStrategy` values fail during innovation. Separately,
 `ignoreMissingPowerStrategy` controls execution of a stored plan whose strategy
 is no longer installed: by default it falls back to `default`; set it to `false`
 to fail instead. Custom strategies can be registered with
 `PowerStrategiesModule.bindPowerStrategy(binder, name)`.
+
+## Daily/myopic planning with managed V2G sessions
+
+Daily and myopic customers can use V2G without selecting the `v2g` power
+strategy. Keep their normal strategy (`daily` or `myopic`), configure a V2G
+operator, and enroll the person and participating charger with
+`V2GAttributes.setOperator(..., operatorId)`. When a charging opportunity selects
+that operator's `v2g:<operatorId>` tariff, dispatch is delegated to the operator.
+Ordinary tariffs retain ordinary charging dispatch. Enrollment alone does not
+select a tariff, grant charger access, or delegate nonparticipating sessions.
+
+This is an explicit `ManagedChargingTariff` capability, not a tariff-ID naming
+convention. The customer planner supplies only the current session's desired
+departure energy and estimated departure time. Daily planning derives the target
+from the whole-day energy problem; myopic planning requests its usual maximum
+SoC. No per-activity V2G departure attribute is required for these delegated
+sessions. The legacy `v2g` power strategy has been removed: existing configurations
+must select `daily` or `myopic` and select the operator's managed tariff instead.
+
+Daily planning uses the advertised customer tariff and service power limits,
+not the operator's wholesale prices or internal trading schedule. Advertised
+power is an upper bound, not a reservation of shared fleet capacity. The operator
+can trade within a session while respecting the departure agreement and its
+safety bands, or charge best-effort if the target cannot be delivered.
+
+Agreements are finalized at the first actual charging tick, after driving energy
+has been applied. At subsequent charging decisions, the daily planner compares
+actual arrival SoC with its forecast and reoptimizes only the remaining
+opportunities when they differ. This can compensate a V2G shortfall at an ordinary
+charger, or avoid unnecessary charging after an energy surplus. It retains the
+customer's forecasts of future travel consumption and slot times; it neither
+reveals the remaining itinerary to the operator nor negotiates future V2G offers.
+Forecasts are copied and serialized with daily power information. Legacy daily
+plans without forecasts continue using their stored targets until regenerated.
+
+### V2G customer pricing
+
+Each operator sets `minimumProfitMargin` (formerly `profitMargin`) and
+`minimumPrice_kWh` (default `0.0`). The margin retains the multiplier convention:
+`1.2` requests a 20% markup on positive net grid costs. After each iteration,
+the next customer price is the greater of the minimum price and
+`minimumProfitMargin * max(0, purchasingCost - feedingRevenue) / netDeliveredEnergy_kWh`.
+The price floor may therefore generate more profit than the requested margin;
+profitable grid trading reduces the price only as far as this floor. The initial
+price is also floored. With no positive net energy delivered, the operator
+retains its previous price because a volumetric cost-recovery price cannot be
+calculated. Prices remain fixed within an iteration, so the requested margin is
+based on the preceding iteration's realized costs, not a guarantee for the next.
+
+### V2G setup example
+
+The following Java fragment assumes an EV/WEVC/SEVC scenario and controller are
+already configured, with a charging opportunity at `charger` for `person`.
+`StrategicChargingModule` installs V2G support; configure operators in the `v2g`
+config group using `v2g:operator` parameter sets:
+
+```java
+EvConfigGroup.get(config).setChargeTimeStep(60);
+var operator = new V2GOperatorParameters();
+operator.setOperatorId("workplace");
+operator.setTimestep(300); // multiple of the EV charging interval, in seconds
+operator.setMinimumProfitMargin(1.1);
+operator.setMinimumPrice_kWh(0.05);
+operator.setInitialPrice_kWh(0.10);
+operator.setChargingPrice_kWh(TimeSequence.of(0.10)); // grid purchase price
+operator.setFeedingPrice_kWh(TimeSequence.readDouble("0.05;43200=0.30;64800=0.05"));
+operator.setMaximumChargingPower_kW(TimeSequence.of(100.0));
+operator.setMaximumFeedingPower_kW(TimeSequence.of(50.0));
+operator.setResolutionAlgorithm(V2GOperatorParameters.ResolutionAlgorithm.Joint);
+var v2g = new V2GConfigGroup();
+v2g.addOperator(operator);
+config.addModule(v2g);
+
+WithinDayEvUtils.activate(person);
+StrategicChargingUtils.setPowerStrategy(person, "daily"); // or "myopic"
+V2GAttributes.setOperator(person, "workplace");
+V2GAttributes.setOperator(charger, "workplace");
+V2GAttributes.setMinimumSoc(person, 0.2);
+V2GAttributes.setMaximumSoc(person, 0.9);
+```
+
+Enrollment makes `v2g:workplace` available to this member/charger pair. The session
+is delegated only if that tariff is actually selected; it is not forced by the
+fragment. The charger must still be discoverable and accessible under the normal
+SEVC search/access rules. See `ManagedChargingIntegrationTest` for a runnable
+daily/myopic example under both QSim and single-node DSim.
+
+The operator `timestep` must be a positive multiple of `chargeTimeStep`.
+`maximumChargingPower_kW` and `maximumFeedingPower_kW` are independent aggregate
+**gross** limits across participating sessions, enforced on each EV tick without
+banking unused capacity or netting charging against feeding. Their breakpoints
+must align with EV charging ticks. Both default to positive infinity. These are
+in **kW**, unlike the vehicle's `maximumFeedingPower_W` and the charger's
+per-plug `feedingPlugPower_W`, which are in **W** and must be finite/nonnegative.
+
+`Joint` optimizes sessions together; `Sequential` plans them sequentially.
+Both enforce shared limits. Customer safety bands can be overridden with person
+attributes `sevc:v2gMinimumSoc` and `sevc:v2gMaximumSoc`; without them, the operator
+uses the ordinary minimum SoC and vehicle maximum SoC where provided (otherwise
+`0.0` and `1.0`). `sevc:v2gDepartureSoc` is an activity attribute for direct
+operator use; daily/myopic delegated sessions provide their own departure target
+and do not require it.
 
 ## Configuration parameters
 
@@ -172,6 +241,7 @@ replaced by `ChargingTariff` and `ChargingTariffSource`. Built-in sources coexis
 | Uniform | Add a `uniform_tariff` parameter set to `strategic_charging`; tariff ID `uniform`. Available globally when configured. |
 | Attribute-based | Set JSON tariff data on a charger with `AttributeBasedChargingTariff.setTariff(charger, data)`; attribute `sevc:tariff`, tariff ID `attribute_based`. |
 | Config-based | Add a `tariff` parameter set with a unique `tariffName`; assign it using `StrategicChargingUtils.addTariff(charger, name)`. Optional tariff subscriptions restrict eligible persons. |
+| Managed V2G | Configure operators in `v2g`; tariffs `v2g:<operatorId>` are available to enrolled member/charger pairs. |
 
 **Compatibility note:** the current config-based implementation spells its
 charger attribute `sevc:tarrifs`, not `sevc:tariffs`. Prefer the helper above rather
@@ -201,7 +271,11 @@ It does **not** jointly optimize tariff choice and the subsequent power schedule
 The chosen tariff is stored with the opportunity; online alternatives can replace
 it, and execution/billing use the resulting live slot's tariff.
 
-Billing applies the selected tariff's full cost model. Energy billing includes the
+Daily/myopic dispatch uses the package-private `ChargingStrategyResolver` to
+delegate selected `ManagedChargingTariff` sessions or construct local dispatch.
+Daily energy optimization uses per-kWh prices and advertised managed-service
+power, not a full optimization of session, blocking, or reservation fees. Billing
+still applies the selected tariff's full cost model. Energy billing includes the
 full applied forward tick even if unplugging occurs before its end; see the EV
 overview for sign, unit, and event conventions.
 
@@ -227,6 +301,8 @@ Additional attributes:
 - `sevc:analysisTypes` (*String*, comma-separated, optional): categories for charger analysis; set with `StrategicChargingUtils.addAnalysisType(...)`.
 
 - `sevc:tariff`: attribute-based JSON tariff data; use `AttributeBasedChargingTariff.setTariff(...)`.
+
+- `sevc:v2gOperator`: V2G operator membership; distinct from analysis categories and normal charger access.
 
 - `feedingPlugPower_W`: optional finite nonnegative export limit per plug in watts; defaults to charging plug power. See the EV overview.
 
@@ -261,7 +337,7 @@ Some parameters are relevant for scoring of the charging plans:
 
 - `wevc:maximumSoc` (*Double*, default `1.0` for default/myopic/daily strategies): maximum charging SoC; set with `WithinDayEvUtils.setMaximumSoc(...)` or `StrategicChargingUtils.setMaximumSoc(...)`.
 
-- `maximumFeedingPower_W` (*Double*, optional): finite nonnegative export capability in watts. `0` disables feeding. If absent, the legacy charging-power-based approximation is used. See the EV overview for interaction with per-plug limits.
+- `maximumFeedingPower_W` (*Double*, optional): finite nonnegative export capability in watts. `0` disables feeding. If absent, the legacy charging-power-based approximation is used. See the EV overview for interaction with per-plug and operator limits.
 
 Battery capacity, initial energy, and compatible charger types are configured
 through the core EV fleet/vehicle attributes, not through SEVC tariff or power
