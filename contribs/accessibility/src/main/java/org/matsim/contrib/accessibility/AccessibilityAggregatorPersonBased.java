@@ -35,16 +35,13 @@ class AccessibilityAggregatorPersonBased implements PersonDataExchangeInterface 
 	private final Logger LOG = LogManager.getLogger(AccessibilityAggregatorPersonBased.class);
 
 	// ((Person, timeOfDay),(mode -> accessibility))
+	// Thread safe: with useParallelization=true, several threads report results concurrently.
 	private final Map<Tuple<Person, Double>, Map<String,Double>> accessibilitiesMap = new ConcurrentHashMap<>();
 
 	@Override
 	public void setPersonAccessibilities(Person person, Double timeOfDay, String mode, double accessibility) {
-		Tuple<Person, Double> key = new Tuple<>(person, timeOfDay);
-		if (!accessibilitiesMap.containsKey(key)) {
-			Map<String,Double> accessibilitiesByMode = new HashMap<>();
-			accessibilitiesMap.put(key, accessibilitiesByMode);
-		}
-		accessibilitiesMap.get(key).put(mode, accessibility);
+		Objects.requireNonNull(person, "person must not be null; person-based accessibility requires measuring points from the population");
+		accessibilitiesMap.computeIfAbsent(new Tuple<>(person, timeOfDay), k -> new ConcurrentHashMap<>()).put(mode, accessibility);
 	}
 
 	@Override

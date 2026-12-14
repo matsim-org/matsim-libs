@@ -333,8 +333,10 @@ final class AccessibilityComputationShutdownListener implements ShutdownListener
 		}
 		writer.writeNewLine();
 
-		// Write data
-		for (Tuple<Person, Double> tuple : accessibilitiesMap.keySet()) {
+		// Write data, sorted by person id and time, so that the output does not depend on (parallel) computation order
+		List<Tuple<Person, Double>> keys = new ArrayList<>(accessibilitiesMap.keySet());
+		keys.sort(Comparator.comparing((Tuple<Person, Double> t) -> t.getFirst().getId()).thenComparing(Tuple::getSecond));
+		for (Tuple<Person, Double> tuple : keys) {
 			Person person = tuple.getFirst();
 			writer.writeField(person.getId().toString());
 //			writer.writeField(facility.getCoord().getX());
