@@ -29,6 +29,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.network.algorithms.NetworkCleaner;
 import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
+import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
@@ -194,7 +195,7 @@ public final class CarDirectDistance {
 		if (path == null) {
 			throw new IllegalStateException("No car path from link " + key.from().getId() + " to link " + key.to().getId());
 		}
-		return path.links.stream().mapToDouble(Link::getLength).sum() + key.to().getLength();
+		return RouteUtils.calcDistance(path) + key.to().getLength();
 	}
 
 	private Link carLink(Id<Link> linkId) {
