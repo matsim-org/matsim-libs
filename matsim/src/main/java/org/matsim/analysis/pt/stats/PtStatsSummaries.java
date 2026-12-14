@@ -130,6 +130,7 @@ public final class PtStatsSummaries {
 		double revenueDuration = 0;
 		double seatDistance = 0;
 		int departures = 0;
+		int unfinishedDepartures = 0;
 		for (PtVehicleRecord vehicle : data.vehicles()) {
 			driven.addValue(vehicle.distance_m());
 			empty.addValue(vehicle.emptyDistance_m());
@@ -138,11 +139,13 @@ public final class PtStatsSummaries {
 			revenueDuration += vehicle.revenueDuration();
 			seatDistance += vehicle.seatDistance_m();
 			departures += vehicle.departures();
+			unfinishedDepartures += vehicle.unfinishedDepartures();
 		}
 
 		Map<PtVehicleStats, Double> row = new EnumMap<>(PtVehicleStats.class);
 		row.put(VEHICLES, (double) data.vehicles().size());
 		row.put(DEPARTURES, (double) departures);
+		row.put(UNFINISHED_DEPARTURES, (double) unfinishedDepartures);
 		row.put(TOTAL_SERVICE_DURATION, serviceDuration);
 		row.put(TOTAL_REVENUE_DURATION, revenueDuration);
 		row.put(TOTAL_DISTANCE, driven.getSum());

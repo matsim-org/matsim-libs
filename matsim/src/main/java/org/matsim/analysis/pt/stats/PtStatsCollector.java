@@ -114,6 +114,11 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 	public PtStatsData getData() {
 		logAnomalySummary();
 		List<PtVehicleRecord> vehicleRecords = vehicles.values().stream().map(VehicleState::toRecord).toList();
+		int unfinished = vehicleRecords.stream().mapToInt(PtVehicleRecord::unfinishedDepartures).sum();
+		if (unfinished > 0) {
+			log.warn("PT stats: {} scheduled departures had not arrived when the iteration ended; they are closed at the last time their vehicle was observed.",
+				unfinished);
+		}
 		return new PtStatsData(List.copyOf(trips), vehicleRecords, fareSum, new PtStatsData.Delays(arrivalDelaySum, arrivalDelayCount),
 			new PtStatsData.Delays(departureDelaySum, departureDelayCount));
 	}
@@ -148,6 +153,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			return; // not a transit vehicle
 		}
 		double length = network.getLinks().get(event.getLinkId()).getLength();
+		vehicle.observe(event.getTime());
 		vehicle.drive(length);
 		for (TripState passenger : vehicle.passengers) {
 			passenger.legDistance += length;
@@ -156,6 +162,7 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 
 	@Override
 	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
+		observe(event.getVehicleId(), event.getTime());
 		if (Double.isFinite(event.getDelay())) {
 			arrivalDelaySum += event.getDelay();
 			arrivalDelayCount++;
@@ -164,9 +171,17 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 
 	@Override
 	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
+		observe(event.getVehicleId(), event.getTime());
 		if (Double.isFinite(event.getDelay())) {
 			departureDelaySum += event.getDelay();
 			departureDelayCount++;
+		}
+	}
+
+	private void observe(Id<Vehicle> vehicleId, double time) {
+		VehicleState vehicle = vehicles.get(vehicleId);
+		if (vehicle != null) {
+			vehicle.observe(time);
 		}
 	}
 
@@ -386,6 +401,10 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 		double seatDistance;
 		double departureStartTime = Double.NaN;
 		boolean revenueDeparture;
+		/** A driver has started and not yet arrived. */
+		boolean departureOpen;
+		/** Time of the latest event of this vehicle or its driver. */
+		double lastObservedTime = Double.NEGATIVE_INFINITY;
 
 		VehicleState(Id<Vehicle> vehicleId, int capacity) {
 			this.vehicleId = vehicleId;
@@ -398,6 +417,8 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			}
 			departureStartTime = time;
 			revenueDeparture = revenue;
+			departureOpen = true;
+			observe(time);
 			if (revenue) {
 				departures++;
 			}
@@ -408,6 +429,13 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 				revenueDuration += time - departureStartTime;
 			}
 			lastEndTime = time;
+			departureOpen = false;
+			observe(time);
+		}
+
+		/** Records that the vehicle was seen alive at this time. */
+		void observe(double time) {
+			lastObservedTime = Math.max(lastObservedTime, time);
 		}
 
 		void drive(double length) {
@@ -419,8 +447,22 @@ public final class PtStatsCollector implements PersonDepartureEventHandler, Pers
 			seatDistance += length * capacity;
 		}
 
+		/**
+		 * A departure still running (the simulation ended first) is closed at the last time the vehicle was observed; it counts
+		 * in {@code unfinishedDepartures} if it is a scheduled one. Does not change the state.
+		 */
 		PtVehicleRecord toRecord() {
-			return new PtVehicleRecord(vehicleId, firstStartTime, lastEndTime, revenueDuration, departures, distance, emptyDistance,
+			double endTime = lastEndTime;
+			double revenue = revenueDuration;
+			int unfinished = 0;
+			if (departureOpen) {
+				endTime = lastObservedTime;
+				if (revenueDeparture) {
+					revenue += lastObservedTime - departureStartTime;
+					unfinished = 1;
+				}
+			}
+			return new PtVehicleRecord(vehicleId, firstStartTime, endTime, revenue, departures, unfinished, distance, emptyDistance,
 				passengerDistance, seatDistance);
 		}
 	}

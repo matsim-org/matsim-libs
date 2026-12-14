@@ -105,8 +105,48 @@ class PtStatsCollectorTest {
 		assertThat(bus.departures()).isEqualTo(2);
 		assertThat(bus.revenueDuration()).isEqualTo(500 + 200);
 		assertThat(bus.serviceDuration()).isEqualTo(900);
+		assertThat(bus.unfinishedDepartures()).isZero();
 		assertThat(bus.distance_m()).isEqualTo(200);
 		assertThat(bus.emptyDistance_m()).isEqualTo(200);
+	}
+
+	@Test
+	void departureNeverEnding_isClosedAtLastObservedEventAndCounted() {
+		busDeparture(0, 500);
+		startTransitDriver(600, "line");
+		process(new LinkEnterEvent(650, BUS, STOP_A));
+		collector.handleEvent(new VehicleDepartsAtFacilityEvent(700, BUS, Id.create("stop", TransitStopFacility.class), 0));
+
+		PtVehicleRecord bus = collector.getData().vehicles().getFirst();
+
+		assertThat(bus.unfinishedDepartures()).isEqualTo(1);
+		assertThat(bus.departures()).isEqualTo(2);
+		assertThat(bus.lastEndTime()).isEqualTo(700);
+		assertThat(bus.serviceDuration()).isEqualTo(700);
+		assertThat(bus.revenueDuration()).isEqualTo(500 + 100);
+	}
+
+	@Test
+	void onlyDepartureNeverEnding_hasFiniteDurations() {
+		startTransitDriver(100, "line");
+
+		PtVehicleRecord bus = collector.getData().vehicles().getFirst();
+
+		assertThat(bus.unfinishedDepartures()).isEqualTo(1);
+		assertThat(bus.serviceDuration()).isZero();
+		assertThat(bus.revenueDuration()).isZero();
+	}
+
+	@Test
+	void turnAroundNeverEnding_isClosedButNotCounted() {
+		busDeparture(0, 500);
+		startTransitDriver(600, AbstractTransitDriverAgent.TURN_AROUND_ID);
+
+		PtVehicleRecord bus = collector.getData().vehicles().getFirst();
+
+		assertThat(bus.unfinishedDepartures()).isZero();
+		assertThat(bus.serviceDuration()).isEqualTo(600);
+		assertThat(bus.revenueDuration()).isEqualTo(500);
 	}
 
 	@Test

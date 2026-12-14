@@ -25,9 +25,17 @@ public enum PtVehicleStats implements StatsColumn {
 	VEHICLES("vehicles"),
 	/** Scheduled departures served; turn-arounds ("Wenden") excluded. */
 	DEPARTURES("departures"),
-	/** Σ over vehicles (last driver arrival − first driver start) [s], layovers included, as in DRT. */
+	/** Scheduled departures that had not arrived when the iteration ended (e.g. at {@code qsim.endTime}); part of departures. */
+	UNFINISHED_DEPARTURES("unfinishedDepartures"),
+	/**
+	 * Σ over vehicles (last driver arrival − first driver start) [s], layovers included, as in DRT. A departure still running
+	 * at the end of the iteration ends at the last time its vehicle was observed.
+	 */
 	TOTAL_SERVICE_DURATION("totalServiceDuration"),
-	/** Σ over scheduled departures (driver arrival − driver start) [s]; layovers and turn-arounds excluded. */
+	/**
+	 * Σ over scheduled departures (driver arrival − driver start) [s]; layovers and turn-arounds excluded. An unfinished
+	 * departure counts up to the last time its vehicle was observed.
+	 */
 	TOTAL_REVENUE_DURATION("totalRevenueDuration"),
 	/** Σ length of links entered by transit vehicles [m]. */
 	TOTAL_DISTANCE("totalDistance"),

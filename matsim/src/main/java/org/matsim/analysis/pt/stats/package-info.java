@@ -26,6 +26,10 @@
  * <li><b>Fare</b> is the negated sum of {@code PersonMoneyEvent} amounts whose transaction partner is in
  * {@code transit.farePartners}, refunds included. Empty (default) means the transit modes. The vsp pt fare module charges
  * under its configured partner but refunds under {@code pt}, so configure both, e.g. {@code Deutschlandtarif,pt}.</li>
+ * <li>A <b>departure still running</b> when the iteration ends (typically at {@code qsim.endTime}) has no driver arrival.
+ * It is closed at the last time its vehicle was observed (driver start, link enter, stop arrival or departure), so
+ * {@code totalServiceDuration} and {@code totalRevenueDuration} are finite and include it up to that time. Such scheduled
+ * departures are counted in {@code unfinishedDepartures} and logged once per iteration.</li>
  * <li>Columns named as in the DRT files mean the same.</li>
  * </ul>
  *

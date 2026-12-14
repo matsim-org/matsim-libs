@@ -196,7 +196,20 @@ class PtStatsSummariesTest {
 
 	private static PtVehicleRecord vehicle(double firstStart, double lastEnd, double revenue, int departures, double distance,
 										   double empty, double passengerDistance, double seatDistance) {
-		return new PtVehicleRecord(Id.createVehicleId("v"), firstStart, lastEnd, revenue, departures, distance, empty,
+		return new PtVehicleRecord(Id.createVehicleId("v"), firstStart, lastEnd, revenue, departures, 0, distance, empty,
 			passengerDistance, seatDistance);
+	}
+
+	@Test
+	void vehicleStats_sumsUnfinishedDepartures() {
+		PtStatsData data = data(List.of(), List.of(
+			new PtVehicleRecord(Id.createVehicleId("a"), 0, 100, 100, 1, 1, 0, 0, 0, 0),
+			new PtVehicleRecord(Id.createVehicleId("b"), 0, 100, 100, 1, 0, 0, 0, 0, 0),
+			new PtVehicleRecord(Id.createVehicleId("c"), 0, 100, 100, 2, 1, 0, 0, 0, 0)), 0);
+
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+
+		assertThat(stats.get(UNFINISHED_DEPARTURES)).isEqualTo(2);
+		assertThat(stats.get(TOTAL_SERVICE_DURATION)).isEqualTo(300);
 	}
 }
