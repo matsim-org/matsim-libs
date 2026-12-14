@@ -47,8 +47,8 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	@Nullable
 	private final CarDirectDistance directDistance;
 	private final Map<String, TravelTime> travelTimes;
-	private final Config config;
-	private final OutputDirectoryHierarchy controllerIO;
+	/** One per run, so its first write, in the run's first iteration, starts the files anew. */
+	private final PtStatsCsv.Writer writer;
 	/** The missing car input is the same in every iteration, so it is warned about once per run. */
 	private boolean warnedMissingInput;
 
@@ -61,8 +61,9 @@ final class PtStatsControllerListener implements IterationEndsListener {
 			config.global().getNumberOfThreads())
 			: null;
 		this.travelTimes = travelTimes;
-		this.config = config;
-		this.controllerIO = controllerIO;
+		this.writer = new PtStatsCsv.Writer(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
+			controllerIO.getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE), config.global().getDefaultDelimiter(),
+			config.controller().getRunId());
 	}
 
 	@Override
@@ -80,8 +81,6 @@ final class PtStatsControllerListener implements IterationEndsListener {
 		// with the direct distance on, the time is almost all its routing; logged so the overhead on large scenarios is visible
 		log.info("PT stats for {} trips and {} vehicles took {} s", data.trips().size(), data.vehicles().size(),
 			(System.nanoTime() - start) / 1e9);
-		PtStatsCsv.writeRows(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
-			controllerIO.getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE), config.global().getDefaultDelimiter(),
-			config.controller().getRunId(), event.getIteration(), event.getIteration() == config.controller().getFirstIteration(), rows);
+		writer.write(event.getIteration(), rows);
 	}
 }

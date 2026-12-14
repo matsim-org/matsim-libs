@@ -108,8 +108,8 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 		Path customerStats = output.getPath(PtStatsCsv.CUSTOMER_STATS_FILE);
 		Path vehicleStats = output.getPath(PtStatsCsv.VEHICLE_STATS_FILE);
 		// a rerun replaces the single row
-		PtStatsCsv.writeRows(customerStats.toString(), vehicleStats.toString(), config.global().getDefaultDelimiter(),
-			config.controller().getRunId(), config.controller().getLastIteration(), true, rows);
+		new PtStatsCsv.Writer(customerStats.toString(), vehicleStats.toString(), config.global().getDefaultDelimiter(),
+			config.controller().getRunId()).write(config.controller().getLastIteration(), rows);
 		return 0;
 	}
 }

@@ -47,25 +47,36 @@ class PtStatsCsvTest {
 		PtStatsSummaries.Rows iteration0 = rows(column -> column.ordinal() + 0.25);
 		PtStatsSummaries.Rows iteration1 = rows(column -> column.ordinal() % 2 == 0 ? Double.NaN : -column.ordinal());
 
-		write(null, 0, true, iteration0);
-		write("run", 1, iteration1);
+		PtStatsCsv.Writer writer = writer("run");
+		writer.write(0, iteration0);
+		writer.write(1, iteration1);
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER)).containsExactly(
-			new PtStatsCsv.Line<>(PtStatsCsv.NO_RUN_ID, 0, iteration0.customerStats()),
+			new PtStatsCsv.Line<>("run", 0, iteration0.customerStats()),
 			new PtStatsCsv.Line<>("run", 1, iteration1.customerStats()));
 		assertThat(PtStatsCsv.readVehicleStats(vehicleFile(), DELIMITER)).containsExactly(
-			new PtStatsCsv.Line<>(PtStatsCsv.NO_RUN_ID, 0, iteration0.vehicleStats()),
+			new PtStatsCsv.Line<>("run", 0, iteration0.vehicleStats()),
 			new PtStatsCsv.Line<>("run", 1, iteration1.vehicleStats()));
+	}
+
+	@Test
+	void noRunId_isWrittenAsNa() {
+		PtStatsSummaries.Rows rows = rows(column -> 1);
+		writer(null).write(0, rows);
+
+		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER))
+			.containsExactly(new PtStatsCsv.Line<>(PtStatsCsv.NO_RUN_ID, 0, rows.customerStats()));
 	}
 
 	@Test
 	void restartedRun_replacesTheRowsOfTheEarlierRun() {
 		PtStatsSummaries.Rows oldRun = rows(column -> 1);
 		PtStatsSummaries.Rows newRun = rows(column -> 2);
-		write("old", 0, true, oldRun);
-		write("old", 1, oldRun);
+		PtStatsCsv.Writer earlierRun = writer("old");
+		earlierRun.write(0, oldRun);
+		earlierRun.write(1, oldRun);
 
-		write("new", 0, true, newRun);
+		writer("new").write(0, newRun);
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER))
 			.containsExactly(new PtStatsCsv.Line<>("new", 0, newRun.customerStats()));
@@ -75,7 +86,7 @@ class PtStatsCsvTest {
 
 	@Test
 	void write_roundsToTwoDecimals() {
-		write(null, 0, true, rows(column -> 1.23456));
+		writer(null).write(0, rows(column -> 1.23456));
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER).getFirst().stats().get(PtCustomerStats.WAIT_AVERAGE))
 			.isEqualTo(1.23);
@@ -83,7 +94,7 @@ class PtStatsCsvTest {
 
 	@Test
 	void write_writesUnquotedDelimitedLines() throws IOException {
-		write("run", 0, true, rows(column -> 1.5));
+		writer("run").write(0, rows(column -> 1.5));
 
 		String header = Arrays.stream(PtCustomerStats.values()).map(PtCustomerStats::header).collect(Collectors.joining(DELIMITER));
 		String values = Arrays.stream(PtCustomerStats.values()).map(column -> "1.5").collect(Collectors.joining(DELIMITER));
@@ -93,7 +104,7 @@ class PtStatsCsvTest {
 	@Test
 	void runIdWithTheDelimiter_isReadBack() {
 		PtStatsSummaries.Rows rows = rows(column -> 1);
-		write("a;b", 0, true, rows);
+		writer("a;b").write(0, rows);
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER))
 			.containsExactly(new PtStatsCsv.Line<>("a;b", 0, rows.customerStats()));
@@ -121,12 +132,8 @@ class PtStatsCsvTest {
 		return StatsRow.of(type, values);
 	}
 
-	private void write(String runId, int iteration, PtStatsSummaries.Rows rows) {
-		write(runId, iteration, false, rows);
-	}
-
-	private void write(String runId, int iteration, boolean startNewFiles, PtStatsSummaries.Rows rows) {
-		PtStatsCsv.writeRows(customerFile().toString(), vehicleFile().toString(), DELIMITER, runId, iteration, startNewFiles, rows);
+	private PtStatsCsv.Writer writer(String runId) {
+		return new PtStatsCsv.Writer(customerFile().toString(), vehicleFile().toString(), DELIMITER, runId);
 	}
 
 	private Path customerFile() {
