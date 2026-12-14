@@ -55,6 +55,49 @@ public final class PtStatsCsv {
 	public record Line<C extends Enum<C> & StatsColumn>(String runId, int iteration, StatsRow<C> stats) {
 	}
 
+	/**
+	 * Writes one row per iteration to each file. The first write of an instance starts both files anew, header first, so
+	 * that a restarted run does not append below the rows of an earlier run.
+	 */
+	public static final class Writer {
+		private final String customerStatsFile;
+		private final String vehicleStatsFile;
+		private final CSVFormat format;
+		private final String runId;
+		private boolean started;
+
+		public Writer(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId) {
+			this.customerStatsFile = customerStatsFile;
+			this.vehicleStatsFile = vehicleStatsFile;
+			this.format = format(delimiter);
+			this.runId = runId == null ? NO_RUN_ID : runId;
+		}
+
+		public void write(int iteration, PtStatsSummaries.Rows rows) {
+			write(customerStatsFile, PtCustomerStats.class, iteration, rows.customerStats());
+			write(vehicleStatsFile, PtVehicleStats.class, iteration, rows.vehicleStats());
+			started = true;
+		}
+
+		private <C extends Enum<C> & StatsColumn> void write(String file, Class<C> type, int iteration, StatsRow<C> row) {
+			// a printer whose format has a header writes it first
+			CSVFormat fileFormat = started ? format : format.builder().setHeader(header(type)).get();
+			try (CSVPrinter printer = fileFormat.print(started ? IOUtils.getAppendingBufferedWriter(file) : IOUtils.getBufferedWriter(file))) {
+				printer.print(runId);
+				printer.print(iteration);
+				DecimalFormat number = numberFormat();
+				for (C column : type.getEnumConstants()) {
+					double value = row.get(column);
+					// NaN and infinities in Java notation, so that they are read back
+					printer.print(Double.isFinite(value) ? number.format(value) : Double.toString(value));
+				}
+				printer.println();
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+	}
+
 	private PtStatsCsv() {
 	}
 
@@ -66,57 +109,29 @@ public final class PtStatsCsv {
 		return read(file, delimiter, PtVehicleStats.class);
 	}
 
-	/**
-	 * Adds one row to each file. With {@code startNewFiles} (the first iteration of a run) the files are truncated and the
-	 * header is written first, so that a restart does not append below the rows of an earlier run.
-	 */
-	public static void writeRows(String customerStatsFile, String vehicleStatsFile, String delimiter, @Nullable String runId, int iteration,
-								 boolean startNewFiles, PtStatsSummaries.Rows rows) {
-		write(customerStatsFile, delimiter, runId, iteration, startNewFiles, PtCustomerStats.class, rows.customerStats());
-		write(vehicleStatsFile, delimiter, runId, iteration, startNewFiles, PtVehicleStats.class, rows.vehicleStats());
-	}
-
-	/** Fails if the header is not exactly the one this version writes. */
+	/** Fails if the header is not exactly the one this version writes, or a row has another number of cells. */
 	private static <C extends Enum<C> & StatsColumn> List<Line<C>> read(Path file, String delimiter, Class<C> type) {
-		List<CSVRecord> records;
-		try (CSVParser parser = format(delimiter).parse(IOUtils.getBufferedReader(file.toString()))) {
-			records = parser.getRecords();
+		CSVFormat headed = format(delimiter).builder().setHeader().setSkipHeaderRecord(true).get();
+		try (CSVParser parser = headed.parse(IOUtils.getBufferedReader(file.toString()))) {
+			if (!parser.getHeaderNames().equals(List.of(header(type)))) {
+				throw new IllegalStateException(file + ": unexpected header " + parser.getHeaderNames() + ", expected "
+					+ List.of(header(type)));
+			}
+			return parser.stream().map(record -> line(file, type, record)).toList();
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		if (records.isEmpty()) {
-			throw new IllegalStateException(file + " is empty; expected a header");
-		}
-		List<String> header = records.getFirst().toList();
-		if (!header.equals(header(type))) {
-			throw new IllegalStateException(file + ": unexpected header " + header + ", expected " + header(type));
-		}
-		C[] columns = type.getEnumConstants();
-		List<Line<C>> result = new ArrayList<>();
-		for (CSVRecord record : records.subList(1, records.size())) {
-			if (record.size() != header.size()) {
-				throw new IllegalStateException(file + ": row has " + record.size() + " cells, header " + header.size() + ": " + record.toList());
-			}
-			Map<C, Double> values = new EnumMap<>(type);
-			for (int i = 0; i < columns.length; i++) {
-				values.put(columns[i], Double.parseDouble(record.get(2 + i))); // after runId and iteration
-			}
-			result.add(new Line<>(record.get(0), Integer.parseInt(record.get(1)), StatsRow.of(type, values)));
-		}
-		return result;
 	}
 
-	private static <C extends Enum<C> & StatsColumn> void write(String file, String delimiter, @Nullable String runId, int iteration,
-																  boolean startNewFile, Class<C> type, StatsRow<C> row) {
-		try (CSVPrinter printer = new CSVPrinter(startNewFile ? IOUtils.getBufferedWriter(file) : IOUtils.getAppendingBufferedWriter(file),
-			format(delimiter))) {
-			if (startNewFile) {
-				printer.printRecord(header(type));
-			}
-			printer.printRecord(values(runId, iteration, type, row));
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
+	private static <C extends Enum<C> & StatsColumn> Line<C> line(Path file, Class<C> type, CSVRecord record) {
+		if (!record.isConsistent()) {
+			throw new IllegalStateException(file + ": row " + record.getRecordNumber() + " does not match the header: " + record.toList());
 		}
+		Map<C, Double> values = new EnumMap<>(type);
+		for (C column : type.getEnumConstants()) {
+			values.put(column, Double.parseDouble(record.get(column.header())));
+		}
+		return new Line<>(record.get(RUN_ID), Integer.parseInt(record.get(ITERATION)), StatsRow.of(type, values));
 	}
 
 	/** Quotes only cells that need it, such as a run id containing the delimiter; lines end in {@code \n}. */
@@ -124,28 +139,18 @@ public final class PtStatsCsv {
 		return CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setRecordSeparator('\n').get();
 	}
 
-	private static List<String> header(Class<? extends StatsColumn> type) {
+	private static String[] header(Class<? extends StatsColumn> type) {
 		List<String> cells = new ArrayList<>(List.of(RUN_ID, ITERATION));
 		for (StatsColumn column : type.getEnumConstants()) {
 			cells.add(column.header());
 		}
-		return cells;
+		return cells.toArray(String[]::new);
 	}
 
-	private static <C extends Enum<C> & StatsColumn> List<String> values(@Nullable String runId, int iteration, Class<C> type,
-																		   StatsRow<C> row) {
-		DecimalFormat format = new DecimalFormat();
-		format.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
-		format.setMinimumIntegerDigits(1);
-		format.setMaximumFractionDigits(2);
+	/** At most two decimals, as in DRT; US notation, no grouping. */
+	private static DecimalFormat numberFormat() {
+		DecimalFormat format = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.US));
 		format.setGroupingUsed(false);
-
-		List<String> cells = new ArrayList<>(List.of(runId == null ? NO_RUN_ID : runId, Integer.toString(iteration)));
-		for (C column : type.getEnumConstants()) {
-			double value = row.get(column);
-			// at most two decimals, as in DRT; NaN and infinities in Java notation so that they can be read back
-			cells.add(Double.isFinite(value) ? format.format(value) : Double.toString(value));
-		}
-		return cells;
+		return format;
 	}
 }
