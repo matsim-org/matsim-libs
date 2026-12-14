@@ -25,9 +25,11 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -77,6 +79,24 @@ class PtStatsCsvTest {
 
 		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER).getFirst().stats().get(PtCustomerStats.WAIT_AVERAGE))
 			.isEqualTo(1.23);
+	}
+
+	@Test
+	void write_writesUnquotedDelimitedLines() throws IOException {
+		write("run", 0, true, rows(column -> 1.5));
+
+		String header = Arrays.stream(PtCustomerStats.values()).map(PtCustomerStats::header).collect(Collectors.joining(DELIMITER));
+		String values = Arrays.stream(PtCustomerStats.values()).map(column -> "1.5").collect(Collectors.joining(DELIMITER));
+		assertThat(Files.readString(customerFile())).isEqualTo("runId;iteration;" + header + "\nrun;0;" + values + "\n");
+	}
+
+	@Test
+	void runIdWithTheDelimiter_isReadBack() {
+		PtStatsSummaries.Rows rows = rows(column -> 1);
+		write("a;b", 0, true, rows);
+
+		assertThat(PtStatsCsv.readCustomerStats(customerFile(), DELIMITER))
+			.containsExactly(new PtStatsCsv.Line<>("a;b", 0, rows.customerStats()));
 	}
 
 	@Test

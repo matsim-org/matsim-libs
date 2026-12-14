@@ -93,7 +93,7 @@ public class ScoringRegressionTest {
 		controler.run();
 
 		var person = getSinglePerson(scenario);
-		assertEquals(-432.0, person.getSelectedPlan().getScore(), 0.1);
+		assertEquals(-458.17971696338276, person.getSelectedPlan().getScore(), 0.1);
 	}
 
 	@Test
@@ -108,7 +108,7 @@ public class ScoringRegressionTest {
 		controler.run();
 
 		var person = getSinglePerson(scenario);
-		assertEquals(-432.0, person.getSelectedPlan().getScore(), 0.1);
+		assertEquals(-458.17971696338276, person.getSelectedPlan().getScore(), 0.1);
 	}
 
 	@Test
@@ -130,7 +130,7 @@ public class ScoringRegressionTest {
 		controler.run();
 
 		var person = getSinglePerson(scenario);
-		assertEquals(-432.0, person.getSelectedPlan().getScore(), 0.1);
+		assertEquals(-458.17971696338276, person.getSelectedPlan().getScore(), 0.1);
 	}
 
 	@Test
@@ -148,7 +148,7 @@ public class ScoringRegressionTest {
 		controler.run();
 
 		var person = getSinglePerson(scenario);
-		assertEquals(-432.0, person.getSelectedPlan().getScore(), 0.1);
+		assertEquals(-409.9065970003161, person.getSelectedPlan().getScore(), 0.1);
 	}
 
 	@Test

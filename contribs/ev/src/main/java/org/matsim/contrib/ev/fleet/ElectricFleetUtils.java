@@ -24,6 +24,8 @@ import com.google.common.base.Preconditions;
 import org.matsim.contrib.ev.charging.ChargingPower;
 import org.matsim.contrib.ev.discharging.AuxEnergyConsumption;
 import org.matsim.contrib.ev.discharging.DriveEnergyConsumption;
+import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
+import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureUtils;
 import org.matsim.vehicles.*;
 
 import java.util.Collection;
@@ -33,9 +35,47 @@ public final class ElectricFleetUtils {
 	public static final String EV_ENGINE_HBEFA_TECHNOLOGY = "electricity";
 	public static final String INITIAL_SOC = "initialSoc";// in [0, 1]
 	public static final String CHARGER_TYPES = "chargerTypes";
+	public static final String MAXIMUM_FEEDING_POWER_W = "maximumFeedingPower_W";
 	private static final String INITIAL_ENERGY_kWh = "initialEnergyInKWh";
 
 	private ElectricFleetUtils() {} // do not instantiate
+
+	/** Maximum vehicle power exported through a charger, in W; zero disables feeding. */
+	public static void setMaximumFeedingPower(Vehicle vehicle, double power_W) {
+		checkFeedingPower(vehicle, power_W);
+		vehicle.getAttributes().putAttribute(MAXIMUM_FEEDING_POWER_W, power_W);
+	}
+
+	/** Returns the explicit vehicle feeding limit in W, or null for the legacy charging-power fallback. */
+	public static Double getMaximumFeedingPower(Vehicle vehicle) {
+		Object value = vehicle.getAttributes().getAttribute(MAXIMUM_FEEDING_POWER_W);
+		if (value == null) {
+			return null;
+		}
+		Preconditions.checkArgument(value instanceof Number, "Expected numeric %s for vehicle %s",
+				MAXIMUM_FEEDING_POWER_W, vehicle.getId());
+		double power = ((Number) value).doubleValue();
+		checkFeedingPower(vehicle, power);
+		return power;
+	}
+
+	private static void checkFeedingPower(Vehicle vehicle, double power) {
+		Preconditions.checkArgument(Double.isFinite(power) && power >= 0.0,
+				"Invalid %s for vehicle %s: %s", MAXIMUM_FEEDING_POWER_W, vehicle.getId(), power);
+	}
+
+	/**
+	 * Effective feeding power in W, limited independently by vehicle and plug.
+	 * Without an explicit vehicle limit, retain the legacy charging-power approximation.
+	 * An explicit feeding limit is not constrained by charging power or its SoC curve.
+	 */
+	public static double calculateMaximumFeedingPower(ElectricVehicle vehicle, ChargerSpecification charger) {
+		Vehicle matsimVehicle = vehicle.getVehicleSpecification().getMatsimVehicle();
+		Double configured = getMaximumFeedingPower(matsimVehicle);
+		double vehiclePower = configured == null ? vehicle.getChargingPower().calcChargingPower(charger) : configured;
+		checkFeedingPower(matsimVehicle, vehiclePower);
+		return Math.min(vehiclePower, ChargingInfrastructureUtils.getFeedingPlugPower(charger));
+	}
 
 	/**
 	 * Sets the state of charge at the beginning of the simulation for the vehicle.
