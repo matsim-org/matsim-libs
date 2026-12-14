@@ -22,6 +22,8 @@ package org.matsim.contrib.drt.estimator.impl;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.contrib.drt.estimator.DrtEstimator;
@@ -39,8 +41,15 @@ import java.util.TreeMap;
 
 /**
  * Looks up DRT wait and ride-time estimates from stop-to-stop or link-to-link service quality probe output.
+ * <p>
+ * <b>Rejected requests:</b> a probe row where {@code waitTime}, {@code rideTimeWithDetour} and {@code rideDistanceWithDetour}
+ * are all NaN means the probe found no feasible insertion. Such a row is returned as an {@link Estimate} with NaN
+ * ride distance, ride time and waiting time and {@code rejectionRate == 1}. Callers must handle this, e.g. the DRT
+ * accessibility calculator falls back to direct walk. Do not feed these estimates unchecked into a DRT simulation
+ * (leg estimate attributes, scoring). Rows where only some of these values are NaN are treated as invalid and throw.
  */
 public class CsvServiceQualityDrtEstimator implements DrtEstimator {
+	private static final Logger LOG = LogManager.getLogger(CsvServiceQualityDrtEstimator.class);
 	private static final char DEFAULT_DELIMITER = ';';
 
 	private final Map<LinkPair, NavigableMap<Double, ServiceQuality>> estimates = new HashMap<>();
@@ -104,6 +113,8 @@ public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 			if (hasOriginLink != hasDestinationLink) {
 				throw new IllegalArgumentException("Probe CSV must contain both originLink and destinationLink columns");
 			}
+			long rows = 0;
+			long rejectedRows = 0;
 			for (CSVRecord record : parser) {
 				double time = Double.parseDouble(record.get("time"));
 				Id<Link> originLink;
@@ -131,7 +142,14 @@ public class CsvServiceQualityDrtEstimator implements DrtEstimator {
 					Double.parseDouble(record.get("rideDistanceWithDetour")));
 				estimates.computeIfAbsent(new LinkPair(originLink, destinationLink), _ -> new TreeMap<>())
 					.put(time, serviceQuality);
+				rows++;
+				if (Double.isNaN(serviceQuality.waitTime) && Double.isNaN(serviceQuality.rideTimeWithDetour)
+					&& Double.isNaN(serviceQuality.rideDistanceWithDetour)) {
+					rejectedRows++;
+				}
 			}
+			LOG.info("Read {} DRT service quality rows for {} link pairs from {}; {} rows ({} %) are rejected probe requests (all NaN).",
+				rows, estimates.size(), csvFile, rejectedRows, rows == 0 ? "0.0" : String.format("%.1f", 100.0 * rejectedRows / rows));
 		} catch (IOException e) {
 			throw new RuntimeException("Failed to read DRT service quality estimates from " + csvFile, e);
 		}
