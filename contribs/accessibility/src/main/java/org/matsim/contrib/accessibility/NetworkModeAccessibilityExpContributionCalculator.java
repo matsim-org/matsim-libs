@@ -11,6 +11,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.accessibility.utils.*;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.config.groups.ScoringConfigGroup;
 import org.matsim.core.gbl.Gbl;
@@ -19,6 +20,7 @@ import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
 import org.matsim.core.router.costcalculators.TravelDisutilityFactory;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
+import org.matsim.core.scoring.functions.ScoringParameters;
 import org.matsim.facilities.ActivityFacilities;
 import org.matsim.facilities.ActivityFacility;
 import org.matsim.utils.leastcostpathtree.LeastCostPathTree;
@@ -48,8 +50,16 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 	private double betaWalkTT;
 	private double walkSpeed_m_s;
 
+	// person-based accessibility: utilities from each person's scoring parameters instead of the tree's travel disutility
+	private final boolean personBased;
+	private final boolean includeDailyMonetaryConstant;
+	private final ModeUtilityParams defaultModeParams;
+	private final ModeUtilityParams defaultWalkParams;
+
 	private Node fromNode = null;
 	private LeastCostPathTree lcpt;
+	// same tree as lcpt (routed with the default travel disutility), but also tracks distance and toll per node; only person-based
+	private LeastCostPathTreeExtended lcptExtended;
 	//private final DijkstraTree dijkstraTree;
 	//private final MultiNodePathCalculator multiNodePathCalculator;
 	//private ImaginaryNode aggregatedToNodes;
@@ -71,9 +81,21 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 		scoringConfigGroup = scenario.getConfig().scoring();
 		networkConfigGroup = scenario.getConfig().network();
 
+		AccessibilityConfigGroup acg = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class);
+		this.personBased = acg.isPersonBased();
+		this.includeDailyMonetaryConstant = acg.isIncludeDailyMonetaryConstant();
+		this.defaultModeParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
+		this.defaultWalkParams = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.walk, false);
+
 		RoadPricingScheme scheme = (RoadPricingScheme) scenario.getScenarioElement( RoadPricingScheme.ELEMENT_NAME );
-//		this.lcpt = new LeastCostPathTreeExtended(travelTime, travelDisutility, scheme);
-		this.lcpt = new LeastCostPathTree(travelTime, travelDisutility);
+		if (personBased) {
+			// The route is the least-cost route of the default travel disutility. Its travel time, distance and toll are then valued
+			// with the person's scoring parameters (e.g. an income-dependent marginal utility of money).
+			this.lcptExtended = new LeastCostPathTreeExtended(travelTime, travelDisutility, scheme);
+			this.lcpt = this.lcptExtended;
+		} else {
+			this.lcpt = new LeastCostPathTree(travelTime, travelDisutility);
+		}
 		//this.dijkstraTree = new DijkstraTree(network, travelDisutility, travelTime);
 		//FastMultiNodeDijkstraFactory fastMultiNodeDijkstraFactory = new FastMultiNodeDijkstraFactory(true);
 		//this.multiNodePathCalculator = (MultiNodePathCalculator) fastMultiNodeDijkstraFactory.createPathCalculator(network, travelDisutility, travelTime);
@@ -110,7 +132,11 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 	@Override
 	public void notifyNewOriginNode(Id<? extends BasicLocation> fromNodeId, Double departureTime) {
 		this.fromNode = subNetwork.getNodes().get(fromNodeId);
-		this.lcpt.calculate(subNetwork, fromNode, departureTime);
+		if (lcptExtended != null) {
+			this.lcptExtended.calculateExtended(subNetwork, fromNode, departureTime);
+		} else {
+			this.lcpt.calculate(subNetwork, fromNode, departureTime);
+		}
 		//this.dijkstraTree.calcLeastCostPathTree(fromNode, departureTime);
 		//multiNodePathCalculator.calcLeastCostPath(fromNode, aggregatedToNodes, departureTime, null, null);
 	}
@@ -119,6 +145,10 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 	@Override
 	public double computeContributionOfOpportunity(ActivityFacility origin,
 			Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, Double departureTime) {
+		ScoringParameters personParams = ModeUtilityParams.getScoringParameters(origin);
+		if (personParams != null) {
+			return computePersonContribution(origin, personParams, aggregatedOpportunities, departureTime);
+		}
 		double expSum = 0.;
 
 		Link nearestLink = NetworkUtils.getNearestLinkExactly(subNetwork, origin.getCoord());
@@ -163,6 +193,49 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 //		log.warn("Setting toNodes.");
 //		this.aggregatedToNodes = aggregatedToNodes;
 //	}
+
+
+	/**
+	 * Same as {@link #computeContributionOfOpportunity}, but the utility of each route is computed from its travel time, distance and toll
+	 * with the person's scoring parameters, as the leg scoring does.
+	 */
+	private double computePersonContribution(ActivityFacility origin, ScoringParameters personParams,
+											 Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, double departureTime) {
+		Gbl.assertNotNull(lcptExtended);
+		ModeUtilityParams modeParams = ModeUtilityParams.fromPerson(personParams, mode, includeDailyMonetaryConstant);
+		ModeUtilityParams walkParams = ModeUtilityParams.fromPerson(personParams, TransportMode.walk, false);
+		double marginalUtilityOfMoney = personParams.marginalUtilityOfMoney;
+
+		Link nearestLink = NetworkUtils.getNearestLinkExactly(subNetwork, origin.getCoord());
+		Distances distance = NetworkUtil.getDistances2NodeViaGivenLink(origin.getCoord(), nearestLink, fromNode);
+
+		// Orthogonal walk to nearest link
+		double walkDistance_m = distance.getDistancePoint2Intersection();
+		double walkUtilityMeasuringPoint2Road = walkDistance_m / (this.walkSpeed_m_s * 3600) * walkParams.betaTravelTime_h()
+			+ walkDistance_m * walkParams.betaDistance_m();
+
+		// Travel on section of first link to first node
+		double road2NodeDistance_m = distance.getDistanceIntersection2Node();
+		double road2NodeTime_h = travelTime.getLinkTravelTime(nearestLink, departureTime, null, null) / 3600.
+			* road2NodeDistance_m / nearestLink.getLength();
+		double utilityRoad2Node = road2NodeTime_h * modeParams.betaTravelTime_h() + road2NodeDistance_m * modeParams.betaDistance_m();
+
+		double constant = modeParams.constant() + modeParams.fixedUtility();
+
+		double expSum = 0.;
+		for (final AggregationObject destination : aggregatedOpportunities.values()) {
+			Id<Node> toNodeId = ((Node) destination.getNearestBasicLocation()).getId();
+			double travelTime_h = (lcptExtended.getTree().get(toNodeId).getTime() - departureTime) / 3600.;
+			LeastCostPathTreeExtended.NodeDataExtended routeData = lcptExtended.getTreeExtended().get(toNodeId);
+			// a toll is a payment, i.e. negative utility
+			double utilityNetwork = travelTime_h * modeParams.betaTravelTime_h() + routeData.getDistance() * modeParams.betaDistance_m()
+				- routeData.getToll() * marginalUtilityOfMoney;
+
+			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * (walkUtilityMeasuringPoint2Road + constant
+				+ utilityRoad2Node + utilityNetwork)) * destination.getSum();
+		}
+		return expSum;
+	}
 
 
 	@Override

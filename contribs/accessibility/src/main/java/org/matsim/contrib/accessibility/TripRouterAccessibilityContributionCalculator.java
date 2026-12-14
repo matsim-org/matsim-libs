@@ -37,8 +37,10 @@ import org.matsim.api.core.v01.population.Route;
 import org.matsim.contrib.accessibility.utils.AggregationObject;
 import org.matsim.contrib.accessibility.utils.Distances;
 import org.matsim.contrib.accessibility.utils.NetworkUtil;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.scoring.functions.ScoringParameters;
 import org.matsim.core.gbl.Gbl;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.router.TripRouter;
@@ -75,6 +77,7 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 	private Node fromNode = null;
 
 	private final TravelDisutility travelDisutility;
+	private final boolean includeDailyMonetaryConstant;
 	private final TravelDisutilityFactory travelDisutilityFactory;
 	private final TravelTime travelTime;
 
@@ -95,6 +98,7 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 		this.travelTime = travelTime;
 		this.travelDisutilityFactory = travelDisutilityFactory;
 		this.travelDisutility = travelDisutilityFactory.createTravelDisutility(travelTime);
+		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
 	}
 
 
@@ -119,6 +123,12 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 			Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, Double departureTime) {
 		double expSum = 0.;
 
+		// person-based accessibility: the person's scoring parameters, otherwise (null) the default parameters of the config
+		ScoringParameters personParams = ModeUtilityParams.getScoringParameters(origin);
+		ModeUtilityParams personModeParams = personParams == null ? null : ModeUtilityParams.fromPerson(personParams, mode, includeDailyMonetaryConstant);
+		double betaWalkTT = personParams == null ? this.betaWalkTT : ModeUtilityParams.fromPerson(personParams, TransportMode.walk, false).betaTravelTime_h();
+		double fixedUtility = personParams == null ? ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant).fixedUtility() : 0.;
+
 		for (final AggregationObject destination : aggregatedOpportunities.values()) {
 
 			Link nearestLink = getNearestLinkInCorrectDirection(origin, subNetwork, fromNode);
@@ -131,7 +141,10 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 
 			// Travel on section of first link to first node
 			double distanceFraction = distance.getDistanceIntersection2Node() / nearestLink.getLength();
-			double congestedCarUtilityRoad2Node = -travelDisutility.getLinkTravelDisutility(nearestLink, departureTime, null, null) * distanceFraction;
+			double congestedCarUtilityRoad2Node = personModeParams == null ?
+				-travelDisutility.getLinkTravelDisutility(nearestLink, departureTime, null, null) * distanceFraction :
+				distanceFraction * (travelTime.getLinkTravelTime(nearestLink, departureTime, null, null) / 3600. * personModeParams.betaTravelTime_h()
+					+ nearestLink.getLength() * personModeParams.betaDistance_m());
 
 			ActivityFacilitiesFactory activityFacilitiesFactory = new ActivityFacilitiesFactoryImpl();
 			ActivityFacility destinationFacility = activityFacilitiesFactory.createActivityFacility(null, destination.getNearestBasicLocation().getCoord());
@@ -146,6 +159,14 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 
 			for (Leg leg : legs) {
 				Route route = leg.getRoute();
+				if (personParams != null) {
+					// the person's parameters of the leg's mode, as in the leg scoring (incl. the monetary distance rate)
+					Link endLink = subNetwork.getLinks().get(route.getEndLinkId());
+					ModeUtilityParams legParams = ModeUtilityParams.fromPerson(personParams, leg.getMode(), false);
+					utility += (route.getDistance() + endLink.getLength()) * legParams.betaDistance_m();
+					utility += (route.getTravelTime().seconds() + endLink.getLength() / endLink.getFreespeed()) / 3600. * legParams.betaTravelTime_h();
+					continue;
+				}
 				Link endLink = subNetwork.getLinks().get(route.getEndLinkId());
 				double endLinkLength = endLink.getLength();
 				double estimatedEndLinkTT = endLinkLength / endLink.getFreespeed(); // This is an assumption as it is only the freespeed
@@ -165,7 +186,9 @@ class TripRouterAccessibilityContributionCalculator implements AccessibilityCont
 			double sumExpVjkWalk = destination.getSum();
 
 			// exp(beta * a) * exp(beta * b) = exp(beta * (a+b))
-			double modeSpecificConstant = AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup);
+			double modeSpecificConstant = personModeParams == null ?
+				AccessibilityUtils.getModeSpecificConstantForAccessibilities(mode, scoringConfigGroup) + fixedUtility :
+				personModeParams.constant() + personModeParams.fixedUtility();
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * (utility + modeSpecificConstant + walkUtilityMeasuringPoint2Road + congestedCarUtilityRoad2Node)) * sumExpVjkWalk;
 
 		}

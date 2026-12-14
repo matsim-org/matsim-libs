@@ -17,6 +17,7 @@ import org.matsim.contrib.dvrp.router.DvrpRoutingModule;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.scoring.functions.ScoringParameters;
 import org.matsim.core.gbl.Gbl;
 import org.matsim.core.router.*;
 import org.matsim.core.utils.misc.OptionalTime;
@@ -56,6 +57,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	private final double betaDrtDist_m;
 	private final double betaWalkTT_h;
 	private final double betaWalkDist_m;
+	private final boolean includeDailyMonetaryConstant;
+	private final ModeUtilityParams defaultDrtParams;
 
 	private Map<Id<? extends BasicLocation>, ArrayList<ActivityFacility>> aggregatedMeasurePoints;
 	private Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities;
@@ -111,6 +114,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		this.betaWalkTT_h = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
 		this.betaWalkDist_m = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfDistance();
 
+		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
+		this.defaultDrtParams = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.drt, includeDailyMonetaryConstant);
 	}
 
 
@@ -158,6 +163,32 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 		// initialize sum of utilities
 		double expSum = 0.;
+
+		// person-based accessibility: the person's scoring parameters for drt and walk, otherwise the defaults
+		ScoringParameters params = ModeUtilityParams.getScoringParameters(origin);
+		final double betaDrtTT_h;
+		final double betaDrtDist_m;
+		final double ascDrt;
+		final double betaWalkTT_h;
+		final double betaWalkDist_m;
+		final double ascWalk;
+		if (params == null) {
+			betaDrtTT_h = this.betaDrtTT_h;
+			betaDrtDist_m = this.betaDrtDist_m;
+			ascDrt = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.drt, scoringConfigGroup) + defaultDrtParams.fixedUtility();
+			betaWalkTT_h = this.betaWalkTT_h;
+			betaWalkDist_m = this.betaWalkDist_m;
+			ascWalk = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup);
+		} else {
+			ModeUtilityParams drtParams = ModeUtilityParams.fromPerson(params, TransportMode.drt, includeDailyMonetaryConstant);
+			ModeUtilityParams walkParams = ModeUtilityParams.fromPerson(params, TransportMode.walk, false);
+			betaDrtTT_h = drtParams.betaTravelTime_h();
+			betaDrtDist_m = drtParams.betaDistance_m();
+			ascDrt = drtParams.constant() + drtParams.fixedUtility();
+			betaWalkTT_h = walkParams.betaTravelTime_h();
+			betaWalkDist_m = walkParams.betaDistance_m();
+			ascWalk = walkParams.constant();
+		}
 
 		// find the closest stop to measuring point (for door-to-door services: the measuring point's link).
 		Facility nearestStopAccess = findClosestStop(origin);
@@ -216,7 +247,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			double utilityEgress = egressTime_h * betaWalkTT_h + egressDist_m * betaWalkDist_m;
 
 			// ASC
-			double utilityDrtConstant = AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.drt, scoringConfigGroup);
+			double utilityDrtConstant = ascDrt;
 
 			// TOTAL UTILITY OF DRT TRIP (including access/egress/etc)
 			double drtUtility =
@@ -238,7 +269,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			double directWalkDist_m = directWalkLeg.getRoute().getDistance();
 			double directWalkUtility = directWalkTime_h * betaWalkTT_h +
 				directWalkDist_m * betaWalkDist_m +
-				AccessibilityUtils.getModeSpecificConstantForAccessibilities(TransportMode.walk, scoringConfigGroup);
+				ascWalk;
 
 
 			// Now we have to decide, whether DRT or direct is used.

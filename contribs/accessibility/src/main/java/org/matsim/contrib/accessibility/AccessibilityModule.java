@@ -32,6 +32,8 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.core.scoring.functions.ScoringParametersForPerson;
+import org.matsim.core.scoring.functions.SubpopulationScoringParameters;
 import org.matsim.contrib.accessibility.AccessibilityConfigGroup.AreaOfAccesssibilityComputation;
 import org.matsim.contrib.accessibility.AccessibilityConfigGroup.MeasurePointGeometryProvision;
 import org.matsim.contrib.accessibility.utils.GeoserverUpdater;
@@ -139,6 +141,9 @@ public final class AccessibilityModule extends AbstractModule {
 
 		@Inject Optional<DrtEstimator> drtEstimator;
 
+		// Bound by the scoring module in a controller run; AccessibilityFromEvents binds it, too. Falls back to the default parameters per subpopulation.
+		@Inject(optional = true) ScoringParametersForPerson scoringParametersForPerson;
+
 		@Override
 			public ControllerListener get() {
 			AccessibilityConfigGroup acg = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class);
@@ -206,6 +211,14 @@ public final class AccessibilityModule extends AbstractModule {
 				boundingBox = BoundingBox.createBoundingBox(acg.getBoundingBoxLeft(), acg.getBoundingBoxBottom(), acg.getBoundingBoxRight(), acg.getBoundingBoxTop());
 				measuringPoints = FacilitiesUtils.createActivityFacilities();
 
+				// Person-based accessibility uses each person's scoring parameters. They are looked up here, in one thread, so that the
+				// (usually caching, not thread-safe) ScoringParametersForPerson is not called from the computing threads.
+				ScoringParametersForPerson personParams = null;
+				if (acg.isPersonBased()) {
+					personParams = scoringParametersForPerson != null ? scoringParametersForPerson : new SubpopulationScoringParameters(scenario);
+					LOG.info("Person-based accessibility uses scoring parameters per person from " + personParams.getClass().getName());
+				}
+
 				List<Id<Person>> skippedPersons = new ArrayList<>();
 				for (Person person : scenario.getPopulation().getPersons().values()) {
 					Object homeXAttr = person.getAttributes().getAttribute("home_x");
@@ -227,6 +240,9 @@ public final class AccessibilityModule extends AbstractModule {
 					);
 
 					facility.getAttributes().putAttribute("person", person);
+					if (personParams != null) {
+						facility.getAttributes().putAttribute(ModeUtilityParams.SCORING_PARAMETERS_ATTRIBUTE, personParams.getScoringParameters(person));
+					}
 
 					measuringPoints.addActivityFacility(facility);
 				}
@@ -296,7 +312,7 @@ public final class AccessibilityModule extends AbstractModule {
 					calculator = new ConstantSpeedAccessibilityExpContributionCalculator(mode, scenario);
 
 				} else if ( Modes4Accessibility.teleportedWalk.name().equals( mode ) ) {
-					calculator = new TeleportedModeContributionCalculator(TransportMode.walk, tripRouter, config.scoring());
+					calculator = new TeleportedModeContributionCalculator(TransportMode.walk, tripRouter, config.scoring(), acg.isIncludeDailyMonetaryConstant());
 				} else {
 
 					// see if we find a trip router for that mode

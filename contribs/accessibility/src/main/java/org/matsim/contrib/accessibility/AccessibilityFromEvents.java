@@ -1,6 +1,7 @@
 package org.matsim.contrib.accessibility;
 
 import com.google.inject.Key;
+import com.google.inject.Singleton;
 import com.google.inject.TypeLiteral;
 import com.google.inject.multibindings.MapBinder;
 import com.google.inject.multibindings.OptionalBinder;
@@ -21,6 +22,8 @@ import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.core.router.TripRouterModule;
 import org.matsim.core.router.costcalculators.TravelDisutilityModule;
 import org.matsim.core.router.util.TravelTime;
+import org.matsim.core.scoring.functions.ScoringParametersForPerson;
+import org.matsim.core.scoring.functions.SubpopulationScoringParameters;
 import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
 import org.matsim.core.utils.timing.TimeInterpretationModule;
@@ -38,10 +41,14 @@ import java.util.*;
 public final class AccessibilityFromEvents{
 	private final List<String> actTypes;
 	private final DrtEstimator drtEstimator;
+	private final Class<? extends ScoringParametersForPerson> scoringParametersClass;
+	private final ScoringParametersForPerson scoringParameters;
 
 	public static final class Builder {
 		private final List<String> actTypes;
 		private DrtEstimator drtEstimator;
+		private Class<? extends ScoringParametersForPerson> scoringParametersClass = null;
+		private ScoringParametersForPerson scoringParameters = null;
 		private Scenario scenario;
 		// events file is required to calculate congestion levels on network, which would affect the accessibility of modes like car & drt, which are routed on the network
 		private String eventsFile;
@@ -61,13 +68,33 @@ public final class AccessibilityFromEvents{
 			this.drtEstimator = drtEstimator;
 		}
 
+		/**
+		 * Scoring parameters per person for person-based accessibility, e.g. with an income-dependent marginal utility of money. Use the
+		 * same class as in the simulation. It is instantiated by the injector, so it may inject e.g. the scenario or the population.
+		 * Default: {@link SubpopulationScoringParameters}.
+		 */
+		public Builder setScoringParametersForPerson(Class<? extends ScoringParametersForPerson> scoringParametersClass) {
+			this.scoringParametersClass = scoringParametersClass;
+			this.scoringParameters = null;
+			return this;
+		}
+
+		/**
+		 * Same as {@link #setScoringParametersForPerson(Class)}, with an instance.
+		 */
+		public Builder setScoringParametersForPerson(ScoringParametersForPerson scoringParameters) {
+			this.scoringParameters = scoringParameters;
+			this.scoringParametersClass = null;
+			return this;
+		}
+
 
 
 		public void addDataListener(DataExchangeInterface dataListener ) {
 			dataListeners.add( dataListener ) ;
 		}
 		public AccessibilityFromEvents build() {
-			return new AccessibilityFromEvents(scenario, eventsFile, dataListeners, actTypes, drtEstimator);
+			return new AccessibilityFromEvents(scenario, eventsFile, dataListeners, actTypes, drtEstimator, scoringParametersClass, scoringParameters);
 		}
 	}
 
@@ -75,12 +102,15 @@ public final class AccessibilityFromEvents{
 	private final String eventsFile;
 	private final List<DataExchangeInterface> dataListeners ;
 
-	private AccessibilityFromEvents(Scenario scenario, String eventsFile, List<DataExchangeInterface> dataListeners, List<String> actType, DrtEstimator drtEstimator) {
+	private AccessibilityFromEvents(Scenario scenario, String eventsFile, List<DataExchangeInterface> dataListeners, List<String> actType, DrtEstimator drtEstimator,
+									Class<? extends ScoringParametersForPerson> scoringParametersClass, ScoringParametersForPerson scoringParameters) {
 		this.scenario = scenario;
 		this.eventsFile = eventsFile;
 		this.dataListeners = dataListeners;
 		this.actTypes = actType;
 		this.drtEstimator = drtEstimator;
+		this.scoringParametersClass = scoringParametersClass;
+		this.scoringParameters = scoringParameters;
 	}
 
 	public void run() {
@@ -111,6 +141,15 @@ public final class AccessibilityFromEvents{
 				// (= some controler infrastructure because in particular dvrp wants it)
 
 				bind(OutputDirectoryHierarchy.class).asEagerSingleton();
+
+				// scoring parameters per person, used by person-based accessibility
+				if (scoringParameters != null) {
+					bind(ScoringParametersForPerson.class).toInstance(scoringParameters);
+				} else if (scoringParametersClass != null) {
+					bind(ScoringParametersForPerson.class).to(scoringParametersClass).in(Singleton.class);
+				} else {
+					bind(ScoringParametersForPerson.class).to(SubpopulationScoringParameters.class).in(Singleton.class);
+				}
 
 
 				if(drtEstimator!=null){
