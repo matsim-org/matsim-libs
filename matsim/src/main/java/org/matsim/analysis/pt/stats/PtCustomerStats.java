@@ -22,6 +22,13 @@ package org.matsim.analysis.pt.stats;
 /**
  * The columns of {@code pt_customer_stats.csv}, in file order. Columns named as in {@code drt_customer_stats} mean the same,
  * with one transit trip in place of one DRT ride. Means are over completed trips.
+ * <p>
+ * Trips are classified by the bound {@code AnalysisMainModeIdentifier}. Depending on its hierarchy, a DRT feeder plus PT trip
+ * lands in PT or in DRT. If it lands in PT, {@link #TOTAL_TRAVEL_TIME_MEAN} includes the DRT part, while
+ * {@link #DISTANCE_M_MEAN} and the wait columns cover only the PT rides.
+ * <p>
+ * For a stuck agent the main mode is identified from the partial trip. An agent stuck on the access walk counts as a walk trip
+ * and does not appear in {@link #STUCK}.
  */
 public enum PtCustomerStats implements StatsColumn {
 	/** Completed trips whose analysis main mode is a transit mode. */

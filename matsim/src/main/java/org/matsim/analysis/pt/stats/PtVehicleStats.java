@@ -19,7 +19,12 @@
 
 package org.matsim.analysis.pt.stats;
 
-/** The columns of {@code pt_vehicle_stats.csv}, in file order. Columns named as in {@code drt_vehicle_stats} mean the same. */
+/**
+ * The columns of {@code pt_vehicle_stats.csv}, in file order. Columns named as in {@code drt_vehicle_stats} mean the same,
+ * but note: with schedules imported from GTFS there is usually one vehicle per departure. Then {@code vehicles} ~
+ * {@code departures}, {@code totalServiceDuration} ~ {@code totalRevenueDuration}, and per-vehicle averages reflect the
+ * schedule import, not operations (OpenBerlin v6.4 10%: vehicles = departures = 78,106).
+ */
 public enum PtVehicleStats implements StatsColumn {
 	/** Transit vehicles that served at least one departure (started by a TransitDriverStartsEvent). */
 	VEHICLES("vehicles"),
@@ -56,11 +61,18 @@ public enum PtVehicleStats implements StatsColumn {
 	/**
 	 * totalDistance / (rides × directDistance_m_mean): vehicle-km per direct passenger-km, as in DRT. NaN when
 	 * directDistance_m_mean is, e.g. while {@code transit.ptStatsDirectDistance} is off (default).
+	 * <p>
+	 * Means little for a fixed line: vehicles run regardless of demand, so it is essentially the inverse of demand. Kept for
+	 * symmetry with DRT.
 	 */
 	L_DET("l_det"),
 	/** Σ over entered links of length × capacity (seats + standing room) [m]. */
 	TOTAL_SEAT_DISTANCE("totalSeatDistance"),
-	/** totalPassengerDistanceTraveled / totalSeatDistance. */
+	/**
+	 * totalPassengerDistanceTraveled / totalSeatDistance. The capacity counts seats plus standing room. Transit vehicle
+	 * capacities are usually not scaled to the population sample, so in a 10 % sample this (and seat distance relative to
+	 * passenger distance) reads about 1/sample of the real value; OpenBerlin 10 %: 0.01.
+	 */
 	LOAD_FACTOR("loadFactor"),
 	/**
 	 * Mean delay [s] of VehicleArrivesAtFacilityEvents against the schedule; undefined delays skipped. Signed: early and late

@@ -46,9 +46,14 @@ import java.nio.file.Path;
  * Computes {@code pt_customer_stats.csv} and {@code pt_vehicle_stats.csv} for the last iteration of a finished run, from its
  * output events. Uses the same collector and summaries as the per-iteration {@link org.matsim.analysis.pt.stats.PtStatsModule},
  * with car travel times rebuilt from the events and the {@link DefaultAnalysisMainModeIdentifier}.
+ * <p>
+ * The identifier is always the default one, whereas the in-run listener uses the identifier bound in the run. With a custom
+ * identifier, the two can classify trips differently and give different customer rows. (A command option was not added: the
+ * bound identifier is a Guice binding of the run's controller, which the command, working on output files, does not have.)
  */
 @CommandLine.Command(
-	name = "pt-stats", description = "PT counterparts of drt_customer_stats and drt_vehicle_stats.",
+	name = "pt-stats", description = "PT counterparts of drt_customer_stats and drt_vehicle_stats. Trips are classified with the " +
+		"DefaultAnalysisMainModeIdentifier, which can differ from the one bound in the run.",
 	mixinStandardHelpOptions = true, showDefaultValues = true
 )
 @CommandSpec(requireRunDirectory = true,

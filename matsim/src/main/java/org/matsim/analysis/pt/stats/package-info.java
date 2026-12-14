@@ -18,7 +18,17 @@
  * <li>A <b>trip</b> runs from the first departure after a non-stage activity to the next non-stage activity. It is a
  * transit trip if the {@link org.matsim.core.router.AnalysisMainModeIdentifier} maps it to one of
  * {@code transit.transitModes}, the same rule as {@code modestats}. One transit trip corresponds to one DRT ride.
- * Trips routed as pt that only walk are walk trips.</li>
+ * Trips routed as pt that only walk are walk trips.
+ * <ul>
+ * <li><b>Intermodal trips:</b> depending on the identifier's hierarchy, a DRT feeder plus PT trip lands in PT or in DRT.
+ * If it lands in PT, {@code totalTravelTime_mean} includes the DRT part, while {@code distance_m_mean} and the wait columns
+ * cover only the PT rides.</li>
+ * <li><b>Stuck agents:</b> the main mode of a stuck trip is identified from its partial trip. An agent stuck on the access
+ * walk counts as a walk trip and does not appear in {@code stuck}.</li>
+ * <li><b>Two identifiers:</b> the in-run listener uses the bound identifier; the {@code pt-stats} command always uses
+ * {@code DefaultAnalysisMainModeIdentifier}. With a custom identifier, the two can classify trips differently and give
+ * different customer rows.</li>
+ * </ul></li>
  * <li>A <b>ride</b> is one stay in a transit vehicle, boarding to alighting. A chained departure
  * ({@code PersonContinuesInVehicleEvent}) continues the same ride.</li>
  * <li>Means are over completed trips. Stuck trips count only in {@code stuck}, {@code stuckRate}, {@code deniedBoardings}
@@ -30,6 +40,16 @@
  * It is closed at the last time its vehicle was observed (driver start, link enter, stop arrival or departure), so
  * {@code totalServiceDuration} and {@code totalRevenueDuration} are finite and include it up to that time. Such scheduled
  * departures are counted in {@code unfinishedDepartures} and logged once per iteration.</li>
+ * <li><b>Vehicles vs. DRT.</b> With schedules imported from GTFS there is usually one vehicle per departure. Then
+ * {@code vehicles} ~ {@code departures}, {@code totalServiceDuration} ~ {@code totalRevenueDuration}, and the per-vehicle
+ * averages reflect the schedule import, not operations (OpenBerlin v6.4 10%: vehicles = departures = 78,106).
+ * {@code l_det} means little for a fixed line: vehicles run regardless of demand, so it is essentially the inverse of
+ * demand; it is kept for symmetry with DRT. {@code loadFactor} counts seats plus standing room. Transit vehicle capacities
+ * are usually not scaled to the population sample, so in a 10 % sample {@code loadFactor} (and seat distance relative to
+ * passenger distance) reads about 1/sample of the real value (OpenBerlin 10 %: 0.01).</li>
+ * <li><b>Punctuality.</b> {@code arrivalDelay_mean} and {@code departureDelay_mean} are signed, early and late cancel out.
+ * Use {@code arrivalDelay_shareAbove60s}, {@code arrivalDelay_shareAbove180s} and {@code arrivalDelay_positiveMean}
+ * for punctuality; departures are held to the schedule, so there is no such variant for them.</li>
  * <li>The <b>direct distance</b> ({@code directDistance_m_mean}, and {@code l_det} from it) routes one fastest car path
  * per distinct (from link, to link, travel time bin), on {@code global.numberOfThreads} threads. It dominates the cost on
  * large scenarios, so it is opt-in: {@code transit.ptStatsDirectDistance=true}. Off (default), nothing is routed and both
@@ -44,6 +64,7 @@
  *
  * <p>Installed by default when transit is simulated; {@code transit.writePtStats=false} switches it off. The
  * {@code pt-stats} command in {@code contribs/application} computes the same rows from a finished run's events; its {@code --direct-distance} flag (default off) stands for
- * {@code transit.ptStatsDirectDistance}.</p>
+ * {@code transit.ptStatsDirectDistance}. The command always classifies trips with {@code DefaultAnalysisMainModeIdentifier},
+ * not the bound one, see "Two identifiers" above.</p>
  */
 package org.matsim.analysis.pt.stats;
