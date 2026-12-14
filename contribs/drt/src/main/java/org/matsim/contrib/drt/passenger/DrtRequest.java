@@ -31,6 +31,7 @@ import org.matsim.contrib.dvrp.passenger.PassengerRequest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -55,6 +56,8 @@ public class DrtRequest implements PassengerRequest {
 	private final double latestStartTime;
 	private final double latestArrivalTime;
 
+	private final RequestStopCandidates stopCandidates;
+
 	private DrtRequest(Builder builder) {
 		id = builder.id;
 		submissionTime = builder.submissionTime;
@@ -68,6 +71,7 @@ public class DrtRequest implements PassengerRequest {
 		toLink = builder.toLink;
 		this.load = builder.load;
 		this.unsharedRideTime = builder.unsharedRideTime;
+		this.stopCandidates = builder.stopCandidates;
 	}
 
 	public static Builder newBuilder() {
@@ -86,6 +90,7 @@ public class DrtRequest implements PassengerRequest {
 		builder.constraints = copy.constraints;
 		builder.load = copy.load;
 		builder.unsharedRideTime = copy.unsharedRideTime;
+		builder.stopCandidates = copy.stopCandidates;
 		return builder;
 	}
 
@@ -144,6 +149,11 @@ public class DrtRequest implements PassengerRequest {
 
 	public double getUnsharedRideTime() {
 		return this.unsharedRideTime;
+	/**
+	 * @return alternative pickup/dropoff stops the passenger accepts, if any
+	 */
+	public Optional<RequestStopCandidates> getStopCandidates() {
+		return Optional.ofNullable(stopCandidates);
 	}
 
 	@Override
@@ -175,10 +185,16 @@ public class DrtRequest implements PassengerRequest {
 		private Link fromLink;
 		private Link toLink;
 		private DvrpLoad load;
+		private RequestStopCandidates stopCandidates;
 
 		private double unsharedRideTime;
 
 		private Builder() {
+		}
+
+		public Builder stopCandidates(RequestStopCandidates val) {
+			stopCandidates = val;
+			return this;
 		}
 
 		public Builder id(Id<Request> val) {

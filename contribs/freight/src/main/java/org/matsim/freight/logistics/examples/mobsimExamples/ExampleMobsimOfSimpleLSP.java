@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Random;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
@@ -52,8 +54,18 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
+/**
+ * Example that runs a single-echelon collection scenario end-to-end in a mobsim. A collection LSP
+ * with five shipments is built, assigned, scheduled, and simulated.
+ */
 /*package-private*/ class ExampleMobsimOfSimpleLSP {
 
+  private static final Logger log = LogManager.getLogger(ExampleMobsimOfSimpleLSP.class);
+
+  /**
+   * Runs the collection LSP end-to-end in a mobsim, then prints the scheduled and logged plan
+   * elements of each shipment for inspection.
+   */
   public static void main(String[] args) {
     // Set up required MATSim classes
     Config config = new Config();
@@ -101,8 +113,8 @@ import org.matsim.vehicles.VehicleUtils;
             install(new LSPModule());
           }
         });
-    // The VSP default settings are designed for person transport simulation. After talking to Kai,
-    // they will be set to WARN here. Kai MT may'23
+    // The VSP default settings are designed for person transport simulation, so the checking
+    // level is relaxed to WARN here. (KMT may'23 after talking to Kai)
     controller
         .getConfig()
         .vspExperimental()
@@ -110,7 +122,7 @@ import org.matsim.vehicles.VehicleUtils;
     controller.run();
 
     for (LspShipment lspShipment : lsp.getLspShipments()) {
-      System.out.println("LspShipment: " + lspShipment.getId());
+      log.info("LspShipment: " + lspShipment.getId());
       ArrayList<LspShipmentPlanElement> scheduleElements =
           new ArrayList<>(
               LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), lspShipment.getId())
@@ -127,7 +139,7 @@ import org.matsim.vehicles.VehicleUtils;
                   .getPlanElements()
                   .size();
           i++) {
-        System.out.println(
+        log.info(
             "Scheduled: "
                 + scheduleElements.get(i).getLogisticChainElement().getId()
                 + "  "
@@ -139,9 +151,9 @@ import org.matsim.vehicles.VehicleUtils;
                 + " End: "
                 + scheduleElements.get(i).getEndTime());
       }
-      System.out.println();
+      log.info("");
       for (int i = 0; i < lspShipment.getShipmentLog().getPlanElements().size(); i++) {
-        System.out.println(
+        log.info(
             "Logged: "
                 + logElements.get(i).getLogisticChainElement().getId()
                 + "  "
@@ -153,13 +165,13 @@ import org.matsim.vehicles.VehicleUtils;
                 + " End: "
                 + logElements.get(i).getEndTime());
       }
-      System.out.println();
+      log.info("");
     }
   }
 
   private static LSP createInitialLSP(Scenario scenario) {
 
-    // The Carrier for the resource of the sole LogisticsSolutionElement of the LSP is created
+    // The Carrier for the resource of the sole LogisticChainElement of the LSP is created
     Id<Carrier> carrierId = Id.create("CollectionCarrier", Carrier.class);
     Id<VehicleType> vehicleTypeId = Id.create("CollectionCarrierVehicleType", VehicleType.class);
     VehicleType collectionVehType = VehicleUtils.createVehicleType(vehicleTypeId, TransportMode.car);
@@ -190,34 +202,34 @@ import org.matsim.vehicles.VehicleUtils;
             .setLocationLinkId(collectionLinkId)
             .build();
 
-    // The adapter is now inserted into the only LogisticsSolutionElement of the only
-    // LogisticsSolution of the LSP
+    // The adapter is now inserted into the only LogisticChainElement of the only
+    // LogisticChain of the LSP
     LogisticChainElement collectionElement =
         LSPUtils.LogisticChainElementBuilder.newInstance(
                 Id.create("CollectionElement", LogisticChainElement.class))
             .setResource(collectionResource)
             .build();
 
-    // The LogisticsSolutionElement is now inserted into the only LogisticsSolution of the LSP
-    LogisticChain collectionSolution =
+    // The LogisticChainElement is now inserted into the only LogisticChain of the LSP
+    LogisticChain collectionChain =
         LSPUtils.LogisticChainBuilder.newInstance(
-                Id.create("CollectionSolution", LogisticChain.class))
+                Id.create("CollectionChain", LogisticChain.class))
             .addLogisticChainElement(collectionElement)
             .build();
 
-    // The initial plan of the lsp is generated and the assigner and the solution from above are
+    // The initial plan of the lsp is generated and the assigner and the chain from above are
     // added
     LSPPlan collectionPlan = LSPUtils.createLSPPlan();
     InitialShipmentAssigner assigner =
         ResourceImplementationUtils.createSingleLogisticChainShipmentAssigner();
     collectionPlan.setInitialShipmentAssigner(assigner);
-    collectionPlan.addLogisticChain(collectionSolution);
+    collectionPlan.addLogisticChain(collectionChain);
 
     LSPUtils.LSPBuilder collectionLSPBuilder =
         LSPUtils.LSPBuilder.getInstance(Id.create("CollectionLSP", LSP.class));
     collectionLSPBuilder.setInitialPlan(collectionPlan);
 
-    // The exogenous list of Resources for the SolutionScheduler is compiled and the Scheduler is
+    // The exogenous list of Resources for the LogisticChainScheduler is compiled and the Scheduler is
     // added to the LSPBuilder
     ArrayList<LSPResource> resourcesList = new ArrayList<>();
     resourcesList.add(collectionResource);
@@ -258,6 +270,7 @@ import org.matsim.vehicles.VehicleUtils;
       TimeWindow startTimeWindow = TimeWindow.newInstance(0, (24 * 3600));
       builder.setStartTimeWindow(startTimeWindow);
       builder.setDeliveryServiceTime(capacityDemand * 60);
+      builder.setPickupServiceTime(capacityDemand * 60);
       shipmentList.add(builder.build());
     }
     return shipmentList;

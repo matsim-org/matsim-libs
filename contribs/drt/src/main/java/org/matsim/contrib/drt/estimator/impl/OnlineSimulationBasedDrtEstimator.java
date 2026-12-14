@@ -73,7 +73,7 @@ public class OnlineSimulationBasedDrtEstimator implements DrtOnlineEstimator, It
 			Map<Id<Person>, DrtEventSequenceCollector.EventSequence.PersonEvents> personEvents = seq.getPersonEvents();
 			for (Map.Entry<Id<Person>, DrtEventSequenceCollector.EventSequence.PersonEvents> entry : personEvents.entrySet()) {
 				if (entry.getValue().getPickedUp().isPresent() && entry.getValue().getDroppedOff().isPresent()) {
-					double waitTime = entry.getValue().getPickedUp().get().getTime() - seq.getSubmitted().getTime();
+					double waitTime = entry.getValue().getPickedUp().get().getTime() - seq.getSubmitted().getEarliestDepartureTime();
 					est.waitTime.addValue(waitTime);
 
 					double unsharedTime = seq.getSubmitted().getUnsharedRideTime();

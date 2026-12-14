@@ -152,11 +152,10 @@ public class DistributedPtEngine implements DistributedMobsimEngine, Distributed
 	}
 
 	private void dispatchStuckEvents(DistributedMobsimVehicle veh) {
-		var mode = veh.getDriver().getMode();
 		var linkId = veh.getCurrentLinkId();
-		em.processEvent(new PersonStuckEvent(now, veh.getDriver().getId(), linkId, mode));
+		em.processEvent(new PersonStuckEvent(now, veh.getDriver().getId(), linkId, veh.getDriver().getMode()));
 		for (var p : veh.getPassengers()) {
-			em.processEvent(new PersonStuckEvent(now, p.getId(), linkId, mode));
+			em.processEvent(new PersonStuckEvent(now, p.getId(), linkId, p.getMode()));
 		}
 	}
 
@@ -255,7 +254,7 @@ public class DistributedPtEngine implements DistributedMobsimEngine, Distributed
 		@Override
 		public int compare(VehicleAtStop o1, VehicleAtStop o2) {
 			var timeResult = timeComparator.compare(o1, o2);
-			if (timeResult != 0) {
+			if (timeResult == 0) {
 				return o1.vehicle().getId().compareTo(o2.vehicle().getId());
 			} else {
 				return timeResult;
