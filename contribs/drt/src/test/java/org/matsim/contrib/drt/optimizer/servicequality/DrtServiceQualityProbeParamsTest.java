@@ -18,8 +18,7 @@ class DrtServiceQualityProbeParamsTest {
 		DrtServiceQualityProbeParams params = new DrtServiceQualityProbeParams();
 		params.setWriteServiceQualityProbes(true);
 		params.setServiceQualityProbeTimes("28800, 32400");
-		params.setServiceQualityProbeSpatialResolution(DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE);
-		params.setServiceQualityProbeZoneCellSize(5000.);
+		params.setServiceQualityProbeStopPairInputFiles("stop-pairs.csv");
 		drt.addParameterSet(params);
 		config.addModule(drt);
 
@@ -29,8 +28,7 @@ class DrtServiceQualityProbeParamsTest {
 			.getDrtServiceQualityProbeParams().orElseThrow();
 
 		assertEquals("28800, 32400", loadedParams.getServiceQualityProbeTimes());
-		assertEquals(DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE, loadedParams.getServiceQualityProbeSpatialResolution());
-		assertEquals(5000., loadedParams.getServiceQualityProbeZoneCellSize());
+		assertEquals("stop-pairs.csv", loadedParams.getServiceQualityProbeStopPairInputFiles());
 	}
 
 	@Test

@@ -26,14 +26,9 @@ import org.apache.commons.csv.CSVRecord;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
-	import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Person;
-import org.matsim.contrib.common.zones.Zone;
-import org.matsim.contrib.common.zones.ZoneSystem;
-import org.matsim.contrib.common.zones.ZoneSystemUtils;
-import org.matsim.contrib.common.zones.systems.grid.square.SquareGridZoneSystem;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.insertion.DrtInsertionSearch;
 import org.matsim.contrib.drt.optimizer.insertion.InsertionWithDetourData;
@@ -51,7 +46,6 @@ import org.matsim.contrib.dvrp.passenger.DvrpLoadFromTrip;
 import org.matsim.contrib.dvrp.path.OneToManyPathSearch.PathData;
 import org.matsim.contrib.dvrp.path.VrpPathWithTravelData;
 import org.matsim.contrib.dvrp.path.VrpPaths;
-import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.contrib.dvrp.schedule.DriveTask;
 import org.matsim.contrib.dvrp.schedule.Schedule;
 import org.matsim.contrib.dvrp.schedule.Task;
@@ -85,7 +79,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private final String mode;
 	private final List<DrtStopFacility> stops;
 	private final List<StopPair> stopPairs;
-	private final List<ProbeLocation> zoneLocations;
 	private final Network network;
 	private final TravelTime travelTime;
 	private final LeastCostPathCalculator router;
@@ -98,15 +91,10 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private final List<Double> probeTimes;
 	private final String outputFile;
 	private final String delimiter;
-	private final DrtServiceQualityProbeParams.SpatialResolution spatialResolution;
-	private final double zoneCellSize;
 	private final Person dummyPerson = PopulationUtils.getFactory().createPerson(Id.createPersonId("drt-service-quality-probe"));
 	private final Attributes tripAttributes = new AttributesImpl();
 	private int nextProbeTimeIndex = 0;
 	private BufferedWriter outputWriter;
-
-	private record ProbeLocation(String id, Link link, Coord coord) {
-	}
 
 	record StopServiceQualityRecord(double time, Id<DrtStopFacility> originStop, Id<DrtStopFacility> destinationStop,
 								double waitTime, double directRideTime, double rideTimeWithDetour, double detourFactor,
@@ -117,12 +105,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	}
 
 	private record ProbeRequest(DrtRequest request, double directRideDistance) {
-	}
-
-	record ZoneServiceQualityRecord(double time, Id<Zone> originZone, double originX, double originY,
-									Id<Zone> destinationZone, double destinationX, double destinationY,
-									double waitTime, double directRideTime, double rideTimeWithDetour,
-									double detourFactor) {
 	}
 
 	DrtServiceQualityProbe(MatsimServices matsimServices, String mode, DrtStopNetwork stopNetwork, Network network,
@@ -139,17 +121,7 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			.collect(Collectors.toList());
 		this.network = network;
 		this.delimiter = matsimServices.getConfig().global().getDefaultDelimiter();
-		this.spatialResolution = params.getServiceQualityProbeSpatialResolution();
-		this.stopPairs = spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.STOP_TO_STOP
-			? createStopPairs(params.getServiceQualityProbeStopPairInputFiles()) : List.of();
-		if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE
-			&& !params.getServiceQualityProbeStopPairInputFiles().isBlank()) {
-			throw new IllegalArgumentException("serviceQualityProbeStopPairInputFiles can only be used with STOP_TO_STOP probing");
-		}
-		this.zoneCellSize = params.getServiceQualityProbeZoneCellSize();
-		this.zoneLocations = spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE
-			? createZoneLocations()
-			: List.of();
+		this.stopPairs = createStopPairs(params.getServiceQualityProbeStopPairInputFiles());
 		this.travelTime = travelTime;
 		this.router = leastCostPathCalculatorFactory.createPathCalculator(network,
 			travelDisutilityFactory.createTravelDisutility(travelTime), travelTime);
@@ -226,11 +198,7 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private void probe(double time, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries) {
 		try {
 			ensureOutputWriter();
-			if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE) {
-				probeZones(time, vehicleEntries);
-			} else {
-				probeStops(time, vehicleEntries);
-			}
+			probeStops(time, vehicleEntries);
 			outputWriter.flush();
 		} catch (IOException e) {
 			throw new RuntimeException("Failed to stream DRT service quality probe output", e);
@@ -249,27 +217,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			writeStopRecord(new StopServiceQualityRecord(time, pair.origin.getId(), pair.destination.getId(),
 				estimate.waitTime, estimate.directRideTime, estimate.rideTimeWithDetour, estimate.detourFactor,
 				estimate.directRideDistance, estimate.rideDistanceWithDetour, estimate.distanceDetourFactor));
-		}
-	}
-
-	private void probeZones(double time, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries) throws IOException {
-		if (zoneLocations.isEmpty()) {
-			throw new IllegalStateException("DRT zone-to-zone service quality probes require a non-empty travel-time-matrix zone system for mode " + mode);
-		}
-		LOG.info("Estimating DRT service quality for {} zone-to-zone pairs at time {}", zoneLocations.size() * (zoneLocations.size() - 1), time);
-		DrtInsertionSearch insertionSearch = insertionSearchProvider.get();
-		for (ProbeLocation origin : zoneLocations) {
-			for (ProbeLocation destination : zoneLocations) {
-				if (origin.id.equals(destination.id)) {
-					continue;
-				}
-				Estimate estimate = estimate(time, origin.id, origin.link, destination.id, destination.link,
-					vehicleEntries, insertionSearch);
-				writeZoneRecord(new ZoneServiceQualityRecord(time, Id.create(origin.id, Zone.class),
-					origin.coord.getX(), origin.coord.getY(), Id.create(destination.id, Zone.class),
-					destination.coord.getX(), destination.coord.getY(), estimate.waitTime,
-					estimate.directRideTime, estimate.rideTimeWithDetour, estimate.detourFactor));
-			}
 		}
 	}
 
@@ -366,20 +313,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		return link;
 	}
 
-	private List<ProbeLocation> createZoneLocations() {
-		ZoneSystem zoneSystem = createProbeZoneSystem();
-		Set<Id<Zone>> zoneIdsWithStops = getZoneIdsWithStops(zoneSystem);
-		if (!zoneIdsWithStops.isEmpty()) {
-			LOG.info("Restricting DRT service quality probe zones to {} zones with DRT stops", zoneIdsWithStops.size());
-		}
-		return zoneSystem.getZones().values().stream()
-			.filter(zone -> zoneIdsWithStops.isEmpty() || zoneIdsWithStops.contains(zone.getId()))
-			.sorted(Comparator.comparing(zone -> zone.getId().toString()))
-			.map(zone -> createZoneLocation(zoneSystem, zone))
-			.flatMap(Optional::stream)
-			.toList();
-	}
-
 	private List<StopPair> createStopPairs(String inputFiles) {
 		if (inputFiles == null || inputFiles.isBlank()) {
 			return stops.stream().flatMap(origin -> stops.stream()
@@ -427,74 +360,14 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		return stop;
 	}
 
-	private ZoneSystem createProbeZoneSystem() {
-		if (!Double.isNaN(zoneCellSize)) {
-			if (!Double.isFinite(zoneCellSize) || zoneCellSize <= 0) {
-				throw new IllegalArgumentException("serviceQualityProbeZoneCellSize must be a positive finite number");
-			}
-			LOG.info("Creating DRT service quality probe square-grid zone system with cell size {}", zoneCellSize);
-			return new SquareGridZoneSystem(network, zoneCellSize, zone -> true);
-		}
-
-		LOG.info("Creating DRT service quality probe zone system from DVRP travel-time-matrix zone parameters");
-		return ZoneSystemUtils.createZoneSystem(matsimServices.getConfig().getContext(), network,
-			DvrpConfigGroup.get(matsimServices.getConfig()).getTravelTimeMatrixParams().getZoneSystemParams(),
-			matsimServices.getConfig().global().getCoordinateSystem(), zone -> true);
-	}
-
-	private Optional<ProbeLocation> createZoneLocation(ZoneSystem zoneSystem, Zone zone) {
-		List<Link> stopLinksInZone = getStopLinksInZone(zoneSystem, zone);
-		if (!stopLinksInZone.isEmpty()) {
-			return stopLinksInZone.stream()
-				.min(Comparator
-					.comparingDouble((Link link) -> squaredDistance(link.getCoord(), zone.getCentroid()))
-					.thenComparing(link -> link.getId().toString()))
-				.map(link -> new ProbeLocation(zone.getId().toString(), link, zone.getCentroid()));
-		}
-
-		List<Link> links = zoneSystem.getLinksForZoneId(zone.getId());
-		if (links == null || links.isEmpty()) {
-			return Optional.empty();
-		}
-		return links.stream()
-			.filter(link -> network.getLinks().containsKey(link.getId()))
-			.filter(link -> link.getAllowedModes().contains(mode))
-			.min(Comparator
-				.comparingDouble((Link link) -> squaredDistance(link.getCoord(), zone.getCentroid()))
-			.thenComparing(link -> link.getId().toString()))
-			.map(link -> new ProbeLocation(zone.getId().toString(), link, zone.getCentroid()));
-	}
-
-	private Set<Id<Zone>> getZoneIdsWithStops(ZoneSystem zoneSystem) {
-		return stops.stream()
-			.map(stop -> zoneSystem.getZoneForLinkId(stop.getLinkId()))
-			.flatMap(Optional::stream)
-			.map(Zone::getId)
-			.collect(Collectors.toSet());
-	}
-
-	private List<Link> getStopLinksInZone(ZoneSystem zoneSystem, Zone zone) {
-		return stops.stream()
-			.filter(stop -> zoneSystem.getZoneForLinkId(stop.getLinkId())
-				.map(stopZone -> stopZone.getId().equals(zone.getId()))
-				.orElse(false))
-			.map(this::getLink)
-			.toList();
-	}
-
 	private void ensureOutputWriter() throws IOException {
 		if (outputWriter != null) {
 			return;
 		}
 		String filename = matsimServices.getControllerIO().getOutputFilename(outputFile);
 		outputWriter = IOUtils.getBufferedWriter(filename);
-		if (spatialResolution == DrtServiceQualityProbeParams.SpatialResolution.ZONE_TO_ZONE) {
-			outputWriter.write(String.join(delimiter, "time", "originZone", "originX", "originY", "destinationZone",
-				"destinationX", "destinationY", "waitTime", "directRideTime", "rideTimeWithDetour", "detourFactor"));
-		} else {
-			outputWriter.write(String.join(delimiter, "time", "originStop", "destinationStop", "waitTime", "directRideTime",
+		outputWriter.write(String.join(delimiter, "time", "originStop", "destinationStop", "waitTime", "directRideTime",
 			"rideTimeWithDetour", "detourFactor", "directRideDistance", "rideDistanceWithDetour", "distanceDetourFactor"));
-		}
 		outputWriter.newLine();
 	}
 
@@ -511,28 +384,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 				Double.toString(record.rideDistanceWithDetour),
 				Double.toString(record.distanceDetourFactor)));
 		outputWriter.newLine();
-	}
-
-	private void writeZoneRecord(ZoneServiceQualityRecord record) throws IOException {
-		outputWriter.write(String.join(delimiter,
-				Double.toString(record.time),
-				record.originZone.toString(),
-				Double.toString(record.originX),
-				Double.toString(record.originY),
-				record.destinationZone.toString(),
-				Double.toString(record.destinationX),
-				Double.toString(record.destinationY),
-				Double.toString(record.waitTime),
-				Double.toString(record.directRideTime),
-				Double.toString(record.rideTimeWithDetour),
-				Double.toString(record.detourFactor)));
-		outputWriter.newLine();
-	}
-
-	private static double squaredDistance(Coord first, Coord second) {
-		double dx = first.getX() - second.getX();
-		double dy = first.getY() - second.getY();
-		return dx * dx + dy * dy;
 	}
 
 	private static List<Double> parseProbeTimes(String probeTimes) {

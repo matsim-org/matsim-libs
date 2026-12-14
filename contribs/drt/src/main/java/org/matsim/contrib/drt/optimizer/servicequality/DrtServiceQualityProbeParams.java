@@ -10,8 +10,6 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	public static final String SET_NAME = "serviceQualityProbe";
 
-	public enum SpatialResolution {STOP_TO_STOP, ZONE_TO_ZONE}
-
 	public DrtServiceQualityProbeParams() {
 		super(SET_NAME);
 	}
@@ -20,8 +18,6 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 	private String serviceQualityProbeTimes = "";
 	private String serviceQualityProbeOutputFile = "drt_service_quality_probes.csv.gz";
 	private String serviceQualityProbeStopPairInputFiles = "";
-	private SpatialResolution serviceQualityProbeSpatialResolution = SpatialResolution.STOP_TO_STOP;
-	private double serviceQualityProbeZoneCellSize = Double.NaN;
 
 	@StringGetter("writeServiceQualityProbes")
 	public boolean isWriteServiceQualityProbes() { return writeServiceQualityProbes; }
@@ -46,18 +42,6 @@ public class DrtServiceQualityProbeParams extends ReflectiveConfigGroup {
 
 	@StringSetter("serviceQualityProbeStopPairInputFiles")
 	public void setServiceQualityProbeStopPairInputFiles(String value) { serviceQualityProbeStopPairInputFiles = value; }
-
-	@StringGetter("serviceQualityProbeSpatialResolution")
-	public SpatialResolution getServiceQualityProbeSpatialResolution() { return serviceQualityProbeSpatialResolution; }
-
-	@StringSetter("serviceQualityProbeSpatialResolution")
-	public void setServiceQualityProbeSpatialResolution(SpatialResolution value) { serviceQualityProbeSpatialResolution = value; }
-
-	@StringGetter("serviceQualityProbeZoneCellSize")
-	public double getServiceQualityProbeZoneCellSize() { return serviceQualityProbeZoneCellSize; }
-
-	@StringSetter("serviceQualityProbeZoneCellSize")
-	public void setServiceQualityProbeZoneCellSize(double value) { serviceQualityProbeZoneCellSize = value; }
 
 	public boolean isEnabled() {
 		return writeServiceQualityProbes && serviceQualityProbeTimes != null && !serviceQualityProbeTimes.isBlank();
