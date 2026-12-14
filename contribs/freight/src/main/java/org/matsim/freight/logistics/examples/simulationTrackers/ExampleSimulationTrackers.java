@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Random;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
@@ -47,12 +49,18 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
+/**
+ * Example that attaches a {@link LinearCostTracker} (and its event handlers) to a single-echelon
+ * collection LSP and reads back the computed cost function.
+ */
 /*package-private*/ class ExampleSimulationTrackers {
+
+  private static final Logger log = LogManager.getLogger(ExampleSimulationTrackers.class);
 
   /*package-private*/
   static LSP createLSPWithTracker(Scenario scenario) {
 
-    // The Carrier for the resource of the sole LogisticsSolutionElement of the LSP is created
+    // The Carrier for the resource of the sole LogisticChainElement of the LSP is created
     Id<Carrier> carrierId = Id.create("CollectionCarrier", Carrier.class);
     Id<VehicleType> vehicleTypeId = Id.create("CollectionCarrierVehicleType", VehicleType.class);
     VehicleType collectionVehType = VehicleUtils.createVehicleType(vehicleTypeId, TransportMode.car);
@@ -85,41 +93,41 @@ import org.matsim.vehicles.VehicleUtils;
             .setLocationLinkId(collectionLinkId)
             .build();
 
-    // The adapter is now inserted into the only LogisticsSolutionElement of the only
-    // LogisticsSolution of the LSP
+    // The adapter is now inserted into the only LogisticChainElement of the only
+    // LogisticChain of the LSP
     LogisticChainElement collectionElement =
         LSPUtils.LogisticChainElementBuilder.newInstance(
                 Id.create("CollectionElement", LogisticChainElement.class))
             .setResource(collectionResource)
             .build();
 
-    // The LogisticsSolutionElement is now inserted into the only LogisticsSolution of the LSP
-    Id<LogisticChain> collectionSolutionId = Id.create("CollectionSolution", LogisticChain.class);
-    LogisticChain collectionSolution =
-        LSPUtils.LogisticChainBuilder.newInstance(collectionSolutionId)
+    // The LogisticChainElement is now inserted into the only LogisticChain of the LSP
+    Id<LogisticChain> collectionChainId = Id.create("CollectionChain", LogisticChain.class);
+    LogisticChain collectionChain =
+        LSPUtils.LogisticChainBuilder.newInstance(collectionChainId)
             .addLogisticChainElement(collectionElement)
             .build();
 
-    // Create cost tracker and add it to solution
+    // Create cost tracker and add it to the chain
     LinearCostTracker tracker = new LinearCostTracker(0.2);
     tracker.getEventHandlers().add(new TourStartHandler(scenario));
     tracker.getEventHandlers().add(new CollectionServiceHandler(scenario));
     tracker.getEventHandlers().add(new DistanceAndTimeHandler(scenario));
-    collectionSolution.addSimulationTracker(tracker);
+    collectionChain.addSimulationTracker(tracker);
 
-    // The initial plan of the lsp is generated and the assigner and the solution from above are
+    // The initial plan of the lsp is generated and the assigner and the chain from above are
     // added
     LSPPlan collectionPlan = LSPUtils.createLSPPlan();
     InitialShipmentAssigner assigner =
         ResourceImplementationUtils.createSingleLogisticChainShipmentAssigner();
     collectionPlan.setInitialShipmentAssigner(assigner);
-    collectionPlan.addLogisticChain(collectionSolution);
+    collectionPlan.addLogisticChain(collectionChain);
 
     LSPUtils.LSPBuilder collectionLSPBuilder =
         LSPUtils.LSPBuilder.getInstance(Id.create("CollectionLSP", LSP.class));
     collectionLSPBuilder.setInitialPlan(collectionPlan);
 
-    // The exogenous list of Resources for the SolutionScheduler is compiled and the Scheduler is
+    // The exogenous list of Resources for the LogisticChainScheduler is compiled and the Scheduler is
     // added to the LSPBuilder
     ArrayList<LSPResource> resourcesList = new ArrayList<>();
     resourcesList.add(collectionResource);
@@ -160,6 +168,7 @@ import org.matsim.vehicles.VehicleUtils;
       TimeWindow startTimeWindow = TimeWindow.newInstance(0, (24 * 3600));
       builder.setStartTimeWindow(startTimeWindow);
       builder.setDeliveryServiceTime(capacityDemand * 60);
+      builder.setPickupServiceTime(capacityDemand * 60);
       shipmentList.add(builder.build());
     }
     return shipmentList;
@@ -197,8 +206,8 @@ import org.matsim.vehicles.VehicleUtils;
     config.controller().setLastIteration(0);
     config.controller().setOverwriteFileSetting(OverwriteFileSetting.overwriteExistingFiles);
     config.network().setInputFile(ExamplesUtils.getTestScenarioURL("logistics-2regions") + "2regions-network.xml");
-    // The VSP default settings are designed for person transport simulation. After talking to Kai,
-    // they will be set to WARN here. Kai MT may'23
+    // The VSP default settings are designed for person transport simulation, so the checking
+    // level is relaxed to WARN here.  (KMT may'23 after talking to Kai)
     controler
         .getConfig()
         .vspExperimental()
@@ -206,8 +215,8 @@ import org.matsim.vehicles.VehicleUtils;
     controler.run();
 
     // Retrieve cost info from lsp
-      for (LogisticChain solution : lsp.getSelectedPlan().getLogisticChains()) {
-      System.out.println(solution.getAttributes().getAttribute("cost_function"));
+      for (LogisticChain chain : lsp.getSelectedPlan().getLogisticChains()) {
+      log.info("cost_function: {}", chain.getAttributes().getAttribute("cost_function"));
     }
   }
 }

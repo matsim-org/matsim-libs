@@ -65,7 +65,10 @@ public class TimeDependentAccessEgressFacilityFinder implements AccessEgressFaci
 	}
 
 	@Override
-	public Facility findClosestStop(Facility facility) {
-		throw new UnsupportedOperationException("Not implemented yet");
+	public Optional<AccessEgressFacilityCandidates> findCandidates(RoutingRequest request) {
+		return timeWindows.stream()
+				.filter(timeWindow -> timeWindow.covers(request.getDepartureTime()))
+				.findFirst()
+				.flatMap(timeWindow -> timeWindow.delegate().findCandidates(request));
 	}
 }

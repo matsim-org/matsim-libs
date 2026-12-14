@@ -12,7 +12,7 @@
 	<name>vsp</name>
 
 	<properties>
-		<javafx.version>26.0.2</javafx.version>
+		<javafx.version>27.0.1.1</javafx.version>
 	</properties>
 
 	<repositories>
@@ -152,7 +152,7 @@
 		<dependency>
 			<groupId>org.apache.poi</groupId>
 			<artifactId>poi-ooxml</artifactId>
-			<version>5.5.1</version>
+			<version>6.0.1</version>
 			<exclusions>
 				<!-- needed to compile in IntelliJ with Eclipse compiler -->
 				<!-- see: https://bugs.eclipse.org/bugs/show_bug.cgi?id=536928 -->
@@ -191,7 +191,7 @@
 		<dependency>
 			<groupId>com.graphhopper</groupId>
 			<artifactId>graphhopper-core</artifactId>
-			<version>11.0</version>
+			<version>11.1</version>
 		</dependency>
 		<!-- Enforce version -->
 		<dependency>
@@ -206,6 +206,11 @@
 			<scope>test</scope>
 		</dependency>
 		<!-- Used undeclared dependencies -->
+		<dependency>
+			<groupId>org.matsim.contrib</groupId>
+			<artifactId>simwrapper</artifactId>
+			<version>${project.parent.version}</version>
+		</dependency>
 		<dependency>
 			<groupId>org.apache.commons</groupId>
 			<artifactId>commons-math</artifactId>
@@ -239,6 +244,7 @@
 		<dependency>
 			<groupId>com.google.inject</groupId>
 			<artifactId>guice</artifactId>
+			<classifier>classes</classifier>
 		</dependency>
 		<dependency>
 			<groupId>cadyts</groupId>
@@ -289,7 +295,7 @@
 		<dependency>
 			<groupId>com.graphhopper</groupId>
 			<artifactId>graphhopper-web-api</artifactId>
-			<version>11.0</version>
+			<version>11.1</version>
 		</dependency>
 		<dependency>
 			<groupId>org.locationtech.jts</groupId>

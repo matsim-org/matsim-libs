@@ -15,6 +15,7 @@ import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider.ChargerReq
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.ChargerSelector;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.LegBasedCandidate;
@@ -29,10 +30,11 @@ public class InnovationHelper {
     private final TimeInterpretation timeInterpretation;
     private final ChargingSlotFinder candidateFinder;
     private final ChargerReservability reservability;
+    private final ChargingTariffRegistry tariffRegistry;
 
     protected InnovationHelper(Plan plan, List<Activity> activities, Map<Activity, Double> startTimes,
             Map<Activity, Double> endTimes, TimeInterpretation timeInterpretation, ChargingSlotFinder candidateFinder,
-            ChargerReservability reservability) {
+            ChargerReservability reservability, ChargingTariffRegistry tariffRegistry) {
         this.plan = plan;
         this.activities = activities;
         this.startTimes = startTimes;
@@ -40,6 +42,7 @@ public class InnovationHelper {
         this.timeInterpretation = timeInterpretation;
         this.candidateFinder = candidateFinder;
         this.reservability = reservability;
+        this.tariffRegistry = tariffRegistry;
     }
 
     // INDEXING AND TIMING FUNCTIONALITY
@@ -150,31 +153,28 @@ public class InnovationHelper {
         return candidates;
     }
 
-    public boolean push(ActivityBasedCandidate candidate, ChargerSpecification charger, boolean withReservation) {
-        if (charger == null) {
+    public boolean push(ActivityBasedCandidate candidate, ChargerWithTariff selection, boolean withReservation) {
+        if (selection == null) {
             return false;
         }
 
         selectedActivityBased.add(candidate);
 
-        chargingPlan.addChargingActivity(
-                new ChargingPlanActivity(startActivityIndex(candidate), endActivityIndex(candidate),
-                        charger.getId(), withReservation));
+        chargingPlan.addChargingActivity(new ChargingPlanActivity(startActivityIndex(candidate), endActivityIndex(candidate),
+            selection.charger().getId(), selection.tariff().getId(), withReservation));
 
         return true;
     }
 
-    public boolean push(LegBasedCandidate candidate, double duration, ChargerSpecification charger,
-            boolean withReservation) {
-        if (charger == null) {
+    public boolean push(LegBasedCandidate candidate, double duration, ChargerWithTariff selection, boolean withReservation) {
+        if (selection == null) {
             return false;
         }
 
         selectedLegBased.add(candidate);
 
         chargingPlan.addChargingActivity(new ChargingPlanActivity(followingActivityIndex(candidate),
-                duration,
-                charger.getId(), withReservation));
+            duration, selection.charger().getId(), selection.tariff().getId(), withReservation));
 
         return true;
     }
@@ -185,7 +185,7 @@ public class InnovationHelper {
 
     // CHARGER SELECTION
 
-    public ChargerSpecification selectCharger(ActivityBasedCandidate slot, ChargerProvider chargerProvider,
+    public ChargerWithTariff selectCharger(ActivityBasedCandidate slot, ChargerProvider chargerProvider,
             ChargerSelector selector, boolean withReservation) {
         List<ChargerSpecification> chargers = new LinkedList<>(
                 chargerProvider.findChargers(plan.getPerson(), plan,
@@ -200,6 +200,10 @@ public class InnovationHelper {
             });
         }
 
+        chargers.removeIf(charger -> {
+            return tariffRegistry.getAvailableTariffs(plan.getPerson().getId(), charger.getId()).size() == 0;
+        });
+
         if (chargers.size() > 0) {
             return selector.select(slot, chargers);
         } else {
@@ -207,7 +211,7 @@ public class InnovationHelper {
         }
     }
 
-    public ChargerSpecification selectCharger(LegBasedCandidate slot, double duration, ChargerProvider chargerProvider,
+    public ChargerWithTariff selectCharger(LegBasedCandidate slot, double duration, ChargerProvider chargerProvider,
             ChargerSelector selector, boolean withReservation) {
         List<ChargerSpecification> chargers = new LinkedList<>(
                 chargerProvider.findChargers(plan.getPerson(), plan,
@@ -221,6 +225,10 @@ public class InnovationHelper {
                 return !reservability.isReservable(charger, startTime, endTime);
             });
         }
+
+        chargers.removeIf(charger -> {
+            return tariffRegistry.getAvailableTariffs(plan.getPerson().getId(), charger.getId()).size() == 0;
+        });
 
         if (chargers.size() > 0) {
             return selector.select(slot, duration, chargers);
@@ -251,7 +259,7 @@ public class InnovationHelper {
     }
 
     static public InnovationHelper build(Plan plan, TimeInterpretation timeInterpretation,
-            ChargingSlotFinder candidateFinder, ChargerReservability reservability) {
+            ChargingSlotFinder candidateFinder, ChargerReservability reservability, ChargingTariffRegistry tariffRegistry) {
         List<Activity> activities = TripStructureUtils.getActivities(plan.getPlanElements(),
                 StageActivityHandling.ExcludeStageActivities);
         Map<Activity, Double> startTimes = new HashMap<>();
@@ -282,6 +290,6 @@ public class InnovationHelper {
         }
 
         return new InnovationHelper(plan, activities, startTimes, endTimes, timeInterpretation, candidateFinder,
-                reservability);
+                reservability, tariffRegistry);
     }
 }

@@ -327,8 +327,28 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 			updateFastFlowAccumulation();
 		}
 
-		return flowcap_accumulate.getValue() > 0.0 || veh.getVehicle().getType()
-			.getPcuEquivalents() <= context.qsimConfig.getPcuThresholdForFlowCapacityEasing();
+		return flowcap_accumulate.getValue() > 0.0
+				       || veh.getVehicle().getType().getPcuEquivalents() <= context.qsimConfig.getPcuThresholdForFlowCapacityEasing();
+		// yyyy comments/thoughts (GregorR/Kai, dec'26):
+		// * recall that this is meant to allow, at small sample sizes, buses to obey their schedule.  Also see comment at the config param.
+		// * it works because, say at sample size 1%, buses have pcu=0.03 while cars remain at 1.
+		// * note that this is only relevant if buses are routed on the normal car network.
+		// * however, the dsim does not use flow cap factor, but sets cars to 100 and leaves buses at 3 ((well, would still work))
+		// * we now get real problems if we want to simulate the ride mode on the network , at pcu=0.  Which will now behave in a different way than the qsim.
+		// * clean way out seems to anchor this at the vehicle type, or the mode (vehicleTypesForCapacityEasing=... or modesForCapacityEasing=...)
+		// * however, currently "buses" run as "cars" through the network.  More precisely: The link is annotated with "pt".  The vehicle type says networkMode="pt".
+		//   HOWEVER, the networkMode of the route says "car"!?!?!?
+		// * so if this needs fixing, one should presumably approach it from the vehicleType or the mode.  The latter would
+		// have the advantage that it is "typed", i.e. (1) safer and (2) faster.  But it would be more tricky to clean up.
+
+		// TODO (quick fix): Make DefaultTransitDriverAgentFactory use TransportMode.pt instead of TransportMode.car.
+		// (It seems that the DSim does not use the factory when going from one partition to the next so that would also need to be fixed.)
+		//
+		// TODO (more systematic):
+		// * Make DefaultTransitDriverAgentFactory pick up the pt mode from ... hm ... the Umlauf has the vehicleId; one can look up the network mode of the vehicle in the scenario.
+		// Will probably have more ramifications than the quick fix above, but does not look terrible.
+		// (It seems that the DSim does not use the factory when going from one partition to the next so that would also need to be fixed.)
+
 	}
 
 	private void updateFastFlowAccumulation() {

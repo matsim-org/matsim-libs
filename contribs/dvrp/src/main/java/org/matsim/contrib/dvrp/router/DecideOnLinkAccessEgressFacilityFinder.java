@@ -22,14 +22,11 @@ package org.matsim.contrib.dvrp.router;
 
 import java.util.Optional;
 
-import com.google.common.base.Verify;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
-import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.dvrp.router.DvrpRoutingModule.AccessEgressFacilityFinder;
 import org.matsim.core.router.LinkWrapperFacility;
-import org.matsim.core.utils.geometry.CoordUtils;
 import org.matsim.core.router.RoutingRequest;
 import org.matsim.facilities.FacilitiesUtils;
 import org.matsim.facilities.Facility;
@@ -53,9 +50,11 @@ public class DecideOnLinkAccessEgressFacilityFinder implements AccessEgressFacil
 		return Optional.of(ImmutablePair.of(accessFacility, egressFacility));
 	}
 
+	/**
+	 * Door-to-door: the "stop" of a location is the link it is assigned to.
+	 */
 	@Override
 	public Facility findClosestStop(Facility facility) {
-		return new LinkWrapperFacility(
-			FacilitiesUtils.decideOnLink(facility, network));
+		return new LinkWrapperFacility(FacilitiesUtils.decideOnLink(facility, network));
 	}
 }

@@ -44,6 +44,7 @@ import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSe
 import org.matsim.contrib.drt.optimizer.insertion.DrtInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.extensive.ExtensiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.parallel.DrtParallelInserterParams;
+import org.matsim.contrib.drt.optimizer.servicequality.DrtServiceQualityProbeParams;
 import org.matsim.contrib.drt.optimizer.insertion.repeatedselective.RepeatedSelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.selective.SelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingParams;
@@ -291,7 +292,13 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	private DrtParallelInserterParams drtParallelInserterParams;
 
 	@Nullable
+	private DrtServiceQualityProbeParams drtServiceQualityProbeParams;
+
+	@Nullable
 	private DrtServiceRegimesParams serviceRegimesParams;
+
+	@Nullable
+	private DrtPickupDropoffRestrictionParams pickupDropoffRestrictionParams;
 
 	private ZoneSystemParams analysisZoneSystemParams;
 
@@ -350,6 +357,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			() -> drtParallelInserterParams,
 			params -> drtParallelInserterParams = (DrtParallelInserterParams)params);
 
+		addDefinition(DrtServiceQualityProbeParams.SET_NAME, DrtServiceQualityProbeParams::new,
+			() -> drtServiceQualityProbeParams,
+			params -> drtServiceQualityProbeParams = (DrtServiceQualityProbeParams) params);
+
 		// estimator (optional)
 		addDefinition(DrtEstimatorParams.SET_NAME, DrtEstimatorParams::new,
 			() -> drtEstimatorParams,
@@ -359,6 +370,11 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		addDefinition(DrtServiceRegimesParams.SET_NAME, DrtServiceRegimesParams::new,
 			() -> serviceRegimesParams,
 			params -> serviceRegimesParams = (DrtServiceRegimesParams) params);
+
+		// area in which the pickup and/or dropoff has to lie (optional)
+		addDefinition(DrtPickupDropoffRestrictionParams.SET_NAME, DrtPickupDropoffRestrictionParams::new,
+			() -> pickupDropoffRestrictionParams,
+			params -> pickupDropoffRestrictionParams = (DrtPickupDropoffRestrictionParams) params);
 
 		// load
 		addDefinition(DvrpLoadParams.SET_NAME, DvrpLoadParams::new,
@@ -420,6 +436,12 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 					"maxWaitTime must not be smaller than stopDuration");
 		}
 
+		boolean withStopCandidates = drtOptimizationConstraintsSets.stream()
+				.anyMatch(constraintsSet -> constraintsSet.getMaxStopCandidates() > 1);
+		// the walks to/from alternative stops are inserted as teleported legs (with the routed duration and distance)
+		Verify.verify(!withStopCandidates || !config.routing().getNetworkModes().contains(TransportMode.walk),
+				"maxStopCandidates > 1 requires a teleported walk mode (walk must not be a network mode)");
+
 		Verify.verify(getOperationalScheme() != OperationalScheme.stopbased || getTransitStopFile() != null,
 				"transitStopFile must not be null when operationalScheme is " + OperationalScheme.stopbased);
 
@@ -478,6 +500,11 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			Verify.verify(drtSpeedUpParams == null, "Simulation type is estimateAndTeleport, but drtSpeedUpParams is set. " +
 				"Please remove drtSpeedUpParams from the config, as these two functionalities are not compatible.");
 		}
+
+		if (drtServiceQualityProbeParams != null && drtServiceQualityProbeParams.isEnabled()) {
+			Verify.verify(!(drtInsertionSearchParams instanceof RepeatedSelectiveInsertionSearchParams),
+				"The side-effect-free DRT service quality probe is not supported with repeated-selective insertion search.");
+		}
 	}
 
 	@Override
@@ -507,6 +534,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		return Optional.ofNullable(drtParallelInserterParams);
 	}
 
+	public Optional<DrtServiceQualityProbeParams> getDrtServiceQualityProbeParams() {
+		return Optional.ofNullable(drtServiceQualityProbeParams);
+	}
+
 	public Optional<DrtFareParams> getDrtFareParams() {
 		return Optional.ofNullable(drtFareParams);
 	}
@@ -529,6 +560,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	public Optional<DrtServiceRegimesParams> getServiceRegimesParams() {
 		return Optional.ofNullable(serviceRegimesParams);
+	}
+
+	public Optional<DrtPickupDropoffRestrictionParams> getPickupDropoffRestrictionParams() {
+		return Optional.ofNullable(pickupDropoffRestrictionParams);
 	}
 
 	public DvrpLoadParams addOrGetLoadParams() {

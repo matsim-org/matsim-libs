@@ -28,11 +28,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEvent;
+import org.matsim.contrib.dvrp.router.RoutedStopCandidates;
+import org.matsim.contrib.dvrp.router.RoutedStopCandidates.Candidate;
 import org.matsim.contrib.drt.passenger.events.DrtRequestSubmittedEventHandler;
 import org.matsim.contrib.drt.schedule.DefaultDrtStopTask;
 import org.matsim.contrib.drt.schedule.DrtDriveTask;
@@ -66,6 +69,11 @@ public class DrtEventsReadersTest {
 	private final List<Event> drtEvents = List.of(
 			// We do not expect the events reader to construct the DvrpLoad attribute. So we pass null here and just keep the serialized format and the load type id.
 			new DrtRequestSubmittedEvent(0, mode, request, List.of(person), link1, link2, 111, 222, 0.0, 412.0, 512.0, 555, null, "1"),//
+			// with stop candidates (stop selection, preferred stop first); no alternative dropoff stops
+			new DrtRequestSubmittedEvent(5, mode, request, List.of(person), link1, link2, 111, 222, 0.0, 412.0, 512.0, 555,
+					null, "1", new RoutedStopCandidates(
+					List.of(new Candidate(link1, new Coord(10, 20), 12.5, 10.4), new Candidate(link2, new Coord(30, 40), 140.0, 116.7)),
+					List.of(new Candidate(link2, new Coord(50, 60), 30.0, 25.0)))),//
 			taskStarted(10, DrtDriveTask.TYPE, 0, link1),//
 			taskEnded(30, DefaultDrtStopTask.TYPE, 1, link2), //
 			taskStarted(50, DrtStayTask.TYPE, 2, link1),//
