@@ -51,6 +51,7 @@ import org.matsim.contrib.ev.strategic.scoring.ScoringTracker;
 import org.matsim.contrib.ev.strategic.scoring.StrategicChargingScoringFunction;
 import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
 import org.matsim.contrib.ev.strategic.tariff.ChargingTariffsModule;
+import org.matsim.contrib.ev.strategic.v2g.V2GModule;
 import org.matsim.contrib.ev.withinday.ChargingSlotFactory;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
@@ -163,6 +164,7 @@ public class StrategicChargingModule extends AbstractModule {
 
 		bind(ChargingSlotFactory.class).to(StrategicChargingSlotFactory.class);
 
+		install(new V2GModule());
 	}
 
 	@Provides

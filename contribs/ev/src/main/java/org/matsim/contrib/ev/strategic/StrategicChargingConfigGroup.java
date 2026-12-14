@@ -9,6 +9,7 @@ import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.RandomCharg
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters;
 import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTariffParameters;
 import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
+import org.matsim.contrib.ev.strategic.v2g.V2GOperatorParameters;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ReflectiveConfigGroup.Parameter;
 import org.matsim.core.config.groups.QSimConfigGroup;
@@ -67,6 +68,8 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 		addMultiDefinition(ConfigBasedChargingTariffParameters.SET_NAME, //
 			ConfigBasedChargingTariffParameters::new);
 
+		addMultiDefinition(V2GOperatorParameters.SET_NAME, //
+			V2GOperatorParameters::new);
 	}
 
 	private ChargingPlanScoringParameters scoring;

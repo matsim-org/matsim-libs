@@ -7,7 +7,7 @@ https://github.com/matsim-org/matsim-libs/pull/3635 introduced two major package
 - *Strategic electric vehicle charging (SEVC)* provides high-level functionality for simulating rich charging behavior of agents. It adds a second replanning layer (with dedicated *charging plans*) on top of MATSim's standard replanning, which optimizes charging decisions (when, where, ...) in an evolutionary way. Charging plans are scored like regular MATSim plans, reacting to zero SoC events, minimum reached SoCs, charging costs, and other components. The package provides rich functionality to analyze in detail the scoring components, define access rules (subscriptions) between persons and chargers, and detailed tariffs for chargers. 
 
 See the [SEVC guide](src/main/java/org/matsim/contrib/ev/strategic/README.md) for
-configuration, tariffs, and extension APIs.
+configuration, tariffs, power strategies, and managed V2G setup.
 
 ### Power and energy conventions
 
@@ -34,6 +34,8 @@ to the charging plug power; `0` disables feeding. For example, inside a charger'
 ```
 
 `DefaultChargerPower` applies this limit to received energy each charging tick.
+`V2GOperator` also respects it when planning and dispatching, together with the
+vehicle power limit and the operator's aggregate feeding limit.
 
 ### Vehicle feeding power
 
@@ -50,9 +52,9 @@ If absent, feeding retains the legacy approximation based on the vehicle's
 `calcChargingPower(charger)`, including any charging-curve and charging-plug limits.
 An explicit attribute replaces that approximation and can exceed charging power.
 The effective export power is the minimum of the vehicle capability and the
-charger's `feedingPlugPower_W`, with any additional infrastructure limits still
-applying. Min/max dispatch and the common charging execution logic enforce these
-limits, including for custom/replay strategies.
+charger's `feedingPlugPower_W`, with any additional infrastructure/operator limits
+still applying. Min/max dispatch, V2G planning/recovery/dispatch and the common
+charging execution logic enforce these limits, including for custom/replay strategies.
 
 ### WEVC: Within-day electric vehicle charging
 
@@ -95,8 +97,8 @@ tariff metadata, including tariff updates from online alternatives. Directly
 constructing a default slot bypasses this metadata handling.
 
 Both `WithinDayEvEngine` and `DistributedWithinDayEvEngine` use the configured
-strategy provider. Myopic and daily smart charging, tariff recovery, overnight
-and whole-day sessions have integration coverage under QSim and single-node,
+strategy provider. Smart charging, managed V2G, tariff recovery, overnight and
+whole-day sessions have integration coverage under QSim and single-node,
 two-partition DSim. Multi-node/MPI parity remains unverified.
 
 #### Events
@@ -154,7 +156,8 @@ Charging costs are defined through tariffs: globally through a uniform tariff,
 per charger through tariff data, or through named tariffs in configuration.
 Tariff availability is separate from charger access. The chosen tariff is stored
 with the charging opportunity and can be updated by an online alternative.
-See the [SEVC tariff guide](src/main/java/org/matsim/contrib/ev/strategic/README.md).
+Daily and myopic power strategies can also delegate a session to a managed
+tariff's dispatch service. See the [SEVC tariff and power-strategy guide](src/main/java/org/matsim/contrib/ev/strategic/README.md).
 
 #### Scoring
 
