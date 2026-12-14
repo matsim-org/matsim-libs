@@ -69,7 +69,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Estimates stop-to-stop DRT service quality from the current optimizer state without scheduling the requests.
+ * Estimates stop-to-stop or link-to-link DRT service quality from the current optimizer state without scheduling the requests.
  */
 class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListener {
 	private static final Logger LOG = LogManager.getLogger(DrtServiceQualityProbe.class);
@@ -109,7 +109,7 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 	private record StopPair(DrtStopFacility origin, DrtStopFacility destination) {
 	}
 
-	private record ProbeRequest(DrtRequest request, double directRideDistance) {
+	private record ProbeRequest(DrtRequest request, double directRideTime, double directRideDistance) {
 	}
 
 	DrtServiceQualityProbe(MatsimServices matsimServices, String mode, DrtStopNetwork stopNetwork, Network network,
@@ -144,10 +144,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		this.outputFile = params.getServiceQualityProbeOutputFile();
 	}
 
-	boolean isEnabled() {
-		return !probeTimes.isEmpty();
-	}
-
 	@Override
 	public void doSimStep(double time) {
 		if (matsimServices.getIterationNumber() != matsimServices.getConfig().controller().getLastIteration()) {
@@ -168,22 +164,6 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 
 	@Override
 	public void setInternalInterface(InternalInterface internalInterface) {
-	}
-
-	boolean isDue(double now) {
-		return matsimServices.getIterationNumber() == matsimServices.getConfig().controller().getLastIteration()
-			&& nextProbeTimeIndex < probeTimes.size()
-			&& now >= probeTimes.get(nextProbeTimeIndex);
-	}
-
-	void probeIfDue(double now, Map<Id<DvrpVehicle>, VehicleEntry> vehicleEntries) {
-		if (matsimServices.getIterationNumber() != matsimServices.getConfig().controller().getLastIteration()) {
-			return;
-		}
-		while (nextProbeTimeIndex < probeTimes.size() && now >= probeTimes.get(nextProbeTimeIndex)) {
-			double probeTime = probeTimes.get(nextProbeTimeIndex++);
-			probe(probeTime, vehicleEntries);
-		}
 	}
 
 	@Override
@@ -253,7 +233,7 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		Collection<VehicleEntry> filteredFleet = requestFleetFilter.filter(request, vehicleEntries, time);
 		Optional<InsertionWithDetourData> insertion = insertionSearch.findBestInsertion(request, filteredFleet);
 		if (insertion.isEmpty()) {
-			return new Estimate(Double.NaN, request.getUnsharedRideTime(), Double.NaN, Double.NaN,
+			return new Estimate(Double.NaN, probeRequest.directRideTime, Double.NaN, Double.NaN,
 				probeRequest.directRideDistance, Double.NaN, Double.NaN);
 		}
 
@@ -261,9 +241,9 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 		double dropoffTime = insertion.get().detourTimeInfo.dropoffDetourInfo.requestDropoffTime;
 		double waitTime = pickupTime - request.getEarliestStartTime();
 		double rideTimeWithDetour = dropoffTime - pickupTime;
-		double detourFactor = rideTimeWithDetour / request.getUnsharedRideTime();
+		double detourFactor = rideTimeWithDetour / probeRequest.directRideTime;
 		double rideDistanceWithDetour = calculateRideDistanceWithDetour(insertion.get(), pickupTime);
-		return new Estimate(waitTime, request.getUnsharedRideTime(), rideTimeWithDetour, detourFactor,
+		return new Estimate(waitTime, probeRequest.directRideTime, rideTimeWithDetour, detourFactor,
 			probeRequest.directRideDistance, rideDistanceWithDetour, rideDistanceWithDetour / probeRequest.directRideDistance);
 	}
 
@@ -288,9 +268,8 @@ class DrtServiceQualityProbe implements MobsimEngine, MobsimBeforeCleanupListene
 			.constraints(constraints)
 			.submissionTime(time)
 			.load(load)
-			.unsharedRideTime(directRideTime)
 			.build();
-		return new ProbeRequest(request, directRideDistance);
+		return new ProbeRequest(request, directRideTime, directRideDistance);
 	}
 
 	private double calculateRideDistanceWithDetour(InsertionWithDetourData insertionWithDetourData, double departureTime) {

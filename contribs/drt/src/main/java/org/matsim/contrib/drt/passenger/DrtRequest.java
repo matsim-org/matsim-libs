@@ -48,8 +48,6 @@ public class DrtRequest implements PassengerRequest {
 	private final Link toLink;
 	private final DvrpLoad load;
 
-	private final double unsharedRideTime;
-
 	private final DrtRouteConstraints constraints;
 
 	private final double earliestStartTime;
@@ -70,7 +68,6 @@ public class DrtRequest implements PassengerRequest {
 		fromLink = builder.fromLink;
 		toLink = builder.toLink;
 		this.load = builder.load;
-		this.unsharedRideTime = builder.unsharedRideTime;
 		this.stopCandidates = builder.stopCandidates;
 	}
 
@@ -89,7 +86,6 @@ public class DrtRequest implements PassengerRequest {
 		builder.earliestDepartureTime = copy.earliestStartTime;
 		builder.constraints = copy.constraints;
 		builder.load = copy.load;
-		builder.unsharedRideTime = copy.unsharedRideTime;
 		builder.stopCandidates = copy.stopCandidates;
 		return builder;
 	}
@@ -147,10 +143,6 @@ public class DrtRequest implements PassengerRequest {
 		return this.load;
 	}
 
-	public double getUnsharedRideTime() {
-		return this.unsharedRideTime;
-	}
-
 	/**
 	 * @return alternative pickup/dropoff stops the passenger accepts, if any
 	 */
@@ -188,8 +180,6 @@ public class DrtRequest implements PassengerRequest {
 		private Link toLink;
 		private DvrpLoad load;
 		private RequestStopCandidates stopCandidates;
-
-		private double unsharedRideTime;
 
 		private Builder() {
 		}
@@ -241,11 +231,6 @@ public class DrtRequest implements PassengerRequest {
 
 		public Builder load(DvrpLoad load) {
 			this.load = load;
-			return this;
-		}
-
-		public Builder unsharedRideTime(double unsharedRideTime) {
-			this.unsharedRideTime = unsharedRideTime;
 			return this;
 		}
 

@@ -294,7 +294,7 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Nullable
 	private DrtServiceQualityProbeParams drtServiceQualityProbeParams;
 
-  @Nullable
+	@Nullable
 	private DrtServiceRegimesParams serviceRegimesParams;
 
 	@Nullable

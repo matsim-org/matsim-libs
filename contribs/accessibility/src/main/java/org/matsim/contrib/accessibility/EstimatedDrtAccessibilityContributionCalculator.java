@@ -4,7 +4,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.locationtech.jts.util.Assert;
 import org.matsim.api.core.v01.*;
-import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
@@ -52,7 +51,6 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	private final Scenario scenario;
 	private final ScoringConfigGroup scoringConfigGroup;
 	private final QueriedStopPairRecorder queriedStopPairRecorder;
-	private final RejectionStats rejectionStats;
 	private Network subNetwork;
 	private final double betaDrtTT_h;
 	private final double betaDrtDist_m;
@@ -73,20 +71,17 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 	EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
 			TripRouter tripRouter, DrtEstimator drtEstimator, Path queriedStopPairsOutputFile) {
 		this(mode, scenario, stopFinder, tripRouter, drtEstimator,
-			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile, scenario.getConfig().global().getDefaultDelimiter()),
-			new RejectionStats());
+			queriedStopPairsOutputFile == null ? null : new QueriedStopPairRecorder(queriedStopPairsOutputFile, scenario.getConfig().global().getDefaultDelimiter()));
 	}
 
 	private EstimatedDrtAccessibilityContributionCalculator(String mode, Scenario scenario, DvrpRoutingModule.AccessEgressFacilityFinder stopFinder,
-			TripRouter tripRouter, DrtEstimator drtEstimator, QueriedStopPairRecorder queriedStopPairRecorder,
-			RejectionStats rejectionStats) {
+			TripRouter tripRouter, DrtEstimator drtEstimator, QueriedStopPairRecorder queriedStopPairRecorder) {
 
 		this.mode = mode;
 
 		this.scenario = scenario;
 		this.scoringConfigGroup = scenario.getConfig().scoring();
 		this.queriedStopPairRecorder = queriedStopPairRecorder;
-		this.rejectionStats = rejectionStats;
 		this.tripRouter = tripRouter;
 		this.stopFinder = stopFinder;
 		this.drtEstimator = drtEstimator;
@@ -202,9 +197,6 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 			DrtEstimator.Estimate estimate = sameStop
 				? new DrtEstimator.Estimate(0, 0, 0, 0)
 				: drtEstimator.estimate(drtRoute, OptionalTime.defined(departureTime));
-			if (!sameStop) {
-				rejectionStats.record(nearestStopAccess.getLinkId(), nearestStopEgress.getLinkId(), estimate.rejectionRate() == 1);
-			}
 			double waitTime_s = estimate.waitingTime();
 			double rideTime_s = estimate.rideTime();
 
@@ -272,7 +264,7 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 		LOG.info("Creating another EstimatedDrtAccessibilityContributionCalculator object.");
 		EstimatedDrtAccessibilityContributionCalculator estimatedDrtAccessibilityContributionCalculator =
 			new EstimatedDrtAccessibilityContributionCalculator(this.mode, this.scenario, this.stopFinder, this.tripRouter,
-				this.drtEstimator, this.queriedStopPairRecorder, this.rejectionStats);
+				this.drtEstimator, this.queriedStopPairRecorder);
 		estimatedDrtAccessibilityContributionCalculator.subNetwork = this.subNetwork;
 //		estimatedDrtAccessibilityContributionCalculator.aggregatedMeasurePoints = this.aggregatedMeasurePoints;
 		estimatedDrtAccessibilityContributionCalculator.aggregatedOpportunities = this.aggregatedOpportunities;
@@ -366,41 +358,8 @@ final class EstimatedDrtAccessibilityContributionCalculator implements Accessibi
 
 	@Override
 	public void finish() {
-		rejectionStats.log(mode);
 		if (queriedStopPairRecorder != null) {
 			queriedStopPairRecorder.write();
-		}
-	}
-
-	/**
-	 * Counts DRT estimates that came back as rejected (rejectionRate == 1), e.g. probe rows where no vehicle was found.
-	 * Those trips fall back to direct walk, so a high share means the accessibility is mostly walk-based. Shared across duplicates.
-	 */
-	private static final class RejectionStats {
-		private final LongAdder estimates = new LongAdder();
-		private final LongAdder rejectedEstimates = new LongAdder();
-		private final Set<String> linkPairs = ConcurrentHashMap.newKeySet();
-		private final Set<String> rejectedLinkPairs = ConcurrentHashMap.newKeySet();
-
-		private void record(Id<Link> fromLinkId, Id<Link> toLinkId, boolean rejected) {
-			String pair = fromLinkId + "->" + toLinkId;
-			estimates.increment();
-			linkPairs.add(pair);
-			if (rejected) {
-				rejectedEstimates.increment();
-				rejectedLinkPairs.add(pair);
-			}
-		}
-
-		private void log(String mode) {
-			long total = estimates.sum();
-			if (total == 0) {
-				return;
-			}
-			long rejected = rejectedEstimates.sum();
-			LOG.info("DRT accessibility for mode {}: {} of {} DRT estimates were rejected ({} %), covering {} of {} unique link pairs; "
-					+ "rejected trips are evaluated as direct walk.", mode, rejected, total, String.format("%.1f", 100.0 * rejected / total),
-				rejectedLinkPairs.size(), linkPairs.size());
 		}
 	}
 
