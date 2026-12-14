@@ -46,6 +46,8 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	private final LeastCostPathCalculatorFactory routerFactory;
 	private final Config config;
 	private final OutputDirectoryHierarchy controllerIO;
+	/** The missing car input is the same in every iteration, so it is warned about once per run. */
+	private boolean warnedMissingInput;
 
 	@Inject
 	PtStatsControllerListener(PtStatsCollector collector, Network network, Map<String, TravelTime> travelTimes,
@@ -62,6 +64,11 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	@Override
 	public void notifyIterationEnds(IterationEndsEvent event) {
 		long start = System.nanoTime();
+		String missingInput = CarDirectDistance.missingInput(carNetwork, travelTimes.get(TransportMode.car));
+		if (missingInput != null && !warnedMissingInput) {
+			CarDirectDistance.warnMissingInput(missingInput);
+			warnedMissingInput = true;
+		}
 		PtStatsData data = collector.getData();
 		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, network, carNetwork, travelTimes.get(TransportMode.car),
 			routerFactory, config.travelTimeCalculator().getTraveltimeBinSize());

@@ -67,6 +67,22 @@ class CarDirectDistanceTest {
 	}
 
 	@Test
+	void missingInput_namesWhatIsMissing() {
+		Network carNetwork = CarDirectDistance.carNetwork(network);
+
+		assertThat(CarDirectDistance.missingInput(carNetwork, new FreeSpeedTravelTime())).isNull();
+		assertThat(CarDirectDistance.missingInput(carNetwork, null)).isEqualTo("travel time");
+		assertThat(CarDirectDistance.missingInput(NetworkUtils.createNetwork(), new FreeSpeedTravelTime())).isEqualTo("network");
+	}
+
+	@Test
+	void forTrips_withoutCarTravelTime_isNaN() {
+		var distance = CarDirectDistance.forTrips(network, CarDirectDistance.carNetwork(network), null, new SpeedyALTFactory(), 900);
+
+		assertThat(distance.applyAsDouble(null)).isNaN();
+	}
+
+	@Test
 	void sameLink_isZero() {
 		assertThat(directDistance.distance(Id.createLinkId("01"), Id.createLinkId("01"), 0)).isZero();
 	}

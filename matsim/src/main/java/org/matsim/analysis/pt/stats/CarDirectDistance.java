@@ -87,15 +87,27 @@ public final class CarDirectDistance {
 		return carNetwork;
 	}
 
+	/** What is missing to route the direct distance ("travel time" or "network"), or null if nothing. */
+	@Nullable
+	static String missingInput(Network carNetwork, @Nullable TravelTime carTravelTime) {
+		if (carTravelTime == null) {
+			return "travel time";
+		}
+		return carNetwork.getLinks().isEmpty() ? "network" : null;
+	}
+
+	/** Logs a warning that the direct distance is NaN; callers that run every iteration call it once per run. */
+	static void warnMissingInput(String missingInput) {
+		log.warn("No car {} to route the direct distance of PT trips on; directDistance_m_mean and l_det are NaN", missingInput);
+	}
+
 	/**
-	 * Direct distance of completed trips, or NaN for every trip (logged as an error) if there is no car travel time or no car
-	 * network to route on.
+	 * Direct distance of completed trips, or NaN for every trip if there is no car travel time or no car network to route on
+	 * ({@link #missingInput}; the caller logs it).
 	 */
 	static ToDoubleFunction<PtTripRecord> forTrips(Network network, Network carNetwork, @Nullable TravelTime carTravelTime,
 												   LeastCostPathCalculatorFactory routerFactory, double timeBinSize) {
-		if (carTravelTime == null || carNetwork.getLinks().isEmpty()) {
-			log.error("No car {} to route the direct distance of PT trips on; directDistance_m_mean and l_det are NaN",
-				carTravelTime == null ? "travel time" : "network");
+		if (missingInput(carNetwork, carTravelTime) != null) {
 			return trip -> Double.NaN;
 		}
 		CarDirectDistance directDistance = new CarDirectDistance(network, carNetwork, carTravelTime, routerFactory, timeBinSize);
