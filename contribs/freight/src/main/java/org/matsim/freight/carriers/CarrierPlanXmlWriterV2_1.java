@@ -162,10 +162,10 @@ import org.matsim.vehicles.VehicleType;
 				createTuple(FROM, s.getPickupLinkId().toString()),
 				createTuple(TO, s.getDeliveryLinkId().toString()),
 				createTuple(SIZE, s.getCapacityDemand()),
-				createTuple(EARLIEST_PICKUP_START, getTime(s.getPickupStartingTimeWindow().getStart())),
-				createTuple(LATEST_PICKUP_START, getTime(s.getPickupStartingTimeWindow().getEnd())),
-				createTuple(EARLIEST_DELIVERY_START, getTime(s.getDeliveryStartingTimeWindow().getStart())),
-				createTuple(LATEST_DELIVERY_START, getTime(s.getDeliveryStartingTimeWindow().getEnd())),
+				createTuple(EARLIEST_START_PICKUP, getTime(s.getPickupStartingTimeWindow().getStart())),
+				createTuple(LATEST_START_PICKUP, getTime(s.getPickupStartingTimeWindow().getEnd())),
+				createTuple(EARLIEST_START_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getStart())),
+				createTuple(LATEST_START_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getEnd())),
 				createTuple(PICKUP_SERVICE_TIME, getTime(s.getPickupDuration())),
 				createTuple(DELIVERY_SERVICE_TIME, getTime(s.getDeliveryDuration()))), closeElement, lineBreak
 		);

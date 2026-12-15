@@ -147,21 +147,21 @@ class CarrierPlanXmlParserV2_1 extends MatsimXmlParser {
 				int size = getInt(sizeString);
 				CarrierShipment.Builder shipmentBuilder = CarrierShipment.Builder.newInstance(id, Id.create(from, Link.class), Id.create(to, Link.class), size);
 
-				String earliestPickupStart = atts.getValue(EARLIEST_PICKUP_START);
-				if (earliestPickupStart == null) earliestPickupStart = atts.getValue(START_PICKUP);
-				String latestPickupStart = atts.getValue(LATEST_PICKUP_START);
-				if (latestPickupStart == null) latestPickupStart = atts.getValue(END_PICKUP);
-				String earliestDeliveryStart = atts.getValue(EARLIEST_DELIVERY_START);
-				if (earliestDeliveryStart == null) earliestDeliveryStart = atts.getValue(START_DELIVERY);
-				String latestDeliveryStart = atts.getValue(LATEST_DELIVERY_START);
-				if (latestDeliveryStart == null) latestDeliveryStart = atts.getValue(END_DELIVERY);
+				String earliestStartPickup = atts.getValue(EARLIEST_START_PICKUP);
+				if (earliestStartPickup == null) earliestStartPickup = atts.getValue(START_PICKUP);
+				String latestStartPickup = atts.getValue(LATEST_START_PICKUP);
+				if (latestStartPickup == null) latestStartPickup = atts.getValue(END_PICKUP);
+				String earliestStartDelivery = atts.getValue(EARLIEST_START_DELIVERY);
+				if (earliestStartDelivery == null) earliestStartDelivery = atts.getValue(START_DELIVERY);
+				String latestStartDelivery = atts.getValue(LATEST_START_DELIVERY);
+				if (latestStartDelivery == null) latestStartDelivery = atts.getValue(END_DELIVERY);
 				String pickupServiceTime = atts.getValue("pickupServiceTime");
 				String deliveryServiceTime = atts.getValue("deliveryServiceTime");
 
-				if (earliestPickupStart != null && latestPickupStart != null)
-					shipmentBuilder.setPickupStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestPickupStart), parseTimeToDouble(latestPickupStart)));
-				if (earliestDeliveryStart != null && latestDeliveryStart != null)
-					shipmentBuilder.setDeliveryStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestDeliveryStart), parseTimeToDouble(latestDeliveryStart)));
+				if (earliestStartPickup != null && latestStartPickup != null)
+					shipmentBuilder.setPickupStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestStartPickup), parseTimeToDouble(latestStartPickup)));
+				if (earliestStartDelivery != null && latestStartDelivery != null)
+					shipmentBuilder.setDeliveryStartingTimeWindow(TimeWindow.newInstance(parseTimeToDouble(earliestStartDelivery), parseTimeToDouble(latestStartDelivery)));
 				if (pickupServiceTime != null)
 					shipmentBuilder.setPickupDuration(parseTimeToDouble(pickupServiceTime));
 				if (deliveryServiceTime != null)
