@@ -50,7 +50,7 @@ import java.util.function.Function;
 public final class CarrierSplitter {
 
 	private static final Logger log = LogManager.getLogger(CarrierSplitter.class);
-	//TODO vielelicht kann man die Jobs per Split carrier ja anhand des Widerstandes ermitteln
+	//TODO vielleicht kann man die Jobs per Split carrier ja anhand des Widerstandes ermitteln
 	private CarrierSplitter() {
 	}
 

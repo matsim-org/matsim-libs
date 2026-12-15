@@ -126,7 +126,7 @@ public class FreightCarriersConfigGroup extends ReflectiveConfigGroup {
      * @param vehicleRoutingAlgorithmFile {@value #VEHICLE_ROUTING_ALGORITHM_DESC}
      */
     @StringSetter(VEHICLE_ROUTING_ALGORITHM)
-    public void setVehicleRoutingAlgorithmFileFile(String vehicleRoutingAlgorithmFile) {
+    public void setVehicleRoutingAlgorithmFile(String vehicleRoutingAlgorithmFile) {
         this.vehicleRoutingAlgorithmFile = vehicleRoutingAlgorithmFile;
     }
 

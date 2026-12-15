@@ -136,7 +136,7 @@ public class CarrierPlanXmlWriterV2_1Test {
 	}
 
 	@Test
-	void test_whenReadingToursOfPlan1_SpritScoreIsCorrect(){
+	void test_whenReadingToursOfPlan1_jspritScoreIsCorrect(){
 		List<CarrierPlan> plans = new ArrayList<>(testCarrier.getPlans());
 		CarrierPlan plan1 = plans.getFirst();
 		plan1.getAttributes().getAttribute("jspritScore");
