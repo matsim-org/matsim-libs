@@ -83,19 +83,8 @@ public class NetworkBasedTransportCostsTest {
 		builder.addVehicleTypeSpecificCosts(TYPE_2, 20.0, 0.0, 4.0);
 		NetworkBasedTransportCosts c = builder.build();
 
-		Vehicle vehicle1 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type1 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type1.getMaxVelocity()).thenReturn(5.0);
-		when(type1.getTypeId()).thenReturn(TYPE_1);
-		when(vehicle1.getType()).thenReturn(type1);
-		when(vehicle1.getId()).thenReturn("vehicle1");
-
-		Vehicle vehicle2 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type2 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type2.getMaxVelocity()).thenReturn(5.0);
-		when(type2.getTypeId()).thenReturn(TYPE_2);
-		when(vehicle2.getType()).thenReturn(type2);
-		when(vehicle2.getId()).thenReturn("vehicle2");
+		Vehicle vehicle1 = mockVehicle("vehicle1", TYPE_1);
+		Vehicle vehicle2 = mockVehicle("vehicle2", TYPE_2);
 
 		Assertions.assertEquals(20000.0, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle1), 0.01);
 		Assertions.assertEquals(40000.0, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
@@ -115,13 +104,6 @@ public class NetworkBasedTransportCostsTest {
 		builder.addVehicleTypeSpecificCosts(TYPE_1, 10.0, 0.0, 2.0);
 		builder.addVehicleTypeSpecificCosts(TYPE_2, 20.0, 0.0, 4.0);
 		NetworkBasedTransportCosts c = builder.build();
-
-		Vehicle vehicle2 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type2 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type2.getMaxVelocity()).thenReturn(5.0);
-		when(type2.getTypeId()).thenReturn("typeNotKnown");
-		when(vehicle2.getType()).thenReturn(type2);
-		when(vehicle2.getId()).thenReturn("vehicle2");
 
 		try{
 			c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2);
@@ -174,6 +156,7 @@ public class NetworkBasedTransportCostsTest {
 		Assertions.assertEquals(40000.0, networkBasedTransportCosts.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
 		Assertions.assertEquals(20000.0, networkBasedTransportCosts.getDistance(Location.newInstance("6"), Location.newInstance("21"), 0.0, vehicle1), 0.01);
 		Assertions.assertEquals(20000.0, networkBasedTransportCosts.getDistance(Location.newInstance("6"), Location.newInstance("21"), 0.0, vehicle2), 0.01);
+		Vehicle vehicle = mockVehicle("vehicle2", "typeNotKnown");
 	}
 
 	@Test
@@ -243,19 +226,8 @@ public class NetworkBasedTransportCostsTest {
 		builder.setRoadPricingScheme(scheme);
 		NetworkBasedTransportCosts c = builder.build();
 
-		Vehicle vehicle1 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type1 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type1.getMaxVelocity()).thenReturn(5.0);
-		when(type1.getTypeId()).thenReturn(TYPE_1);
-		when(vehicle1.getType()).thenReturn(type1);
-		when(vehicle1.getId()).thenReturn("vehicle1");
-
-		Vehicle vehicle2 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type2 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type2.getMaxVelocity()).thenReturn(5.0);
-		when(type2.getTypeId()).thenReturn(TYPE_2);
-		when(vehicle2.getType()).thenReturn(type2);
-		when(vehicle2.getId()).thenReturn("vehicle2");
+		Vehicle vehicle1 = mockVehicle("vehicle1", TYPE_1);
+		Vehicle vehicle2 = mockVehicle("vehicle2", TYPE_2);
 
 		//vehicle1: includes toll
 		Assertions.assertEquals(20099.99, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle1), 0.01);
@@ -392,19 +364,8 @@ public class NetworkBasedTransportCostsTest {
 		builder.setRoadPricingScheme(rpSchemeWTollFactor); //add the rpCalculator to activate the tolling.
 		NetworkBasedTransportCosts c = builder.build();
 
-		Vehicle vehicle1 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type1 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type1.getMaxVelocity()).thenReturn(5.0);
-		when(type1.getTypeId()).thenReturn(TYPE_1);
-		when(vehicle1.getType()).thenReturn(type1);
-		when(vehicle1.getId()).thenReturn("vehicle1");
-
-		Vehicle vehicle2 = mock(Vehicle.class);
-		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type2 = mock( com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class );
-		when(type2.getMaxVelocity()).thenReturn(5.0);
-		when(type2.getTypeId()).thenReturn(TYPE_2);
-		when(vehicle2.getType()).thenReturn(type2);
-		when(vehicle2.getId()).thenReturn("vehicle2");
+		Vehicle vehicle1 = mockVehicle("vehicle1", TYPE_1);
+		Vehicle vehicle2 = mockVehicle("vehicle2", TYPE_2);
 
 		//vehicle1: includes toll of 99.99 for entering the final link
 		Assertions.assertEquals(20099.99, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle1), 0.01);
@@ -413,6 +374,19 @@ public class NetworkBasedTransportCostsTest {
 		//vehicle 2: includes toll of 49.995 (50% of 99.99) for entering the final link
 		Assertions.assertEquals(40049.995, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
 		Assertions.assertEquals(20000.0, c.getDistance(Location.newInstance("6"), Location.newInstance("21"), 0.0, vehicle2), 0.01);
+
+	/**
+	 * Creates a jsprit vehicle mock with the given ID, type ID, and a maximum speed of 5 m/s.
+	 */
+	private static Vehicle mockVehicle(String vehicleId, String typeId) {
+		Vehicle vehicle = mock(Vehicle.class);
+		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type = mock(com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class);
+		when(type.getMaxVelocity()).thenReturn(5.0);
+		when(type.getTypeId()).thenReturn(typeId);
+		when(vehicle.getType()).thenReturn(type);
+		when(vehicle.getId()).thenReturn(vehicleId);
+		return vehicle;
+	}
 	}
 
 }
