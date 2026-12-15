@@ -282,13 +282,8 @@ replaced by `ChargingTariff` and `ChargingTariffSource`. Built-in sources coexis
 | --- | --- |
 | Uniform | Add a `uniform_tariff` parameter set to `strategic_charging`; tariff ID `uniform`. Available globally when configured. |
 | Attribute-based | Set JSON tariff data on a charger with `AttributeBasedChargingTariff.setTariff(charger, data)`; attribute `sevc:tariff`, tariff ID `attribute_based`. |
-| Config-based | Add a `tariff` parameter set with a unique `tariffName`; assign it using `StrategicChargingUtils.addTariff(charger, name)`. Optional tariff subscriptions restrict eligible persons. |
+| Config-based | Add a `tariff` parameter set with a unique `tariffName`; assign it using `StrategicChargingUtils.addTariff(charger, name)` (attribute `sevc:tariffs`). Optional tariff subscriptions restrict eligible persons. |
 | Managed V2G | Configure operators in `v2g`; tariffs `v2g:<operatorId>` are available to enrolled member/charger pairs. |
-
-**Compatibility note:** the current config-based implementation spells its
-charger attribute `sevc:tarrifs`, not `sevc:tariffs`. Prefer the helper above rather
-than writing the raw key. This is an implementation typo, not a recommended new
-naming convention; it has not been renamed here.
 
 Uniform/config-based parameters include `chargingPrice_kWh`, `costPerUse`,
 `costPerDuration_min`, `costPerBlockingDuration_min`, `blockingDuration_min` (free
@@ -343,6 +338,8 @@ Additional attributes:
 - `sevc:analysisTypes` (*String*, comma-separated, optional): categories for charger analysis; set with `StrategicChargingUtils.addAnalysisType(...)`.
 
 - `sevc:tariff`: attribute-based JSON tariff data; use `AttributeBasedChargingTariff.setTariff(...)`.
+
+- `sevc:tariffs` (*String*, comma-separated, optional): config-based tariff names; use `StrategicChargingUtils.addTariff(...)`.
 
 - `sevc:v2gOperator`: V2G operator membership; distinct from analysis categories and normal charger access.
 

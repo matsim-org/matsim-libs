@@ -306,7 +306,7 @@ public class StrategicChargingModule extends AbstractModule {
 
 	@Provides
 	@Singleton
-	StrategicChargingScoringFunction.Factory provideStrategicChargingScoringFunctiony(Scenario scenario,
+	StrategicChargingScoringFunction.Factory provideStrategicChargingScoringFunction(Scenario scenario,
 	                                                                                  WithinDayEvConfigGroup withinDayConfig, StrategicChargingConfigGroup chargingConfig,
 	                                                                                  ChargingPlanScoring chargingScoring) {
 		CharyparNagelScoringFunctionFactory delegate = new CharyparNagelScoringFunctionFactory(scenario);
@@ -353,7 +353,7 @@ public class StrategicChargingModule extends AbstractModule {
 
 	@Provides
 	@Singleton
-	PersonSocWriter providPersonSocWriter(Population population, OutputDirectoryHierarchy outputDirectoryHierarchy,
+	PersonSocWriter providePersonSocWriter(Population population, OutputDirectoryHierarchy outputDirectoryHierarchy,
 	                                      ControllerConfigGroup controllerConfig) {
 		return new PersonSocWriter(population, outputDirectoryHierarchy, controllerConfig.getCompressionType());
 	}
