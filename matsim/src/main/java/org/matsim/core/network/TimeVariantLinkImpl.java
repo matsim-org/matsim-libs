@@ -28,6 +28,13 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.*;
 
 /**
+ * A link whose freespeed, flow capacity and number of lanes change over time through {@link NetworkChangeEvent}s.
+ *
+ * <p>The time-dependent getters are read on hot paths (routing, QSim) from many threads. They therefore do not lock:
+ * each attribute publishes its values as an immutable snapshot. Only applying or clearing events and the
+ * recalculation that follows them are synchronized. The recalculation is lazy, so that registering many events one by
+ * one does not recompute the attribute after every single event.
+ *
  * @author laemmel
  * @author illenberger
  *
@@ -147,12 +154,10 @@ import org.matsim.api.core.v01.network.*;
 	 * @return the freespeed at time <tt>time</tt>.
 	 */
 	@Override
-	public synchronized double getFreespeed(final double time) {
-
+	public double getFreespeed(final double time) {
 		if (variableFreespeed.isRecalcRequired()) {
-			recalcFreespeed();
+			recalcFreespeedIfRequired();
 		}
-
 		return variableFreespeed.getValue(time);
 	}
 
@@ -173,12 +178,10 @@ import org.matsim.api.core.v01.network.*;
 	 * @return the flow capacity at time <tt>time</tt>.
 	 */
 	@Override
-	public synchronized double getFlowCapacityPerSec(final double time) {
-
+	public double getFlowCapacityPerSec(final double time) {
 		if (variableFlowCapacity.isRecalcRequired()) {
-			recalcFlowCapacity();
+			recalcFlowCapacityIfRequired();
 		}
-
 		return variableFlowCapacity.getValue(time);
 	}
 
@@ -197,8 +200,15 @@ import org.matsim.api.core.v01.network.*;
 	 * @return the capacity per network's capperiod timestep
 	 */
 	@Override
-	public synchronized double getCapacity(final double time) {
+	public double getCapacity(final double time) {
 		return getFlowCapacityPerSec(time) * getCapacityPeriod();
+	}
+
+	private synchronized void recalcFlowCapacityIfRequired() {
+		// checked again under the lock: another thread may have recalculated in the meantime
+		if (variableFlowCapacity.isRecalcRequired()) {
+			recalcFlowCapacity();
+		}
 	}
 
 	private synchronized void recalcFlowCapacity() {
@@ -219,11 +229,10 @@ import org.matsim.api.core.v01.network.*;
 	 * encode the (min) width of the link to calculate the flow capacity - [GL] 13may08
 	 */
 	@Override
-	public synchronized double getNumberOfLanes(final double time) {
+	public double getNumberOfLanes(final double time) {
 		if (variableLanes.isRecalcRequired()) {
-			recalcLanes();
+			recalcLanesIfRequired();
 		}
-
 		return variableLanes.getValue(time);
 	}
 
@@ -234,8 +243,20 @@ import org.matsim.api.core.v01.network.*;
 	}
 
 
+	private synchronized void recalcFreespeedIfRequired() {
+		if (variableFreespeed.isRecalcRequired()) {
+			recalcFreespeed();
+		}
+	}
+
 	private synchronized void recalcFreespeed() {
 		variableFreespeed.recalc(changeEvents, TimeVariantAttribute.FREESPEED_GETTER, this.getFreespeed() );
+	}
+
+	private synchronized void recalcLanesIfRequired() {
+		if (variableLanes.isRecalcRequired()) {
+			recalcLanes();
+		}
 	}
 
 	private synchronized void recalcLanes() {

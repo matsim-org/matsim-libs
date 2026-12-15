@@ -25,6 +25,14 @@ import java.util.NavigableMap;
 import org.matsim.core.network.NetworkChangeEvent.ChangeValue;
 
 
+/**
+ * A link attribute whose value changes over time.
+ *
+ * <p>Thread safety: {@link #getValue(double)} and {@link #isRecalcRequired()} may be called concurrently from many
+ * threads without locking. The other methods modify the attribute and must be synchronized externally (by the owning
+ * link). Implementations must publish recalculated values atomically, so that a concurrent reader sees either the old
+ * or the new values, never a mix.
+ */
 public interface TimeVariantAttribute
 {
 	interface ChangeValueGetter {
