@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.matsim.contrib.drt.extension.companions.DrtCompanionParams;
+import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams;
 import org.matsim.contrib.drt.extension.insertion.spatialFilter.DrtSpatialRequestFleetFilterParams;
 import org.matsim.contrib.drt.extension.operations.DrtOperationsParams;
 import org.matsim.contrib.drt.extension.preemptive_rejection.PreemptiveRejectionParams;
@@ -30,6 +31,7 @@ import org.matsim.contrib.drt.extension.services.services.params.DrtServicesPara
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSet;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSetImpl;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
+import org.matsim.core.config.Config;
 
 import jakarta.annotation.Nullable;
 
@@ -54,6 +56,9 @@ public class DrtWithExtensionsConfigGroup extends DrtConfigGroup {
 
 	@Nullable
 	private PreemptiveRejectionParams preemptiveRejectionParams;
+
+	@Nullable
+	private FlexibleTransitParams flexibleTransitParams;
 
 	public DrtWithExtensionsConfigGroup() {
 		this(DrtOptimizationConstraintsSetImpl::new);
@@ -80,6 +85,19 @@ public class DrtWithExtensionsConfigGroup extends DrtConfigGroup {
 		// Optional
 		addDefinition(PreemptiveRejectionParams.SET_NAME, PreemptiveRejectionParams::new, 
 			() -> preemptiveRejectionParams, params -> preemptiveRejectionParams = (PreemptiveRejectionParams) params);
+
+		// Optional: makes this mode a flexible transit service
+		addDefinition(FlexibleTransitParams.SET_NAME, FlexibleTransitParams::new,
+			() -> flexibleTransitParams, params -> flexibleTransitParams = (FlexibleTransitParams) params);
+	}
+
+	@Override
+	protected void checkConsistency(Config config) {
+		super.checkConsistency(config);
+		if (flexibleTransitParams != null && getOperationalScheme() == OperationalScheme.door2door) {
+			throw new IllegalArgumentException("drt mode " + getMode() + ": " + FlexibleTransitParams.SET_NAME
+				+ " needs operationalScheme stopbased or serviceAreaBased, not door2door");
+		}
 	}
 
 	public Optional<DrtCompanionParams> getDrtCompanionParams() {
@@ -100,5 +118,10 @@ public class DrtWithExtensionsConfigGroup extends DrtConfigGroup {
 
 	public Optional<PreemptiveRejectionParams> getPreemptiveRejectionParams() {
 		return Optional.ofNullable(preemptiveRejectionParams);
+	}
+
+	/** Present if this mode is a flexible transit service. */
+	public Optional<FlexibleTransitParams> getFlexibleTransitParams() {
+		return Optional.ofNullable(flexibleTransitParams);
 	}
 }
