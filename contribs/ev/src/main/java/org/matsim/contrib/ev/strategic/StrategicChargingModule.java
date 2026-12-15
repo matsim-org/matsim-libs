@@ -173,14 +173,9 @@ public class StrategicChargingModule extends AbstractModule {
 
 	@Provides
 	@Singleton
-	ChargingPlansConverter provideChargingPlansConverter(Map<String, PowerStrategy> strategies) {
-		Map<String, Class<? extends PowerInformation>> types = new HashMap<>();
-
-		for (var entry : strategies.entrySet()) {
-			types.put(entry.getKey(), entry.getValue().getInformationType());
-		}
-
-		return new ChargingPlansConverter(types);
+	ChargingPlansConverter provideChargingPlansConverter(
+			Map<String, Class<? extends PowerInformation>> powerInformationTypes) {
+		return new ChargingPlansConverter(powerInformationTypes);
 	}
 
 	@Provides
