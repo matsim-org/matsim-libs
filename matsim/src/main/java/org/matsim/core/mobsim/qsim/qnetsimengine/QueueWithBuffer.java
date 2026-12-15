@@ -438,12 +438,18 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 				// yyyyyy this should possibly be getFreespeed(now). But if that's the case, then maxFlowFromFdiag would
 				// also have to be re-computed with each freespeed change. kai, feb'18
 
-				/* The max flow from the fundamental diagram is in vehicles of the full population per second, (veh/m) / (s/m) = veh/s. It is
+				/* The max flow from the fundamental diagram is in vehicles per second, (veh/m) / (s/m) = veh/s. It is
 				* scaled with the flow capacity factor like the flow and storage capacities, so that a sample behaves like the full population.
-				* DSim gets the same by scaling the pce of the vehicles instead. Without the scaling, the inflow capacity of a 10 % sample
-				* allowed 10 times the flow of the fundamental diagram and practically never limited the flow.
-				* This was done in #3770 and reverted in #3845, because the car mode share of the Berlin scenario went down a lot. Then, the
-				* inflow capacity was not refilled while a link was inactive (#5239), which became much more frequent with the scaling. */
+				* DSim gets the same by scaling the pce of the vehicles instead.
+				*
+				* Before dec'26, there was no scaling of the inflow capacity. That meant, a 10 % sample allowed 10 times the flow of the
+				* fundamental diagram and practically never limited the flow. This was done in #3770 and reverted in #3845, because the car mode share
+				* of the Berlin scenario went down a lot. This is probably, because the inflow capacity hasn't been refilled correctly in special cases
+				* (see https://github.com/matsim-org/matsim-libs/issues/5239).
+				*
+				* Since the DSim handles inflow capacity according to the physics, we fix both the scaling and refill here.
+				* This leads to similar results as the DSim. paul, dec'26.
+				*/
 				final double maxFlowFromFdiag = (context.qsimConfig.getFlowCapFactor() * this.effectiveNumberOfLanes/context.effectiveCellSize)
 					/ ( 1./(HOLE_SPEED_KM_H/3.6) + 1/this.qLinkInternalInterface.getFreespeed() ) ;
 				final double minimumNumberOfLanesFromFdiag = this.flowCapacityPerTimeStep * context.effectiveCellSize * ( 1./(HOLE_SPEED_KM_H/3.6) + 1/this.qLinkInternalInterface.getFreespeed() );

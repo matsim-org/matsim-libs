@@ -111,7 +111,6 @@ class DSimQSimInflowCapacityTest {
 
 	/**
 	 * S is 10 m long. A truck departs at midnight and a car 10 minutes or 2 hours later. The truck leaves S with a negative inflow capacity.
-	 * On main, qsim lets the car enter S only after the stuck time, at 631 or 7231.
 	 */
 	@ParameterizedTest(name = "{0}, car departs at {1}")
 	@MethodSource("truckThenCarArguments")
@@ -128,8 +127,7 @@ class DSimQSimInflowCapacityTest {
 	}
 
 	/**
-	 * S is 3 m long. 8 cars depart, one every 10 minutes. Even a car consumes more inflow capacity than S refills while the car is on it,
-	 * so the deficit adds up from car to car. On main, qsim lets cars 5 to 8 enter S only after the stuck time, at departure + 31.
+	 * S is 3 m long. 8 cars depart, one every 10 minutes. Even a car consumes more inflow capacity than S refills while the car is on it.
 	 */
 	@ParameterizedTest
 	@EnumSource(Mobsim.class)
