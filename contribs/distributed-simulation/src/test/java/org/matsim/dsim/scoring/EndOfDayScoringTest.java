@@ -7,14 +7,20 @@ import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.events.*;
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.api.experimental.events.TeleportationArrivalEvent;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.events.EventsUtils;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.router.TripStructureUtils;
+import org.matsim.core.scoring.EventsToScore;
 import org.matsim.core.scoring.NewScoreAssigner;
 import org.matsim.core.scoring.ScoringFunction;
 import org.matsim.core.scoring.ScoringFunctionFactory;
+import org.matsim.core.scoring.functions.CharyparNagelScoringFunctionFactory;
+import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.dsim.simulation.IterationInformation;
 import org.matsim.facilities.ActivityFacility;
 
@@ -116,6 +122,102 @@ class EndOfDayScoringTest {
 		assertEquals(-10, scoringFunction.money);
 		assertTrue(scoringFunction.isFinished);
 		assertEquals(List.of(personId), assigned);
+	}
+
+	@Test
+	void completeDayScoresAsInTheQSim() {
+		var home = Id.createLinkId("home");
+		var work = Id.createLinkId("work");
+		assertScoresAsInTheQSim(List.of(
+			new ActivityEndEvent(8 * 3600, PERSON, home, null, "home", null),
+			new PersonDepartureEvent(8 * 3600, PERSON, home, "walk", "walk"),
+			new TeleportationArrivalEvent(8 * 3600 + 600, PERSON, 800, "walk"),
+			new PersonArrivalEvent(8 * 3600 + 600, PERSON, work, "walk"),
+			new ActivityStartEvent(8 * 3600 + 600, PERSON, work, null, "work", null),
+			new ActivityEndEvent(16 * 3600, PERSON, work, null, "work", null),
+			new PersonDepartureEvent(16 * 3600, PERSON, work, "walk", "walk"),
+			new TeleportationArrivalEvent(16 * 3600 + 600, PERSON, 800, "walk"),
+			new PersonArrivalEvent(16 * 3600 + 600, PERSON, home, "walk"),
+			new ActivityStartEvent(16 * 3600 + 600, PERSON, home, null, "home", null)
+		));
+	}
+
+	/**
+	 * The legs and stage activities of the trip the agent did not complete are scored, the leg it is stuck in is not.
+	 */
+	@Test
+	void stuckInATripScoresAsInTheQSim() {
+		var home = Id.createLinkId("home");
+		var parking = Id.createLinkId("parking");
+		assertScoresAsInTheQSim(List.of(
+			new ActivityEndEvent(8 * 3600, PERSON, home, null, "home", null),
+			new PersonDepartureEvent(8 * 3600, PERSON, home, "walk", "car"),
+			new TeleportationArrivalEvent(8 * 3600 + 600, PERSON, 800, "walk"),
+			new PersonArrivalEvent(8 * 3600 + 600, PERSON, parking, "walk"),
+			new ActivityStartEvent(8 * 3600 + 600, PERSON, parking, null, "car interaction", null),
+			new ActivityEndEvent(8 * 3600 + 600, PERSON, parking, null, "car interaction", null),
+			new PersonDepartureEvent(8 * 3600 + 600, PERSON, parking, "car", "car"),
+			new PersonStuckEvent(36 * 3600, PERSON, parking, "car")
+		));
+	}
+
+	/**
+	 * An agent that is in an activity with an end time when the simulation ends is stuck; the activity is scored like the last one of a day.
+	 */
+	@Test
+	void stuckInAnActivityScoresAsInTheQSim() {
+		var home = Id.createLinkId("home");
+		var work = Id.createLinkId("work");
+		assertScoresAsInTheQSim(List.of(
+			new ActivityEndEvent(8 * 3600, PERSON, home, null, "home", null),
+			new PersonDepartureEvent(8 * 3600, PERSON, home, "walk", "walk"),
+			new TeleportationArrivalEvent(8 * 3600 + 600, PERSON, 800, "walk"),
+			new PersonArrivalEvent(8 * 3600 + 600, PERSON, work, "walk"),
+			new ActivityStartEvent(8 * 3600 + 600, PERSON, work, null, "work", null),
+			new PersonStuckEvent(36 * 3600, PERSON, work, null)
+		));
+	}
+
+	// created per test: the id caches may be reset between test classes
+	private final Id<Person> PERSON = Id.createPersonId("p1");
+
+	/**
+	 * Scores the events once with the events-based scoring of the QSim and once through the backpack, as the DSim does.
+	 */
+	private void assertScoresAsInTheQSim(List<Event> events) {
+		var config = ConfigUtils.createConfig();
+		config.scoring().addActivityParams(new ScoringConfigGroup.ActivityParams("home").setTypicalDuration(12 * 3600));
+		config.scoring().addActivityParams(new ScoringConfigGroup.ActivityParams("work").setTypicalDuration(8 * 3600));
+		config.scoring().addActivityParams(new ScoringConfigGroup.ActivityParams("car interaction").setScoringThisActivityAtAll(false));
+		var scenario = ScenarioUtils.createScenario(config);
+		scenario.getPopulation().addPerson(scenario.getPopulation().getFactory().createPerson(PERSON));
+		var scoringFunctionFactory = new CharyparNagelScoringFunctionFactory(scenario);
+
+		var eventsManager = EventsUtils.createEventsManager();
+		var eventsToScore = EventsToScore.createWithoutScoreUpdating(scenario, scoringFunctionFactory, eventsManager);
+		eventsToScore.beginIteration(0, false);
+		eventsManager.initProcessing();
+		events.forEach(eventsManager::processEvent);
+		eventsManager.finishProcessing();
+		eventsToScore.finish();
+		double qsim = eventsToScore.getAgentScore(PERSON);
+
+		Map<String, BackpackRouteProvider> providers = Map.of(
+			TransportMode.walk, new BackpackGenericRouteProvider(),
+			TransportMode.car, new BackpackGenericRouteProvider());
+		var backpack = new Backpack(PERSON, 0, providers);
+		backpack.backpackPlan().startWithActivity(PopulationUtils.createActivityFromLinkId("home", Id.createLinkId("home")));
+		for (var e : events) {
+			backpack.backpackPlan().handleEvent(e);
+			if (Backpack.isRelevantForScoring(e)) {
+				backpack.addSpecialScoringEvent(e);
+			}
+		}
+		var dsim = new double[1];
+		new EndOfDayScoring(scenario.getPopulation(), scoringFunctionFactory, (_, sf, _) -> dsim[0] = sf.getScore(), new IterationInformation())
+			.score(backpack.finish());
+
+		assertEquals(qsim, dsim[0], 1e-9);
 	}
 
 	private static class TestScoringFunction implements ScoringFunction {

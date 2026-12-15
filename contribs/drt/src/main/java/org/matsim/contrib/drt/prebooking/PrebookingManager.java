@@ -12,8 +12,8 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.*;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
-import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
+import org.matsim.contrib.drt.passenger.DrtRequestCreator;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
 import org.matsim.contrib.drt.prebooking.unscheduler.RequestUnscheduler;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.optimizer.Request;
@@ -72,7 +72,10 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 							 EventsManager eventsManager, RequestUnscheduler unscheduler, boolean abortRejectedPrebookings) {
 		this.network = network;
 		this.mode = mode;
-		this.requestCreator = requestCreator;
+		// stop candidates are part of the request and its submitted event, which only the DrtRequestCreator supports
+		Preconditions.checkArgument(requestCreator instanceof DrtRequestCreator,
+				"Prebooking requires a DrtRequestCreator, got %s", requestCreator.getClass().getName());
+		this.requestCreator = (DrtRequestCreator)requestCreator;
 		this.optimizer = optimizer;
 		this.requestAttribute = PREBOOKED_REQUEST_PREFIX + ":" + mode;
 		this.requestValidator = requestValidator;
@@ -153,7 +156,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 	// Booking functionality
 
-	private final PassengerRequestCreator requestCreator;
+	private final DrtRequestCreator requestCreator;
 	private final PassengerRequestValidator requestValidator;
 
 	// collects new bookings that need to be submitted
@@ -177,16 +180,14 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		List<Route> routes = personsLegs.stream().map(PersonLeg::leg).map(Leg::getRoute).toList();
 		Route representativeRoute = routes.get(0);
-		PassengerRequest request = requestCreator.createRequest(requestId, personIds, routes,
-			getLink(representativeRoute.getStartLinkId()), getLink(representativeRoute.getEndLinkId()), earliestDepartureTime,
-			now);
+		Link fromLink = getLink(representativeRoute.getStartLinkId());
+		Link toLink = getLink(representativeRoute.getEndLinkId());
 
-		Optional<DrtStopCandidates> stopCandidates = request instanceof DrtRequest ?
-				pendingStopChoices.stopCandidates(personsLegs, routes) :
-				Optional.empty();
-		if (stopCandidates.isPresent()) {
-			request = DrtRequest.newBuilder((DrtRequest)request).stopCandidates(stopCandidates.get()).build();
-		}
+		// the stop candidates are part of the request, so they are determined before it is created and reported in its
+		// submitted event
+		Optional<RequestStopCandidates> stopCandidates = pendingStopChoices.stopCandidates(personsLegs, routes);
+		PassengerRequest request = requestCreator.createRequest(requestId, personIds, routes, fromLink, toLink,
+				earliestDepartureTime, now, stopCandidates.orElse(null));
 
 		Set<String> violations = requestValidator.validateRequest(request);
 

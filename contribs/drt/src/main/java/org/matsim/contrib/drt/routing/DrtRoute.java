@@ -243,6 +243,25 @@ public class DrtRoute extends AbstractRoute implements StopCandidatesRoute {
 			return new RoutedStopCandidates(access.stream().map(CandidateDescription::toCandidate).toList(),
 					egress.stream().map(CandidateDescription::toCandidate).toList());
 		}
+
+		/**
+		 * @return the candidates as JSON, in the same form as in the route description (e.g. for events)
+		 */
+		public static String toJson(RoutedStopCandidates candidates) {
+			try {
+				return OBJECT_MAPPER.writeValueAsString(of(candidates));
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+		}
+
+		public static RoutedStopCandidates fromJson(String json) {
+			try {
+				return OBJECT_MAPPER.readValue(json, StopCandidatesDescription.class).toStopCandidates();
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+		}
 	}
 
 	public record CandidateDescription(@JsonProperty("link") String link, @JsonProperty("x") double x,

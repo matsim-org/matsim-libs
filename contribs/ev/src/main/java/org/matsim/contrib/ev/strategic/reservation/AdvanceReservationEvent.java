@@ -8,6 +8,7 @@ import org.matsim.api.core.v01.events.HasPersonId;
 import org.matsim.api.core.v01.events.HasVehicleId;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.ev.infrastructure.Charger;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 import org.matsim.vehicles.Vehicle;
 
 public class AdvanceReservationEvent extends Event implements HasPersonId, HasVehicleId {
@@ -16,6 +17,7 @@ public class AdvanceReservationEvent extends Event implements HasPersonId, HasVe
 	private final Id<Person> personId;
 	private final Id<Vehicle> vehicleId;
 	private final Id<Charger> chargerId;
+	private final Id<ChargingTariff> tariffId;
 
 	private double startTime;
 	private double endTime;
@@ -23,12 +25,13 @@ public class AdvanceReservationEvent extends Event implements HasPersonId, HasVe
 	private boolean successful;
 
 	public AdvanceReservationEvent(double time, Id<Person> personId, Id<Vehicle> vehicleId, Id<Charger> chargerId,
-			double startTime, double endTime, boolean successful) {
+			Id<ChargingTariff> tariffId, double startTime, double endTime, boolean successful) {
 		super(time);
 
 		this.personId = personId;
 		this.vehicleId = vehicleId;
 		this.chargerId = chargerId;
+		this.tariffId = tariffId;
 		this.startTime = startTime;
 		this.endTime = endTime;
 		this.successful = successful;
@@ -53,6 +56,10 @@ public class AdvanceReservationEvent extends Event implements HasPersonId, HasVe
 		return chargerId;
 	}
 
+	public Id<ChargingTariff> getTariffId() {
+		return tariffId;
+	}
+
 	public double getStartTime() {
 		return startTime;
 	}
@@ -70,6 +77,7 @@ public class AdvanceReservationEvent extends Event implements HasPersonId, HasVe
 		Map<String, String> attributes = super.getAttributes();
 
 		attributes.put("charger", chargerId.toString());
+		attributes.put("tariff", tariffId.toString());
 		attributes.put("startTime", String.valueOf(startTime));
 		attributes.put("endTime", String.valueOf(endTime));
 		attributes.put("successful", String.valueOf(successful));

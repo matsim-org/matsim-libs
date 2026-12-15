@@ -166,6 +166,7 @@ public class ClosestAccessEgressFacilityFinder implements AccessEgressFacilityFi
 				facility.getLinkId().toString();
 	}
 
+	@Override
 	public Facility findClosestStop(Facility facility) {
 		return findClosestStop(facility, defaultMaxDistance);
 	}

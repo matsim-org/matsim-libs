@@ -268,7 +268,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	}
 
 	/**
-	 * Calculates disutilites including toll.
+	 * Calculates disutilities including toll.
 	 *
 	 * @author stefan
 	 *

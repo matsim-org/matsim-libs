@@ -104,7 +104,7 @@ public class NetworkBasedTransportCostsTest {
 	}
 
 	@Test
-	void test_whenVehicleTypeNotKnow_throwException(){
+	void test_whenVehicleTypeNotKnown_throwException(){
 		Config config = ConfigUtils.createConfig();
 		Scenario scenario = ScenarioUtils.createScenario(config);
 		String NETWORK_FILENAME = utils.getClassInputDirectory() + "network.xml";
