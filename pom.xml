@@ -257,7 +257,7 @@
 			<dependency>
 				<groupId>org.glassfish.jaxb</groupId>
 				<artifactId>jaxb-bom</artifactId>
-				<version>4.0.9</version>
+				<version>4.0.10</version>
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
@@ -453,7 +453,7 @@
 			<dependency>
 				<groupId>io.github.classgraph</groupId>
 				<artifactId>classgraph</artifactId>
-				<version>4.8.198</version>
+				<version>4.8.201</version>
 			</dependency>
 			<dependency>
 				<groupId>org.apache.fory</groupId>
