@@ -47,7 +47,7 @@ Unknown `sevc:powerStrategy` values fail during innovation. Separately,
 `ignoreMissingPowerStrategy` controls execution of a stored plan whose strategy
 is no longer installed: by default it falls back to `default`; set it to `false`
 to fail instead. Custom strategies can be registered with
-`PowerStrategiesModule.bindPowerStrategy(binder, name)`.
+`PowerStrategiesModule.bindPowerStrategy(binder, name, informationType)`.
 
 ## Daily/myopic planning with managed V2G sessions
 
