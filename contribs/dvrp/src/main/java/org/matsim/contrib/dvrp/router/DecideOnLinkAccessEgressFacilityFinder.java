@@ -49,4 +49,12 @@ public class DecideOnLinkAccessEgressFacilityFinder implements AccessEgressFacil
 				FacilitiesUtils.decideOnLink(request.getToFacility(), network));
 		return Optional.of(ImmutablePair.of(accessFacility, egressFacility));
 	}
+
+	/**
+	 * Door-to-door: the "stop" of a location is the link it is assigned to.
+	 */
+	@Override
+	public Facility findClosestStop(Facility facility) {
+		return new LinkWrapperFacility(FacilitiesUtils.decideOnLink(facility, network));
+	}
 }

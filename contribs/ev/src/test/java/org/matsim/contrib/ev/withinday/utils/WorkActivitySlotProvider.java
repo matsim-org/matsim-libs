@@ -14,6 +14,7 @@ import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
+import org.matsim.contrib.ev.withinday.DefaultActivityBasedChargingSlot;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
@@ -44,7 +45,7 @@ public class WorkActivitySlotProvider implements ChargingSlotProvider {
 		for (ActivityBasedCandidate candidate : finder.findActivityBased(person, plan)) {
 			if (candidate.startActivity().getType().startsWith("work")
 					|| candidate.endActivity().getType().startsWith("work")) {
-				slots.add(new ChargingSlot(candidate.startActivity(), candidate.endActivity(), null, 0.0, charger));
+				slots.add(new DefaultActivityBasedChargingSlot(candidate.startActivity(), candidate.endActivity(), charger));
 			}
 		}
 

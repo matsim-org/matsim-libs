@@ -11,6 +11,7 @@ import org.matsim.contrib.ev.reservation.DistributedChargerReservationManager;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
 import org.matsim.contrib.ev.withinday.WithinDayEvEngine;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -42,6 +43,7 @@ public class StrategicChargingReservationEngine
 		double reservationTime,
 		Id<Person> personId,
 		Id<org.matsim.contrib.ev.infrastructure.Charger> chargerId,
+		Id<ChargingTariff> tariffId,
 		Id<Vehicle> vehicleId,
 		double startTime,
 		double endTime
@@ -119,7 +121,7 @@ public class StrategicChargingReservationEngine
 					var now = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
 					boolean successful = reservation.isPresent();
 					eventsManager.processEvent(new AdvanceReservationEvent(now, advance.personId(),
-						advance.vehicleId(), advance.chargerId(), advance.startTime(), advance.endTime(),
+						advance.vehicleId(), advance.chargerId(), advance.tariffId(), advance.startTime(), advance.endTime(),
 						successful));
 				});
 		}
@@ -207,7 +209,7 @@ public class StrategicChargingReservationEngine
 			double endTime = timeTracker.getTime().orElse(Double.POSITIVE_INFINITY);
 
 			if (element instanceof Activity activity) {
-				if (TripStructureUtils.isStageActivityType(activity.getType())) {
+				if (!TripStructureUtils.isStageActivityType(activity.getType())) {
 					startTimes.add(startTime);
 					endTimes.add(endTime);
 				}
@@ -225,14 +227,14 @@ public class StrategicChargingReservationEngine
 				double reservationTime = startTime - reservationSlack;
 
 				enqueue(new AdvanceReservation(reservationTime, person.getId(),
-					activity.getChargerId(), vehicleId, startTime, endTime));
+					activity.getChargerId(), activity.getTariffId(), vehicleId, startTime, endTime));
 			} else {
 				double startTime = startTimes.get(activity.getStartActivityIndex());
 				double endTime = endTimes.get(activity.getEndActivityIndex());
 				double reservationTime = startTime - reservationSlack;
 
 				enqueue(new AdvanceReservation(reservationTime, person.getId(),
-					activity.getChargerId(), vehicleId, startTime, endTime));
+					activity.getChargerId(), activity.getTariffId(), vehicleId, startTime, endTime));
 			}
 		}
 	}

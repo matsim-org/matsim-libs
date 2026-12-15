@@ -127,4 +127,24 @@ public class TransitRouteStopTest {
 		assertTrue(stop7.equals(stop6));
 	}
 
+	@Test
+	void testCopyBuilderKeepsAllFields() {
+		TransitStopFacility stopFacility = new TransitStopFacilityImpl(Id.create(1, TransitStopFacility.class), new Coord(2, 3), false);
+		TransitRouteStopImpl original = new TransitRouteStopImpl.Builder()
+				.stop(stopFacility)
+				.arrivalOffset(10)
+				.departureOffset(50)
+				.awaitDepartureTime(true)
+				.allowBoarding(false)
+				.allowAlighting(false)
+				.minimumStopDuration(30)
+				.build();
+
+		TransitRouteStopImpl copy = new TransitRouteStopImpl.Builder(original).build();
+
+		assertEquals(original, copy);
+		assertFalse(copy.isAllowBoarding());
+		assertFalse(copy.isAllowAlighting());
+	}
+
 }

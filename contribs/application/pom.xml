@@ -192,7 +192,7 @@
 		<dependency>
 			<groupId>org.apache.httpcomponents.core5</groupId>
 			<artifactId>httpcore5</artifactId>
-			<version>5.4.4</version>
+			<version>5.5.1</version>
 		</dependency>
 		<dependency>
 			<groupId>org.geotools</groupId>
@@ -220,7 +220,7 @@
 		<dependency>
 			<groupId>org.apache.httpcomponents.client5</groupId>
 			<artifactId>httpclient5</artifactId>
-			<version>5.6.5</version>
+			<version>5.6.6</version>
 		</dependency>
 		<dependency>
 			<groupId>commons-io</groupId>

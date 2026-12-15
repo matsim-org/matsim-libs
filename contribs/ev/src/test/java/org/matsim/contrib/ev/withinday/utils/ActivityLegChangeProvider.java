@@ -12,6 +12,9 @@ import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
+import org.matsim.contrib.ev.withinday.DefaultActivityBasedChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
+import org.matsim.contrib.ev.withinday.DefaultLegBasedChargingSlot;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.router.TripStructureUtils.Trip;
 
@@ -56,9 +59,9 @@ public class ActivityLegChangeProvider implements ChargingAlternativeProvider, C
 		prepare(plan);
 
 		if (useFirstActivityBased) {
-			return Collections.singletonList(new ChargingSlot(chargingActivity, chargingActivity, null, 0, charger));
+			return Collections.singletonList(new DefaultActivityBasedChargingSlot(chargingActivity, chargingActivity, charger));
 		} else {
-			return Collections.singletonList(new ChargingSlot(null, null, chargingLeg, 3600.0, charger));
+			return Collections.singletonList(new DefaultLegBasedChargingSlot(chargingLeg, 3600.0, charger));
 		}
 	}
 
@@ -72,10 +75,10 @@ public class ActivityLegChangeProvider implements ChargingAlternativeProvider, C
 
 		if (useFirstActivityBased) {
 			// now switch to leg-based
-			return new ChargingAlternative(charger.getId(), 3600.0);
+			return new DefaultChargingAlternative(charger.getId(), 3600.0);
 		} else {
 			// now switch to activity-based
-			return new ChargingAlternative(charger.getId());
+			return new DefaultChargingAlternative(charger.getId());
 		}
 	}
 
