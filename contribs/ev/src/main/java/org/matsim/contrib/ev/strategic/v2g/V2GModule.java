@@ -34,7 +34,7 @@ public final class V2GModule extends AbstractModule {
             }
 
             if (config.getOperators().count() > 0) {
-                ChargingTariffsModule.bindCharingTariffSource(binder()).to(V2GTariffSource.class);
+                ChargingTariffsModule.bindChargingTariffSource(binder()).to(V2GTariffSource.class);
             }
         }
     }
