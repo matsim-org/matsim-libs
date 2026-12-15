@@ -1,12 +1,10 @@
 package org.matsim.contrib.ev.withinday;
 
-import jakarta.annotation.Nullable;
-
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.contrib.ev.infrastructure.Charger;
 
-import com.google.common.base.Preconditions;
+import jakarta.annotation.Nullable;
 
 /**
  * A charging slot represents when an agent intends to charge during the day.
@@ -15,18 +13,19 @@ import com.google.common.base.Preconditions;
  *
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
-public record ChargingSlot(@Nullable Activity startActivity, @Nullable Activity endActivity, @Nullable Leg leg,
-        double duration, Charger charger) {
-    public boolean isLegBased() {
-        return duration > 0.0;
-    }
+public interface ChargingSlot {
+    @Nullable
+    Activity getStartActivity();
 
-    public ChargingSlot(Activity startActivity, Activity endActivity, Charger charger) {
-        this(startActivity, endActivity, null, 0.0, charger);
-    }
+    @Nullable
+    Activity getEndActivity();
 
-    public ChargingSlot(Leg leg, double duration, Charger charger) {
-        this(null, null, leg, duration, charger);
-        Preconditions.checkArgument(duration > 0.0);
-    }
+    @Nullable
+    Leg getLeg();
+
+    double getDuration();
+
+    Charger getCharger();
+
+    boolean isLegBased();
 }

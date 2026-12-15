@@ -5,9 +5,12 @@ import java.util.Random;
 
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
+import org.matsim.contrib.ev.charging.TimeSequence;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
-import org.matsim.contrib.ev.strategic.costs.ChargingCostCalculator;
+import org.matsim.contrib.ev.strategic.replanning.innovator.ChargerWithTariff;
 import org.matsim.contrib.ev.strategic.replanning.innovator.InnovationHelper;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.LegBasedCandidate;
 
@@ -17,77 +20,80 @@ public class MinimalCostChargerSelector implements ChargerSelector {
     private final Person person;
     private final InnovationHelper innovationHelper;
     private final EnergyHelper energyHelper;
-
-    private final ChargingCostCalculator costCalculator;
+    private final ChargingTariffRegistry tariffRegistry;
 
     public MinimalCostChargerSelector(Person person, InnovationHelper innovationHelper, EnergyHelper energyHelper,
-            ChargingCostCalculator costCalculator) {
+            ChargingTariffRegistry tariffRegistry) {
         this.person = person;
         this.innovationHelper = innovationHelper;
         this.energyHelper = energyHelper;
-        this.costCalculator = costCalculator;
+        this.tariffRegistry = tariffRegistry;
     }
 
     @Override
-    public ChargerSpecification select(ActivityBasedCandidate slot, List<ChargerSpecification> chargers) {
+    public ChargerWithTariff select(ActivityBasedCandidate slot, List<ChargerSpecification> chargers) {
         double startTime = innovationHelper.startTime(slot);
         double duration = innovationHelper.duration(slot);
 
         double bestObjecive = Double.POSITIVE_INFINITY;
-        ChargerSpecification bestCharger = null;
+        ChargerWithTariff best = null;
 
         for (ChargerSpecification charger : chargers) {
-            double chargedEnergy = energyHelper.charge(slot, charger);
+            double chargedEnergy_J = energyHelper.charge(slot, charger);
 
-            double cost = costCalculator.calculateChargingCost(person.getId(), charger.getId(), startTime, duration,
-                    chargedEnergy);
+            for (ChargingTariff tariff : tariffRegistry.getAvailableTariffs(person.getId(), charger.getId())) {
+                double cost = tariff.calculateChargingCost(person.getId(), charger.getId(), startTime,
+                        startTime + duration, TimeSequence.of(chargedEnergy_J / duration));
 
-            if (bestCharger == null || cost < bestObjecive) {
-                bestObjecive = cost;
-                bestCharger = charger;
+                if (best == null || cost < bestObjecive) {
+                    bestObjecive = cost;
+                    best = new ChargerWithTariff(charger, tariff);
+                }
             }
         }
 
-        return bestCharger;
+        return best;
     }
 
     @Override
-    public ChargerSpecification select(LegBasedCandidate slot, double duration, List<ChargerSpecification> chargers) {
+    public ChargerWithTariff select(LegBasedCandidate slot, double duration, List<ChargerSpecification> chargers) {
         double startTime = innovationHelper.startTime(slot);
         double endTime = innovationHelper.endTime(slot);
         double referenceTime = 0.5 * (startTime + endTime);
 
         double bestObjecive = Double.POSITIVE_INFINITY;
-        ChargerSpecification bestCharger = null;
+        ChargerWithTariff best = null;
 
         for (ChargerSpecification charger : chargers) {
-            double chargedEnergy = energyHelper.charge(slot, duration, charger);
+            double chargedEnergy_J = energyHelper.charge(slot, duration, charger);
 
-            double cost = costCalculator.calculateChargingCost(person.getId(), charger.getId(), referenceTime, duration,
-                    chargedEnergy);
+            for (ChargingTariff tariff : tariffRegistry.getAvailableTariffs(person.getId(), charger.getId())) {
+                double cost = tariff.calculateChargingCost(person.getId(), charger.getId(), referenceTime,
+                        referenceTime + duration, TimeSequence.of(chargedEnergy_J / duration));
 
-            if (bestCharger == null || cost < bestObjecive) {
-                bestObjecive = cost;
-                bestCharger = charger;
+                if (best == null || cost < bestObjecive) {
+                    bestObjecive = cost;
+                    best = new ChargerWithTariff(charger, tariff);
+                }
             }
         }
 
-        return bestCharger;
+        return best;
     }
 
     static public class Factory implements ChargerSelector.Factory {
-        private final ChargingCostCalculator costCalculator;
         private final EnergyHelper.Factory energyFactory;
+        private final ChargingTariffRegistry tariffRegistry;
 
-        public Factory(ChargingCostCalculator costCalculator, EnergyHelper.Factory energyFactory) {
-            this.costCalculator = costCalculator;
+        public Factory(EnergyHelper.Factory energyFactory, ChargingTariffRegistry tariffRegistry) {
             this.energyFactory = energyFactory;
+            this.tariffRegistry = tariffRegistry;
         }
 
         @Override
         public ChargerSelector create(Person person, Plan plan, Random random, InnovationHelper innovationHelper) {
             return new MinimalCostChargerSelector(person, innovationHelper, energyFactory.build(plan, innovationHelper),
-                    costCalculator);
+                    tariffRegistry);
         }
     }
 }

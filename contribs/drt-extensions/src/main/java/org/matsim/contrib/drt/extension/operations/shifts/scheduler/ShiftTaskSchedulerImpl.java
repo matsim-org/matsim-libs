@@ -252,7 +252,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         if (shouldCharge) {
             // Find available charger with strategy
             Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                    shiftChargingLogic.findAvailableCharger(facility, ev);
+                    shiftChargingLogic.findAvailableCharger(breakTask.getBeginTime(), facility, ev);
 
             if (chargerWithStrategy.isPresent()) {
                 Charger charger = chargerWithStrategy.get().charger();
@@ -479,7 +479,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         
         // Find available charger with strategy
         Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                shiftChargingLogic.findAvailableCharger(facility, ev);
+                shiftChargingLogic.findAvailableCharger(now, facility, ev);
         
         if (chargerWithStrategy.isPresent()) {
             Charger charger = chargerWithStrategy.get().charger();
@@ -524,6 +524,13 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
             OperationFacility newFacility,
             Id<OperationFacility> existingFacilityId,
             double now) {
+
+        // Requests merged into the break (see DefaultRequestInsertionScheduler) are served at the break's current link.
+        // Replacing the break task would drop them, leaving the matching pickup or dropoff stop orphaned.
+        ShiftBreakTask currentBreak = context.shiftBreakTask();
+        if (!currentBreak.getPickupRequests().isEmpty() || !currentBreak.getDropoffRequests().isEmpty()) {
+            return false;
+        }
 
         // 1. First validate all timing constraints without modifying the schedule
         if (!isTimingValid(context)) {
@@ -1035,8 +1042,8 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
                 .map(id -> chargingInfrastructure.getChargers().get(id))
                 .filter(charger -> charger != null && chargerType.equals(charger.getChargerType()))
                 .min((c1, c2) -> {
-                    double waitTime1 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c1);
-                    double waitTime2 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c2);
+                    double waitTime1 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c1, 0.0);
+                    double waitTime2 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c2, 0.0);
                     return Double.compare(waitTime1, waitTime2);
                 });
         
@@ -1045,21 +1052,22 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         }
         
         Charger charger = selectedCharger.get();
+        double waitTime = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger, 0.0);
+
         Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                shiftChargingLogic.findAvailableCharger(facility, ev);
+                shiftChargingLogic.findAvailableCharger(now + waitTime, facility, ev);
                 
         if (chargerWithStrategy.isEmpty()) {
             return false; // No charger with strategy available
         }
         
         ChargingStrategy strategy = chargerWithStrategy.get().strategy();
-        if (strategy.isChargingCompleted()) {
+        if (strategy.isChargingCompleted(now + waitTime)) {
             return false; // Vehicle already fully charged
         }
         
         // Calculate time requirements
-        double waitTime = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger);
-        double chargingTime = strategy.calcRemainingTimeToCharge();
+        double chargingTime = strategy.calcRemainingTimeToCharge(now + waitTime);
         double endTime = now + waitTime + chargingTime;
         
         // Ensure charging can be completed within the task's time window
@@ -1068,7 +1076,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         }
         
         // Calculate energy to be charged
-        double energy = -strategy.calcRemainingEnergyToCharge();
+        double energy = -strategy.calcRemainingEnergyToCharge(now + waitTime);
         
         // Use chargeAtHub method to add charging to the vehicle
         return chargeAtHub(waitTask, vehicle, ev, charger, now, energy, strategy);

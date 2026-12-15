@@ -19,6 +19,12 @@
 
 package org.matsim.contrib.accessibility.run;
 
+import com.google.common.collect.ImmutableMap;
+import org.junit.jupiter.api.io.TempDir;
+import org.matsim.contrib.drt.estimator.impl.CsvServiceQualityDrtEstimator;
+import org.matsim.contrib.drt.routing.DrtStopFacility;
+import org.matsim.contrib.drt.routing.DrtStopFacilityImpl;
+import org.matsim.utils.objectattributes.attributable.AttributesImpl;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,12 +45,20 @@ import org.matsim.contrib.drt.estimator.impl.distribution.NoDistribution;
 import org.matsim.contrib.drt.estimator.impl.trip_estimation.ConstantRideDurationEstimator;
 import org.matsim.contrib.drt.estimator.impl.waiting_time_estimation.ConstantWaitingTimeEstimator;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
+import org.matsim.contrib.drt.run.DrtControlerCreator;
+import org.matsim.contrib.drt.optimizer.servicequality.DrtServiceQualityProbeParams;
+import org.matsim.contrib.drt.optimizer.insertion.extensive.ExtensiveInsertionSearchParams;
+import org.matsim.contrib.drt.estimator.impl.CsvServiceQualityDrtEstimator;
+import org.matsim.contrib.drt.routing.DrtRoute;
+import org.matsim.core.utils.misc.OptionalTime;
+import com.google.common.collect.ImmutableMap;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.FacilitiesConfigGroup;
 import org.matsim.core.config.groups.ScoringConfigGroup;
+import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.scenario.MutableScenario;
@@ -89,7 +103,6 @@ public class EstimatedDrtAccessibilityTest {
 	public static double gapBtwnNodes = 1000.;
 	public double carSpeed = 50/3.6;
 
-
 	String emptyEventsFileName;
 
 	String congestedEventsFileName;
@@ -102,18 +115,107 @@ public class EstimatedDrtAccessibilityTest {
 	void prepare() {
 		emptyEventsFileName = utils.getClassInputDirectory() + "output_events.xml.gz";
 		congestedEventsFileName = utils.getClassInputDirectory() + "output_events_congested.xml.gz";
+	}
 
+	@Test
+	void exportsDoorToDoorLinkPairs() throws IOException {
+		Network network = createLineNetwork();
+		Config config = createTestConfig(network);
+		var drt = MultiModeDrtConfigGroup.get(config).getModalElements().iterator().next();
+		drt.setOperationalScheme(DrtConfigGroup.OperationalScheme.door2door);
+		drt.setTransitStopFile(null);
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setWriteDrtStopPairs(true);
+		Scenario scenario = createTestScenario(config, network);
+		DrtEstimator estimator = new DirectTripBasedDrtEstimator.Builder()
+			.setWaitingTimeEstimator(new ConstantWaitingTimeEstimator(drtWaitTime))
+			.setWaitingTimeDistributionGenerator(new NoDistribution())
+			.setRideDurationEstimator(new ConstantRideDurationEstimator(1, 0))
+			.setRideDurationDistributionGenerator(new NoDistribution()).build();
+		var builder = new AccessibilityFromEvents.Builder(scenario, emptyEventsFileName);
+		builder.setDrtEstimator(estimator);
+		builder.build().run();
+		Path csv;
+		try (var files = Files.walk(Path.of(utils.getOutputDirectory()))) {
+			csv = files.filter(path -> path.getFileName().toString().equals("drt_stop_pairs_queried.csv")).findFirst().orElseThrow();
+		}
+		List<String> rows = Files.readAllLines(csv);
+		Assertions.assertEquals("accessStopId;accessLinkId;egressStopId;egressLinkId;queryCount", rows.getFirst());
+		Assertions.assertTrue(rows.size() > 1);
+		Set<String> pairs = new HashSet<>();
+		boolean sameLink = false;
+		boolean repeated = false;
+		for (String row : rows.subList(1, rows.size())) {
+			// CSVPrinter writes an empty first field as "" (quoted); the probe reads it back with CSVParser as empty
+			String[] fields = row.replace("\"", "").split(";");
+			Assertions.assertEquals("", fields[0]);
+			Assertions.assertEquals("", fields[2]);
+			Assertions.assertTrue(network.getLinks().containsKey(Id.createLinkId(fields[1])));
+			Assertions.assertTrue(network.getLinks().containsKey(Id.createLinkId(fields[3])));
+			Assertions.assertTrue(pairs.add(fields[1] + ";" + fields[3]));
+			sameLink |= fields[1].equals(fields[3]);
+			repeated |= Long.parseLong(fields[4]) > 1;
+		}
+		Assertions.assertTrue(sameLink);
+		Assertions.assertTrue(repeated);
+
+		// Feed the actual export into an empty-demand DRT simulation with one available vehicle.
+		Path fleet = Path.of(utils.getOutputDirectory(), "fleet.xml");
+		Files.writeString(fleet, """
+			<?xml version="1.0"?>
+			<!DOCTYPE vehicles SYSTEM "http://matsim.org/files/dtd/dvrp_vehicles_v1.dtd">
+			<vehicles><vehicle id="v" start_link="0-1" t_0="0" t_1="86400" capacity="4"/></vehicles>
+			""");
+		drt.setVehiclesFile(fleet.toAbsolutePath().toString());
+		drt.setStopDuration(10);
+		drt.addParameterSet(new ExtensiveInsertionSearchParams());
+		var constraints = drt.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet();
+		constraints.setMaxWaitTime(3600);
+		constraints.setMaxTravelTimeAlpha(2);
+		constraints.setMaxTravelTimeBeta(3600);
+		drt.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet()
+			.setRejectRequestIfMaxWaitOrTravelTimeViolated(false);
+		var probe = new DrtServiceQualityProbeParams();
+		probe.setWriteServiceQualityProbes(true);
+		probe.setServiceQualityProbeTimes("1");
+		probe.setServiceQualityProbeSpatialResolution(DrtServiceQualityProbeParams.SpatialResolution.LINK_TO_LINK);
+		probe.setServiceQualityProbeStopPairInputFiles(csv.toAbsolutePath().toString());
+		probe.setServiceQualityProbeOutputFile("link-probes.csv");
+		drt.addParameterSet(probe);
+		Path simulationOutput = Path.of(utils.getOutputDirectory(), "simulation");
+		config.controller().setOutputDirectory(simulationOutput.toString());
+		config.qsim().setStartTime(0);
+		config.qsim().setEndTime(2);
+		config.qsim().setSimStarttimeInterpretation(QSimConfigGroup.StarttimeInterpretation.onlyUseStarttime);
+		config.qsim().setSimEndtimeInterpretation(QSimConfigGroup.EndtimeInterpretation.onlyUseEndtime);
+		config.removeModule(DrtConfigGroup.GROUP_NAME);
+		DrtControlerCreator.createControler(config, scenario, false).run();
+		Path probeOutput = simulationOutput.resolve("link-probes.csv");
+		var csvEstimator = new CsvServiceQualityDrtEstimator(probeOutput.toString(), ImmutableMap::of);
+		long expectedPairs = 0;
+		for (String row : rows.subList(1, rows.size())) {
+			String[] fields = row.split(";");
+			if (!fields[1].equals(fields[3])) {
+				expectedPairs++;
+				var estimate = csvEstimator.estimate(new DrtRoute(Id.createLinkId(fields[1]), Id.createLinkId(fields[3])), OptionalTime.defined(1));
+				Assertions.assertTrue(Double.isFinite(estimate.waitingTime()));
+				Assertions.assertTrue(Double.isFinite(estimate.rideTime()));
+				Assertions.assertTrue(Double.isFinite(estimate.rideDistance()));
+			}
+		}
+		Assertions.assertEquals(expectedPairs + 1, Files.readAllLines(probeOutput).size());
 	}
 
 	/**
 	 * Tests walk and drt calculations; also tests that walk is used if walk provides higher accessibility. Finally, tests that output files are generated.
 	 */
 	@Test
-	void runFromEvents() {
+	void runFromEvents() throws IOException {
 		// Create Network
 		Network network = createLineNetwork();
 
 		Config config = createTestConfig(network);
+
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setWriteDrtStopPairs(true);
 
 		final Scenario scenario = createTestScenario(config, network);
 
@@ -232,6 +334,16 @@ public class EstimatedDrtAccessibilityTest {
 		Assertions.assertTrue(Files.exists(pathToFolder.resolve("pois.csv")), "Expected output file pois.csv was not created in" + pathToFolder);
 		Assertions.assertTrue(Files.exists(pathToFolder.resolve("configUsedForAccessibilityComputation.xml")), "Expected output file configUsedForAccessibilityComputation.xml was not created in" + pathToFolder);
 
+		List<String> stopPairs = Files.readAllLines(pathToFolder.resolve("drt_stop_pairs_queried.csv"));
+		Assertions.assertTrue(stopPairs.size() > 1);
+		for (String row : stopPairs.subList(1, stopPairs.size())) {
+			String[] fields = row.split(";");
+			Assertions.assertFalse(fields[0].isBlank());
+			Assertions.assertFalse(fields[2].isBlank());
+			Assertions.assertEquals(fields[0], fields[1]); // This fixture uses node IDs for stops and their loop links.
+			Assertions.assertEquals(fields[2], fields[3]);
+		}
+
 	}
 
 	/**
@@ -281,15 +393,18 @@ public class EstimatedDrtAccessibilityTest {
 		// @ Measuring point (250,0):
 		// Access Walk: we expect agent to walk 250 to closest DRT stop (back to node 0)
 		// DRT trip is (3000m @ 2.7m/s) * 1.5 for detour factor alpha+ 30 second for detour factor beta  + waiting time of 300 seconds. We assume -12 (=-6 -6) utils/hr.
-		// Distance based disutility is 3000m x -.001 utils/m. (Note: for distance disutility we do not include detours)
+		// Distance based disutility is 3000m x -.001 utils/m * detour factor
+		// 		Note: for distance disutility we *do* include detour. the distance detour factor = rideTimeWithDetour/rideTimeWithoutDetour. Thus, this assumes that the detour factor for distance is analagous to the detour factor for time.
 		// Egress walk should be 400m x 1.3 (beeline factor) and walk speed of 0.83 m/s.
 		{
 			int x = 250;
 			Map<String, Double> accMap = accessibilitiesMap.entrySet().stream().filter(entry -> entry.getKey().getFirst().getCoord().equals(new Coord(x, 0))).map(Map.Entry::getValue).findFirst().get();
 			double accessWalkUtility = 250 * walkBeelineFactor / walkSpeed / 3600 * -12;
 			// Note Method "addLink" in SpeedyGraphBuilder also rounds two 2 decimal places; if we don't do that, the difference exceeds our EPSILON
-			double drtTripTimeUtility = (Math.round(3000 / carSpeed * 100.) * 1.5 / 100. + 30 + drtWaitTime) / 3600 * -12;
-			double drtTripDistanceUtility = 3000 * -.001;
+			double rideTimeWithDetour = Math.round(3000 / carSpeed * 100.) * 1.5 / 100. + 30;
+			double rideTimeWithoutDetour = Math.round(3000 / carSpeed * 100.)/ 100.;
+			double drtTripTimeUtility = (rideTimeWithDetour + drtWaitTime) / 3600 * -12;
+			double drtTripDistanceUtility = 3000 * (rideTimeWithDetour/rideTimeWithoutDetour)*-.001;
 			double drtTripUtility = drtTripTimeUtility + drtTripDistanceUtility;
 			double egressWalkUtility = 400 * walkBeelineFactor / walkSpeed / 3600 * -12;
 
@@ -370,6 +485,78 @@ public class EstimatedDrtAccessibilityTest {
 
 	}
 
+
+	@Test
+	void unavailableProbeTripFallsBackToWalkAlongsideReachableDrtTrip(@TempDir Path tempDir) throws IOException {
+		Network network = createLineNetwork();
+		Config config = createTestConfig(network);
+		Scenario scenario = createTestScenario(config, network);
+		var opportunities = scenario.getActivityFacilities();
+		opportunities.addActivityFacility(opportunities.getFactory().createActivityFacility(
+			Id.create("unserved", ActivityFacility.class), new Coord(2000, 0)));
+
+		var stops = ImmutableMap.<Id<DrtStopFacility>, DrtStopFacility>builder();
+		var rows = new ArrayList<String>();
+		rows.add("time;originStop;destinationStop;waitTime;directRideTime;rideTimeWithDetour;rideDistanceWithDetour");
+		for (Node node : network.getNodes().values()) {
+			String id = node.getId().toString();
+			var stop = new DrtStopFacilityImpl(Id.create(id, DrtStopFacility.class), Id.createLinkId(id),
+				node.getCoord(), new AttributesImpl());
+			stops.put(stop.getId(), stop);
+			rows.add("0;" + id + ";2;NaN;180;NaN;NaN");
+			rows.add("0;" + id + ";3;60;180;240;3000");
+		}
+		Path csv = Files.write(tempDir.resolve("service-quality.csv"), rows);
+		var builder = new AccessibilityFromEvents.Builder(scenario, emptyEventsFileName);
+		builder.setDrtEstimator(new CsvServiceQualityDrtEstimator(csv.toString(), stops::build));
+		var results = new TinyAccessibilityTest.ResultsComparator();
+		builder.addDataListener(results);
+		builder.build().run();
+
+		double walkUtilityPerMeter = -12.0 / 3600 * config.routing().getBeelineDistanceFactors().get("walk")
+			/ config.routing().getTeleportedModeSpeeds().get("walk");
+		double walkUtility = (2000 - 250) * walkUtilityPerMeter;
+		double servedUtility = (250 + 400) * walkUtilityPerMeter - 12.0 * (60 + 240) / 3600;
+		double expected = Math.log(Math.exp(walkUtility) + Math.exp(servedUtility));
+		double actual = results.getAccessibilitiesMap().entrySet().stream()
+			.filter(entry -> entry.getKey().getFirst().getCoord().equals(new Coord(250, 0)))
+			.findFirst().orElseThrow().getValue().get(Modes4Accessibility.estimatedDrt.name());
+		Assertions.assertEquals(expected, actual, MatsimTestUtils.EPSILON);
+	}
+
+	@Test
+	void distinctStopsOnSameLinkUseWalkAndExportTheirIds(@TempDir Path tempDir) throws IOException {
+		Network network = createLineNetwork();
+		Config config = createTestConfig(network);
+		config.global().setDefaultDelimiter(",");
+		ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).setWriteDrtStopPairs(true);
+		config.scoring().getDefaultModeParams().get(TransportMode.drt).setConstant(100);
+		var drt = MultiModeDrtConfigGroup.get(config).getModalElements().iterator().next();
+		var schedule = ScenarioUtils.createScenario(ConfigUtils.createConfig()).getTransitSchedule();
+		for (Node node : network.getNodes().values()) {
+			String id = node.getId().toString();
+			var stop = schedule.getFactory().createTransitStopFacility(Id.create(id, TransitStopFacility.class), node.getCoord(), false);
+			stop.setLinkId(Id.createLinkId(id.equals("0") ? "3" : id));
+			schedule.addStopFacility(stop);
+		}
+		Path stopFile = tempDir.resolve("stops.xml");
+		new TransitScheduleWriter(schedule).writeFile(stopFile.toString());
+		drt.setTransitStopFile(stopFile.toString());
+
+		var builder = new AccessibilityFromEvents.Builder(createTestScenario(config, network), emptyEventsFileName);
+		builder.setDrtEstimator((route, time) -> new DrtEstimator.Estimate(1000, 60, 30, 0));
+		var results = new TinyAccessibilityTest.ResultsComparator();
+		builder.addDataListener(results);
+		builder.build().run();
+
+		var atOrigin = results.getAccessibilitiesMap().entrySet().stream()
+			.filter(entry -> entry.getKey().getFirst().getCoord().equals(new Coord(250, 0)))
+			.findFirst().orElseThrow().getValue();
+		Assertions.assertEquals(atOrigin.get("teleportedWalk"), atOrigin.get("estimatedDrt"), MatsimTestUtils.EPSILON);
+		var rows = Files.readAllLines(Path.of(utils.getOutputDirectory(), "analysis/accessibility/null/drt_stop_pairs_queried.csv"));
+		Assertions.assertEquals("accessStopId,accessLinkId,egressStopId,egressLinkId,queryCount", rows.getFirst());
+		Assertions.assertTrue(rows.stream().anyMatch(row -> row.startsWith("0,3,3,3,")));
+	}
 
 	private void createDrtStopsFile(String stopsInputFileName, Network network) throws IOException {
 		Scenario dummyScenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
