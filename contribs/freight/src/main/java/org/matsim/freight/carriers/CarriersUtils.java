@@ -38,7 +38,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 import javax.management.InvalidAttributeValueException;
 
 import org.apache.commons.csv.CSVFormat;
@@ -53,7 +52,8 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.contrib.roadpricing.*;
+import org.matsim.contrib.roadpricing.RoadPricingScheme;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.network.TimeDependentNetwork;
 import org.matsim.core.utils.io.IOUtils;
@@ -458,60 +458,6 @@ public class CarriersUtils {
 		} else {
 			return true;
 		}
-	}
-
-	/**
-	 * Adds a roadPricing scheme (RoadPricingSchemeUsingTollFactor) to the scenario that adds a toll for all vehicles on a link that are not networkMode on this link.
-	 * This is needed to ensure that VRP solutions consider the network modes defined on links.
-	 *
-	 * @param scenario scenario to which the roadPricing scheme is added
-	 */
-	public static void addRoadPricingForVRPToEnsureSolutionsBasedOnNetworkModes(Scenario scenario) {
-
-		Map<Id<Carrier>, Carrier> carriers = CarriersUtils.getCarriers(scenario).getCarriers();
-		Map<Id<Vehicle>, CarrierVehicle> carrierVehicles = carriers.values().stream()
-			.flatMap(carrier -> carrier.getCarrierCapabilities().getCarrierVehicles().values().stream())
-			.collect(Collectors.toMap(CarrierVehicle::getId, cv -> cv, (a, b) -> a, HashMap::new));
-
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.createRoadPricingSchemeImpl();
-		List <String> usedModesByCarriers = carrierVehicles.values().stream()
-			.map(cv -> cv.getType().getNetworkMode())
-			.distinct()
-			.toList();
-
-		RoadPricingUtils.setName(scheme, "PricingForVRP");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Adds a toll for all vehicles on a link that are not networkMode on this link.");
-		for (Link link : scenario.getNetwork().getLinks().values()) {
-			for (String mode : usedModesByCarriers) {
-				if (!link.getAllowedModes().contains(mode)) {
-					RoadPricingUtils.addLink(scheme, link.getId());
-				}
-			}
-		}
-
-		RoadPricingUtils.createAndAddGeneralCost(scheme,
-			Time.parseTime("00:00:00"),
-			Time.parseTime("72:00:00"),
-			1000); // high value to ensure that by solving a VRP a vehicle which is tolled avoids tolled links (e.g. forbidden zones or restrictions for specific trucks
-
-		TollFactor tollFactor =
-			(personId, vehicleId, linkId, time) -> {
-				if (!scheme.getTolledLinkIds().contains(linkId))
-					return 0;
-				var veh = carrierVehicles.get(vehicleId);
-				if (veh == null) {
-					return 0;
-				}
-				var vehType = veh.getType();
-				Link link = scenario.getNetwork().getLinks().get(linkId);
-				if (!link.getAllowedModes().contains(vehType.getNetworkMode())) {
-					return 1;
-				} else {
-					return 0;
-				} // no toll for allowed vehicles
-			};
-		RoadPricingUtils.addRoadPricingScheme(scenario, new RoadPricingSchemeUsingTollFactor(scheme, tollFactor));
 	}
 
 	/**
