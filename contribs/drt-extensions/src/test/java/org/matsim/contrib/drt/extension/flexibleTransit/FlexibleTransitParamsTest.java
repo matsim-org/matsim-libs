@@ -60,7 +60,6 @@ class FlexibleTransitParamsTest {
 	void writtenAndReadBack(@TempDir Path dir) {
 		Config config = config();
 		drt(config).addParameterSet(new FlexibleTransitParams()
-				.setLineScheduleFile("lines.xml")
 				.setStopFlexibility(StopFlexibility.none)
 				.setLineServiceLeadTime(600)
 				.setEnforceMaxWait(false)
@@ -71,7 +70,6 @@ class FlexibleTransitParamsTest {
 		Config read = ConfigUtils.loadConfig(file, new MultiModeDrtConfigGroup(DrtWithExtensionsConfigGroup::new), new DvrpConfigGroup());
 
 		FlexibleTransitParams params = drt(read).getFlexibleTransitParams().orElseThrow();
-		assertThat(params.getLineScheduleFile()).isEqualTo("lines.xml");
 		assertThat(params.getStopFlexibility()).isEqualTo(StopFlexibility.none);
 		assertThat(params.getLineServiceLeadTime()).isEqualTo(600);
 		assertThat(params.isEnforceMaxWait()).isFalse();
@@ -87,14 +85,8 @@ class FlexibleTransitParamsTest {
 	}
 
 	@Test
-	void lineScheduleFileIsRequired() {
-		FlexibleTransitParams params = new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none);
-		assertThatThrownBy(() -> params.checkConsistency(config())).hasMessageContaining("lineScheduleFile");
-	}
-
-	@Test
 	void stopFlexibilityIsRequired() {
-		FlexibleTransitParams params = new FlexibleTransitParams().setLineScheduleFile("lines.xml");
+		FlexibleTransitParams params = new FlexibleTransitParams();
 		assertThatThrownBy(() -> params.checkConsistency(config())).hasMessageContaining("stopFlexibility");
 	}
 

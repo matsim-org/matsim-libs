@@ -19,23 +19,18 @@
 
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
 import org.matsim.contrib.dvrp.load.DvrpLoad;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.core.config.Config;
 
-import java.util.Objects;
-
 /**
- * Turns a drt mode into a flexible transit service: its vehicles run the lines of {@link #getLineScheduleFile()} and serve
- * requests along them. The presence of this parameter set in a drt mode enables flexible transit for that mode; such a
- * mode serves line requests only (no mixed operation with ordinary drt).
+ * Turns a drt mode into a flexible transit service: its vehicles run the lines of the mode's {@code transitStopFile} and serve
+ * requests along them. That file holds both the stops (as for any stopbased drt mode) and the lines with their routes and
+ * departures. The presence of this parameter set in a drt mode enables flexible transit for that mode; such a mode serves
+ * line requests only (no mixed operation with ordinary drt) and must be {@code stopbased}.
  */
 public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurableParameterSets {
-
-	private static final Logger log = LogManager.getLogger(FlexibleTransitParams.class);
 
 	public static final String SET_NAME = "flexibleTransit";
 
@@ -58,11 +53,6 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		/** At the mandatory stops and at the on-demand stops of a segment, within that segment; other stops are refused. */
 		segments
 	}
-
-	@Parameter
-	@Comment("Transit schedule with the lines the vehicles of this mode run. Required. Keep it separate from the transit"
-		+ " schedule of the scenario (transit.transitScheduleFile), otherwise the pt simulation runs these lines as well.")
-	private String lineScheduleFile;
 
 	@Parameter
 	@Comment("Where passengers may board and alight. Required. none: only at the mandatory stops of the line."
@@ -99,27 +89,12 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
-		if (lineScheduleFile == null || lineScheduleFile.isBlank()) {
-			throw new IllegalArgumentException(SET_NAME + ": lineScheduleFile is required");
-		}
 		if (stopFlexibility == null) {
 			throw new IllegalArgumentException(SET_NAME + ": stopFlexibility is required");
 		}
 		if (lineServiceLeadTime < 0) {
 			throw new IllegalArgumentException(SET_NAME + ": lineServiceLeadTime must not be negative, is " + lineServiceLeadTime);
 		}
-		if (config.transit().isUseTransit() && Objects.equals(lineScheduleFile, config.transit().getTransitScheduleFile())) {
-			log.warn("{}: lineScheduleFile is the transit schedule of the scenario; the pt simulation will run these lines as well", SET_NAME);
-		}
-	}
-
-	public String getLineScheduleFile() {
-		return lineScheduleFile;
-	}
-
-	public FlexibleTransitParams setLineScheduleFile(String lineScheduleFile) {
-		this.lineScheduleFile = lineScheduleFile;
-		return this;
 	}
 
 	public StopFlexibility getStopFlexibility() {

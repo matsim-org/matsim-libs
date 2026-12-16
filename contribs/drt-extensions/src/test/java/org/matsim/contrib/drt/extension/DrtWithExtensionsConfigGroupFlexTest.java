@@ -29,13 +29,20 @@ import org.matsim.core.config.ConfigUtils;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** A flexible transit mode needs a stop network, so door2door is rejected. */
+/** A flexible transit mode reads its lines from the transitStopFile, so it must be stopbased. */
 class DrtWithExtensionsConfigGroupFlexTest {
 
 	@Test
 	void flexTransitWithDoor2door_isRejected() {
 		DrtWithExtensionsConfigGroup drt = flexDrt(OperationalScheme.door2door);
 		assertThatThrownBy(() -> drt.checkConsistency(config())).hasMessageContaining("door2door");
+	}
+
+	@Test
+	void flexTransitWithServiceAreaBased_isRejected() {
+		DrtWithExtensionsConfigGroup drt = flexDrt(OperationalScheme.serviceAreaBased);
+		assertThatThrownBy(() -> drt.checkConsistency(config())).hasMessageContaining("stopbased")
+				.hasMessageContaining("serviceAreaBased");
 	}
 
 	@Test
@@ -48,7 +55,7 @@ class DrtWithExtensionsConfigGroupFlexTest {
 	private static DrtWithExtensionsConfigGroup flexDrt(OperationalScheme scheme) {
 		DrtWithExtensionsConfigGroup drt = new DrtWithExtensionsConfigGroup();
 		drt.setOperationalScheme(scheme);
-		drt.addParameterSet(new FlexibleTransitParams().setLineScheduleFile("lines.xml").setStopFlexibility(StopFlexibility.none));
+		drt.addParameterSet(new FlexibleTransitParams().setStopFlexibility(StopFlexibility.none));
 		return drt;
 	}
 
