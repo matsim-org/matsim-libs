@@ -305,6 +305,9 @@ public class CarriersUtils {
 			log.debug("Was not able to get a RoadPricingScheme from scenario. Tolls cannot be considered.", e);
 		}
 
+		//Check if the inputs of the carrier(s) are consistent before starting the planning
+		CarrierConsistencyCheckers.checkBeforePlanning(carriers, scenario.getNetwork(), Level.ERROR);
+
 		NetworkBasedTransportCosts.Builder netBasedCostsBuilder = NetworkBasedTransportCosts.Builder.newInstance(scenario.getNetwork(), getOrAddCarrierVehicleTypes(scenario).getVehicleTypes().values())
 			.setRoadPricingScheme(roadPricingScheme);
 
@@ -313,9 +316,6 @@ public class CarriersUtils {
 		}
 
 		final NetworkBasedTransportCosts netBasedCosts = netBasedCostsBuilder.build();
-
-		//Check if the inputs of the carrier(s) are consistent before starting the planning
-		CarrierConsistencyCheckers.checkBeforePlanning(carriers, Level.ERROR);
 
 		AtomicInteger startedVRPCounter = new AtomicInteger(0);
 		AtomicInteger finishedVRPCounter = new AtomicInteger(0);
