@@ -56,7 +56,7 @@ public final class ChargerEstimationParameters extends ReflectiveConfigGroup {
 	public void checkConsistency(Config config) {
 		super.checkConsistency(config);
 
-		Preconditions.checkArgument(endTime >= startTime);
+		Preconditions.checkArgument(endTime > startTime);
 	}
 
 	public double getStartTime() {

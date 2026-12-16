@@ -36,7 +36,7 @@ public class ChargerEstimationUpdater implements IterationEndsListener, Shutdown
     public void notifyIterationEnds(IterationEndsEvent event) {
         collector.update();
 
-        if (writeInterval > 0 && event.getIteration() % writeInterval == 0) {
+        if (writeInterval > 0 && (event.getIteration() % writeInterval == 0) || event.isLastIteration()) {
             File outputPath = new File(
                     outputHierarchy.getIterationFilename(event.getIteration(), OUTPUT_FILE, compressionType));
 

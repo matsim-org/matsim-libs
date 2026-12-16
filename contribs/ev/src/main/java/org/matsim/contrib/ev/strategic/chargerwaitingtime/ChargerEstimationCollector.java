@@ -23,16 +23,6 @@ import org.matsim.vehicles.Vehicle;
 
 import com.google.common.base.Preconditions;
 
-/**
- * Learns from standard EV events, independently of charging-plan scoring and
- * execution.
- * A wait is conditional on having queued (including abandoned queues).
- * Immediate starts
- * count as successful attempts, but not as zero-wait samples. Bins use the
- * start/quit time.
- * Unfinished queues are censored and discarded at reset, not counted as
- * failures.
- */
 public class ChargerEstimationCollector
 		implements QueuedAtChargerEventHandler, ChargingStartEventHandler, QuitQueueAtChargerEventHandler,
 		IterationEndsListener {
@@ -101,8 +91,17 @@ public class ChargerEstimationCollector
 	}
 
 	private Observation getObservation(Id<Charger> chargerId, double arrivalTime) {
-		return observations.computeIfAbsent(chargerId, id -> new ArrayList<>(Collections.nCopies(binning.bins, null)))
-				.get(binning.bin(arrivalTime));
+		List<Observation> local = observations.computeIfAbsent(chargerId, id -> new ArrayList<>(Collections.nCopies(binning.bins, null)));
+		
+		int binIndex = binning.bin(arrivalTime);
+		Observation observation = local.get(binIndex);
+
+		if (observation == null) {
+			observation = new Observation();
+			local.set(binIndex, observation);
+		}
+
+		return observation;
 	}
 
 	@Override
