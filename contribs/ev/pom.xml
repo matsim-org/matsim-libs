@@ -113,7 +113,7 @@
 		<dependency>
 			<groupId>org.ojalgo</groupId>
 			<artifactId>ojalgo</artifactId>
-			<version>58.0.0</version>
+			<version>58.1.0</version>
 		</dependency>
 		<!-- The DSim integration tests run EV across several ranks, which needs the Fory wire codec
 		     from the distributed-simulation contrib. -->
