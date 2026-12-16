@@ -31,6 +31,7 @@ import org.geotools.api.feature.simple.SimpleFeature;
 import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.geom.Point;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.application.options.ShpOptions.Index;
@@ -294,7 +295,7 @@ class TripDistributionMatrix {
 		if (netBasedCosts != null)
 			return;
 
-		VehicleType vehicleType = VehicleUtils.createVehicleType(Id.create("vwCaddy", VehicleType.class));
+		VehicleType vehicleType = VehicleUtils.createVehicleType(Id.create("vwCaddy", VehicleType.class), TransportMode.car);
 		vehicleType.getCostInformation().setCostsPerMeter(0.00017).setCostsPerSecond(0.0049).setFixedCost(22.73);
 		NetworkBasedTransportCosts.Builder netBuilder = NetworkBasedTransportCosts.Builder.newInstance(network, List.of(vehicleType));
 		netBasedCosts = netBuilder.build();
