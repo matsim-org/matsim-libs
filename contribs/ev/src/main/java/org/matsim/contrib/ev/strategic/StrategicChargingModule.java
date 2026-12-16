@@ -31,6 +31,7 @@ import org.matsim.contrib.ev.strategic.power.DefaultPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.PowerInformation;
 import org.matsim.contrib.ev.strategic.power.PowerStrategiesModule;
 import org.matsim.contrib.ev.strategic.power.PowerStrategy;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStateStore;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningAlgorithm;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
@@ -91,7 +92,11 @@ public class StrategicChargingModule extends AbstractModule {
 		WithinDayEvConfigGroup withinDayConfig = WithinDayEvConfigGroup.get(getConfig());
 
 		install(new DefaultChargerProvidersModule());
-		installOverridingQSimModule(new StrategicChargingQSimModule());
+		
+		StrategicChargingQSimModule qsimModule = new StrategicChargingQSimModule();
+		qsimModule.setConfig(getConfig());
+		installOverridingQSimModule(qsimModule);
+		
 		bind(FallbackEndTimeWarning.class).in(Singleton.class);
 
 		addPlanStrategyBinding(StrategicChargingReplanningStrategy.STRATEGY)
@@ -104,6 +109,10 @@ public class StrategicChargingModule extends AbstractModule {
 			.to(Key.get(TravelTime.class, Names.named(withinDayConfig.getCarMode())));
 
 		StrategicChargingConfigGroup chargingConfig = StrategicChargingConfigGroup.get(getConfig());
+		
+		if (chargingConfig.getPersistChargingState()) {
+			bind(ChargingStateStore.class).in(Singleton.class);
+		}
 
 		switch (chargingConfig.getSelectionStrategy()) {
 			case Best:

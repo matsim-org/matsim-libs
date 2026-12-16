@@ -12,9 +12,9 @@ import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTa
 import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
 import org.matsim.contrib.ev.strategic.v2g.V2GOperatorParameters;
 import org.matsim.core.config.Config;
-import org.matsim.core.config.ReflectiveConfigGroup.Parameter;
 import org.matsim.core.config.groups.QSimConfigGroup;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
 
 import jakarta.validation.constraints.DecimalMax;
@@ -184,6 +184,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	@Comment("Defines whether a person's power strategy that doesn't exist anymore falls back to the default strategy or throws an error")
 	private boolean ignoreMissingPowerStrategy = true;
 
+	@Parameter
+	@Comment("Vehicles that are plugged at the end of an iteration will be plugged to the same charger in the beginning of the next iteration")
+	private boolean persistChargingState = false;
+
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
@@ -197,6 +201,13 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 					"When using alternative caching, only one alternative can be chosen, so maximumAlternatives must be set to 1!");
 		}
 
+		if (persistChargingState) {
+			Preconditions.checkArgument(config.controller().getMobsim().equals("qsim"),
+					"Charging state persistence currently supports QSim only");
+			Preconditions.checkArgument(EvConfigGroup.get(config).getInitialSocBehavior()
+					== EvConfigGroup.InitialSocBehavior.UpdateAfterIteration,
+					"Session persistence requires ev.initialSocBehavior = UpdateAfterIteration");
+		}
 	}
 
 	public ChargingPlanScoringParameters getScoringParameters() {
@@ -406,5 +417,13 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public void setIgnoreMissingPowerStrategy(boolean val) {
 		this.ignoreMissingPowerStrategy = val;
+	}
+
+	public boolean getPersistChargingState() {
+		return persistChargingState;
+	}
+
+	public void setPersistChargingState(boolean val) {
+		this.persistChargingState = val;
 	}
 }

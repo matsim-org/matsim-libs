@@ -1,6 +1,7 @@
 package org.matsim.contrib.ev.strategic;
 
 import java.util.Map;
+import java.util.Optional;
 
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.ev.EvModule;
@@ -11,6 +12,7 @@ import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.power.DefaultPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.PowerStrategy;
 import org.matsim.contrib.ev.strategic.power.StrategicChargingStrategyProvider;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStatePropagation;
 import org.matsim.contrib.ev.strategic.reservation.StrategicChargingReservationEngine;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoring;
 import org.matsim.contrib.ev.strategic.tariff.ChargingTariffChooser;
@@ -25,6 +27,7 @@ import org.matsim.core.utils.timing.TimeInterpretation;
 
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import com.google.inject.multibindings.OptionalBinder;
 
 /**
  * The QSim components for startegic electric vehicle charging (SEVC).
@@ -37,6 +40,7 @@ public class StrategicChargingQSimModule extends AbstractQSimModule {
 	protected void configureQSim() {
 		addQSimComponentBinding(EvModule.EV_COMPONENT).to(FallbackEndTimeWarning.class);
 		bind(ChargingSlotProvider.class).to(StrategicChargingSlotProvider.class);
+		bind(WithinDayChargingStrategyProvider.class).to(StrategicChargingStrategyProvider.class);
 		bind(ChargingAlternativeProvider.class).to(StrategicChargingAlternativeProvider.class);
 		bind(CriticalAlternativeProvider.class);
 
@@ -45,15 +49,23 @@ public class StrategicChargingQSimModule extends AbstractQSimModule {
 		bind(StrategicChargingReservationEngine.class).in(Singleton.class);
 		addQSimComponentBinding(EvModule.EV_COMPONENT).to(StrategicChargingReservationEngine.class);
 
-		bind(WithinDayChargingStrategyProvider.class).to(StrategicChargingStrategyProvider.class);
+		// persistence
+		OptionalBinder.newOptionalBinder(binder(), ChargingStatePropagation.class);
+		StrategicChargingConfigGroup sevConfig = StrategicChargingConfigGroup.get(getConfig());
+
+		if (sevConfig.getPersistChargingState()) {
+			bind(ChargingStatePropagation.class).in(Singleton.class);
+			addQSimComponentBinding(EvModule.EV_COMPONENT).to(ChargingStatePropagation.class);
+		}
 	}
 
 	@Provides
 	@Singleton
 	StrategicChargingSlotProvider provideStrategicOfflineSlotProvider(ChargingInfrastructure infrastructure,
-	                                                                  TimeInterpretation timeInterpretation, Scenario scenario, WithinDayEvConfigGroup config, StrategicChargingSlotFactory slotFactory) {
+	                                                                  TimeInterpretation timeInterpretation, Scenario scenario, WithinDayEvConfigGroup config, StrategicChargingSlotFactory slotFactory,
+	                                                                  Optional<ChargingStatePropagation> propagation) {
 		return new StrategicChargingSlotProvider(infrastructure,
-			new ChargingSlotFinder(scenario, config.getCarMode()), slotFactory);
+			new ChargingSlotFinder(scenario, config.getCarMode()), slotFactory, propagation);
 	}
 
 	@Provides
@@ -70,8 +82,9 @@ public class StrategicChargingQSimModule extends AbstractQSimModule {
 
 	@Provides
 	@Singleton
-	StrategicChargingStrategyProvider provideStrategicChargingStrategyProvider(Map<String, PowerStrategy> strategies, DefaultPowerStrategy defaultStrategy, EventsManager eventsManager, StrategicChargingConfigGroup sevcConfig) {
+	StrategicChargingStrategyProvider provideStrategicChargingStrategyProvider(Map<String, PowerStrategy> strategies, DefaultPowerStrategy defaultStrategy, EventsManager eventsManager, StrategicChargingConfigGroup sevcConfig,
+	                                                                       Optional<ChargingStatePropagation> propagation) {
 		// BIDI TODO Make the true configurable from config
-		return new StrategicChargingStrategyProvider(strategies, defaultStrategy, eventsManager, sevcConfig.getIgnoreMissingPowerStrategy());
+		return new StrategicChargingStrategyProvider(strategies, defaultStrategy, eventsManager, sevcConfig.getIgnoreMissingPowerStrategy(), propagation);
 	}
 }
