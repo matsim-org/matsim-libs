@@ -22,6 +22,8 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
+import org.matsim.contrib.dvrp.load.DvrpLoad;
+import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.core.config.Config;
 
 import java.util.Objects;
@@ -84,6 +86,11 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 		+ " design; the schedule bounds the ride instead. The drt route keeps the maximum travel time as its travel time"
 		+ " estimate either way, so it should stay a plausible value.")
 	private boolean limitTravelTime = false;
+
+	@Parameter
+	@Comment("Capacity a vehicle needs to run a line service, in the load format of the mode (e.g. \"1\" or \"passengers=1\")."
+		+ " Optional; without it, any vehicle may run a line service.")
+	private String requiredCapacity;
 
 	public FlexibleTransitParams() {
 		super(SET_NAME);
@@ -148,6 +155,21 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	public FlexibleTransitParams setLimitTravelTime(boolean limitTravelTime) {
 		this.limitTravelTime = limitTravelTime;
+		return this;
+	}
+
+	public String getRequiredCapacity() {
+		return requiredCapacity;
+	}
+
+	/** The required capacity read with the load type of the mode; the empty load if none is set. */
+	public DvrpLoad getRequiredCapacity(DvrpLoadType loadType) {
+		return requiredCapacity == null || requiredCapacity.isBlank() ? loadType.getEmptyLoad()
+			: loadType.deserialize(requiredCapacity);
+	}
+
+	public FlexibleTransitParams setRequiredCapacity(String requiredCapacity) {
+		this.requiredCapacity = requiredCapacity;
 		return this;
 	}
 }

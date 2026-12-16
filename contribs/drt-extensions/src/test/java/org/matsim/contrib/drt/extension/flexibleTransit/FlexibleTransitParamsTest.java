@@ -25,6 +25,8 @@ import org.matsim.contrib.drt.extension.DrtWithExtensionsConfigGroup;
 import org.matsim.contrib.drt.extension.flexibleTransit.FlexibleTransitParams.StopFlexibility;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
+import org.matsim.contrib.dvrp.load.IntegerLoadType;
+import org.matsim.contrib.dvrp.load.IntegersLoadType;
 import org.matsim.contrib.dvrp.run.DvrpConfigGroup;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -35,6 +37,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class FlexibleTransitParamsTest {
+
+	/** Without requiredCapacity any vehicle may run a line service; a value is read with the load type of the mode. */
+	@Test
+	void requiredCapacity_noneByDefault_elseReadWithTheLoadType() {
+		IntegerLoadType passengers = new IntegerLoadType("passengers");
+		assertThat(new FlexibleTransitParams().getRequiredCapacity(passengers)).isEqualTo(passengers.getEmptyLoad());
+		assertThat(new FlexibleTransitParams().setRequiredCapacity("1").getRequiredCapacity(passengers))
+				.isEqualTo(passengers.fromInt(1));
+
+		IntegersLoadType withWheelchairs = new IntegersLoadType("passengers", "wheelchairs");
+		assertThat(new FlexibleTransitParams().setRequiredCapacity("1").getRequiredCapacity(withWheelchairs))
+				.isEqualTo(withWheelchairs.fromArray(1, 0));
+	}
 
 	@Test
 	void absentByDefault_soAModeIsOrdinaryDrt() {
