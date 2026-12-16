@@ -24,40 +24,65 @@ package org.matsim.freight.carriers.jsprit;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.graphhopper.jsprit.core.algorithm.box.Jsprit;
 import com.graphhopper.jsprit.core.problem.Location;
 import com.graphhopper.jsprit.core.problem.driver.Driver;
+import com.graphhopper.jsprit.core.problem.job.Service;
+import com.graphhopper.jsprit.core.problem.solution.VehicleRoutingProblemSolution;
+import com.graphhopper.jsprit.core.problem.solution.route.VehicleRoute;
 import com.graphhopper.jsprit.core.problem.vehicle.Vehicle;
-import java.util.Arrays;
+import com.graphhopper.jsprit.core.util.Solutions;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.contrib.roadpricing.*;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.network.NetworkChangeEvent;
+import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.network.TimeDependentNetwork;
 import org.matsim.core.network.io.MatsimNetworkReader;
+import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
-import org.matsim.freight.carriers.CarrierVehicle;
+import org.matsim.examples.ExamplesUtils;
+import org.matsim.freight.carriers.*;
 import org.matsim.testcases.MatsimTestUtils;
-import org.matsim.vehicles.CostInformation;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 import org.matsim.vehicles.VehiclesFactory;
 
+/**
+ * Tests network-based transport costs, mode restrictions, and routing of carrier plans.
+ */
 public class NetworkBasedTransportCostsTest {
 
 
 	private static final String TYPE_1 = "type1";
 	private static final String TYPE_2 = "type2";
+	private static final String DEPOT_LINK = "i(1,0)";
+	private static final String DESTINATION_LINK = "i(3,0)";
+	private static final String CAR_ONLY_LINK = "i(2,0)";
+	private static final List<String> CAR_PATH = List.of(CAR_ONLY_LINK);
+	private static final List<String> TRUCK_PATH = List.of("j(1,1)", "j(1,2)", "i(2,2)", "j(2,2)R", "j(2,1)R");
+	private static final Location DEPOT = Location.newInstance(DEPOT_LINK);
+	private static final Location DESTINATION = Location.newInstance(DESTINATION_LINK);
+
 	@RegisterExtension
 	public final MatsimTestUtils utils = new MatsimTestUtils();
 
@@ -89,8 +114,8 @@ public class NetworkBasedTransportCostsTest {
 		Network network = scenario.getNetwork();
 		NetworkBasedTransportCosts.Builder builder;
 		if (supplyVehicleTypes) {
-			VehicleType type1 = VehicleUtils.createVehicleType(Id.createVehicleTypeId(TYPE_1));
-			VehicleType type2 = VehicleUtils.createVehicleType(Id.createVehicleTypeId(TYPE_2));
+			VehicleType type1 = VehicleUtils.createVehicleType(Id.createVehicleTypeId(TYPE_1), TransportMode.car);
+			VehicleType type2 = VehicleUtils.createVehicleType(Id.createVehicleTypeId(TYPE_2), TransportMode.car);
 			type1.getCostInformation().setCostsPerMeter(2.0);
 			type2.getCostInformation().setCostsPerMeter(4.0);
 			for (VehicleType type : List.of(type1, type2)) {
@@ -107,6 +132,10 @@ public class NetworkBasedTransportCostsTest {
 
 		Vehicle vehicle1 = mockVehicle("vehicle1", TYPE_1);
 		Vehicle vehicle2 = mockVehicle("vehicle2", TYPE_2);
+		if (supplyVehicleTypes) {
+			when(vehicle1.getType().getUserData()).thenReturn(null);
+			when(vehicle2.getType().getUserData()).thenReturn(null);
+		}
 
 		Assertions.assertEquals(20000.0, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle1), 0.01);
 		Assertions.assertEquals(40000.0, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
@@ -211,7 +240,7 @@ public class NetworkBasedTransportCostsTest {
 		VehiclesFactory vf = scenario.getVehicles().getFactory();
 		final Vehicle vehicle1;
 		{
-			VehicleType vehType1 = vf.createVehicleType( Id.createVehicleTypeId(TYPE_1) );
+			VehicleType vehType1 = vf.createVehicleType( Id.createVehicleTypeId(TYPE_1) ).setNetworkMode(TransportMode.car);
 				vehType1.getCostInformation().setFixedCost(10.0);
 				vehType1.getCostInformation().setCostsPerSecond(0.0);
 				vehType1.getCostInformation().setCostsPerMeter(2.0);
@@ -223,7 +252,7 @@ public class NetworkBasedTransportCostsTest {
 
 		final Vehicle vehicle2;
 		{
-			VehicleType vehType2 = vf.createVehicleType(Id.createVehicleTypeId(TYPE_2));
+			VehicleType vehType2 = vf.createVehicleType(Id.createVehicleTypeId(TYPE_2)).setNetworkMode(TransportMode.car);
 				vehType2.getCostInformation().setFixedCost(20.0);
 				vehType2.getCostInformation().setCostsPerSecond(0.0);
 				vehType2.getCostInformation().setCostsPerMeter(4.0);
@@ -301,6 +330,35 @@ public class NetworkBasedTransportCostsTest {
 		Assertions.assertEquals(40049.995, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
 		Assertions.assertEquals(20000.0, c.getDistance(Location.newInstance("6"), Location.newInstance("21"), 0.0, vehicle2), 0.01);
 
+	}
+
+	/** Checks that registered MATSim vehicle types require a nonblank network mode before routing. */
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {" "})
+	void rejectsRegisteredTypesWithoutNetworkMode(String mode) {
+		VehicleType type = VehicleUtils.createVehicleType(Id.createVehicleTypeId("missingMode"), mode);
+		IllegalStateException exception = Assertions.assertThrows(IllegalStateException.class,
+			() -> NetworkBasedTransportCosts.Builder.newInstance(loadNetwork(false), List.of(type)));
+		Assertions.assertTrue(exception.getMessage().contains("missingMode"));
+		Assertions.assertTrue(exception.getMessage().contains("networkMode"));
+	}
+
+	/** Checks that jsprit vehicles require MATSim type metadata with a network mode when no type is registered. */
+	@ParameterizedTest(name = "MATSim type metadata present: {0}")
+	@ValueSource(booleans = {false, true})
+	void rejectsJspritVehiclesWithoutNetworkMode(boolean attachMatsimType) {
+		var builder = NetworkBasedTransportCosts.Builder.newInstance(loadNetwork(false));
+		builder.addVehicleTypeSpecificCosts(TYPE_1, 0., 0., 1.);
+		NetworkBasedTransportCosts costs = builder.build();
+		Vehicle vehicle = mockVehicle("standalone", TYPE_1);
+		when(vehicle.getType().getUserData()).thenReturn(attachMatsimType
+			? VehicleUtils.createVehicleType(Id.createVehicleTypeId(TYPE_1), null) : null);
+
+		IllegalStateException exception = Assertions.assertThrows(IllegalStateException.class,
+			() -> costs.getTransportCost(DEPOT, DESTINATION, 0., null, vehicle));
+		Assertions.assertTrue(exception.getMessage().contains("networkMode"));
+		Assertions.assertTrue(exception.getMessage().contains(attachMatsimType ? TYPE_1 : "standalone"));
 	}
 
 	/**
@@ -446,6 +504,9 @@ public class NetworkBasedTransportCostsTest {
 		com.graphhopper.jsprit.core.problem.vehicle.VehicleType type = mock(com.graphhopper.jsprit.core.problem.vehicle.VehicleType.class);
 		when(type.getMaxVelocity()).thenReturn(5.0);
 		when(type.getTypeId()).thenReturn(typeId);
+		VehicleType matsimType = VehicleUtils.createVehicleType(Id.createVehicleTypeId(typeId), TransportMode.car);
+		matsimType.setMaximumVelocity(5.0);
+		when(type.getUserData()).thenReturn(matsimType);
 		when(vehicle.getType()).thenReturn(type);
 		when(vehicle.getId()).thenReturn(vehicleId);
 		return vehicle;
@@ -459,4 +520,49 @@ public class NetworkBasedTransportCostsTest {
 		return MatsimJspritFactory.createPlan(new VehicleRoutingProblemSolution(List.of(route), 0.));
 	}
 
+	private static VehicleRoutingProblemSolution solve(Carrier carrier, Network network, NetworkBasedTransportCosts costs) {
+		var problem = MatsimJspritFactory.createRoutingProblemBuilder(carrier, network).setRoutingCost(costs).build();
+		var algorithm = Jsprit.Builder.newInstance(problem).buildAlgorithm();
+		algorithm.setMaxIterations(10);
+		return Solutions.bestOf(algorithm.searchSolutions());
+	}
+
+	private static Carrier createCarrier(VehicleType... types) {
+		Carrier carrier = CarriersUtils.createCarrier(Id.create("carrier", Carrier.class));
+		var capabilities = CarrierCapabilities.Builder.newInstance().setFleetSize(CarrierCapabilities.FleetSize.FINITE);
+		for (VehicleType type : types) {
+			capabilities.addVehicle(CarrierVehicle.Builder.newInstance(Id.createVehicleId(type.getId()), Id.createLinkId(DEPOT_LINK), type)
+				.setLatestEnd(10000.).build());
+		}
+		carrier.setCarrierCapabilities(capabilities.build());
+		return carrier;
+	}
+
+	private static VehicleType createType(String id, String mode, int capacity) {
+		VehicleType type = VehicleUtils.createVehicleType(Id.createVehicleTypeId(id), mode);
+		type.getCapacity().setOther(capacity);
+		type.setMaximumVelocity(10.);
+		type.getCostInformation().setCostsPerMeter(1.);
+		type.getCostInformation().setCostsPerSecond(0.);
+		type.getCostInformation().setFixedCost(0.);
+		return type;
+	}
+
+	/**
+	 * Loads the standard grid and restricts its direct connection to cars, leaving a detour for trucks.
+	 *
+	 * @param timeVariant whether the network supports time-dependent change events
+	 */
+	private static Network loadNetwork(boolean timeVariant) {
+		URL context = ExamplesUtils.getTestScenarioURL("freight-chessboard-9x9");
+		URL networkURL = IOUtils.extendUrl(context, "grid9x9.xml");
+		NetworkConfigGroup networkConfig = new NetworkConfigGroup();
+		networkConfig.setTimeVariantNetwork(timeVariant);
+		Network network = NetworkUtils.createNetwork(networkConfig);
+		new MatsimNetworkReader(network).readURL(networkURL);
+		network.getLinks().values().forEach(link -> link.setAllowedModes(Set.of(TransportMode.car, TransportMode.truck)));
+		// Cars can continue east along the bottom row; trucks must take the northern detour.
+		network.getLinks().get(Id.createLinkId(CAR_ONLY_LINK)).setAllowedModes(Set.of(TransportMode.car));
+		return network;
+	}
 }

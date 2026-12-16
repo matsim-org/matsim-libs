@@ -25,26 +25,31 @@ import com.graphhopper.jsprit.core.problem.VehicleRoutingProblem;
 import com.graphhopper.jsprit.core.problem.cost.VehicleRoutingTransportCosts;
 import com.graphhopper.jsprit.core.problem.driver.Driver;
 import com.graphhopper.jsprit.core.problem.vehicle.Vehicle;
-import com.graphhopper.jsprit.core.problem.vehicle.VehicleImpl;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
+import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
 import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl;
+import org.matsim.core.config.groups.NetworkConfigGroup;
+import org.matsim.core.network.TimeDependentNetwork;
+import org.matsim.core.router.SingleModeNetworksCache;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculator.Path;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
+import org.matsim.core.router.util.LeastCostPathUtils;
+import org.matsim.core.router.util.LeastCostPathUtils.NoPathBehavior;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.utils.misc.Counter;
-import org.matsim.freight.carriers.CarrierVehicle;
 import org.matsim.utils.objectattributes.attributable.Attributes;
 import org.matsim.utils.objectattributes.attributable.AttributesImpl;
 import org.matsim.vehicles.VehicleType;
@@ -82,6 +87,12 @@ import org.matsim.vehicles.VehicleUtils;
  * Keep in mind that if you have many locations, small time-bins and many
  * vehicleTypes, calculations get very time- and memory-consuming.
  *
+ * <p>Vehicle-specific queries use a network filtered by the vehicle type's network mode.
+ * Each vehicle requires a MATSim vehicle type with a nonblank network mode, supplied as jsprit type
+ * user data or registered with the builder.
+ * Unreachable connections, including forbidden start or destination links, have infinite costs,
+ * travel time, and distance. Vehicle-independent estimates use the full network.
+ *
  * @author stefan schröder
  *
  */
@@ -98,8 +109,8 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	}
 
 	/**
-	 * This creates a matsim-vehicle {@link org.matsim.vehicles.Vehicle} from a
-	 * matsim-freight-vehicle {@link CarrierVehicle} and jsprit-vehicle .
+	 * Wraps a jsprit vehicle as a MATSim {@link org.matsim.vehicles.Vehicle},
+	 * requiring a MATSim vehicle type with a network mode.
 	 *
 	 * @author stefan schröder
 	 *
@@ -112,21 +123,17 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 		private final Attributes attributes = new AttributesImpl();
 
-		public MatsimVehicleWrapper(com.graphhopper.jsprit.core.problem.vehicle.Vehicle vehicle) {
-			this.vehicleId = Id.create(vehicle.getId(), org.matsim.vehicles.Vehicle.class);
-			this.vehicleType = makeType(vehicle.getType().getTypeId(), vehicle.getType().getMaxVelocity());
-		}
-
-		public MatsimVehicleWrapper(CarrierVehicle vehicle) {
-			this.vehicleId = vehicle.getId();
-			this.vehicleType = vehicle.getType();
-		}
-
-		private org.matsim.vehicles.VehicleType makeType(String typeId, double maxVelocity) {
-			org.matsim.vehicles.VehicleType vehicleTypeImpl = VehicleUtils
-					.createVehicleType(Id.createVehicleTypeId(typeId));
-			vehicleTypeImpl.setMaximumVelocity(maxVelocity);
-			return vehicleTypeImpl;
+		private MatsimVehicleWrapper(Vehicle vehicle, VehicleType knownType) {
+			this.vehicleId = Id.createVehicleId(vehicle.getId());
+			this.vehicleType = vehicle.getType().getUserData() instanceof VehicleType type ? type : knownType;
+			if (this.vehicleType == null) {
+				throw new IllegalStateException("No MATSim vehicle type with a networkMode found for jsprit vehicle '"
+					+ vehicle.getId() + "'. Supply the MATSim type as jsprit type user data or register it with the transport costs builder.");
+			}
+			// Registered type instances have already been checked by the builder.
+			if (this.vehicleType != knownType) {
+				requireNetworkMode(this.vehicleType);
+			}
 		}
 
 		@Override
@@ -299,7 +306,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 		private int timeSliceWidth = Integer.MAX_VALUE;
 
-		private LeastCostPathCalculatorFactory leastCostPathCalculatorFactory = (network, travelCosts, travelTimes) -> new SpeedyALTFactory().createPathCalculator(network, travelCosts, travelTime);
+		private LeastCostPathCalculatorFactory leastCostPathCalculatorFactory = new SpeedyALTFactory();
 
 //		private VehicleTypeDependentRoadPricingCalculator roadPricingScheme = new VehicleTypeDependentRoadPricingCalculator();
 		private RoadPricingScheme roadPricingScheme;
@@ -309,6 +316,8 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 		private final Network network;
 
 		private final Map<String, VehicleTypeVarCosts> typeSpecificCosts = new HashMap<>();
+
+		private final Map<String, VehicleType> vehicleTypes = new HashMap<>();
 
 		private boolean isFIFO = false;
 
@@ -329,6 +338,8 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 		private void retrieveTypeSpecificCosts(Collection<VehicleType> vehicleTypes) {
 			for (VehicleType type : vehicleTypes) {
+				requireNetworkMode(type);
+				this.vehicleTypes.put(type.getId().toString(), type);
 				typeSpecificCosts.put(type.getId().toString(), new VehicleTypeVarCosts(
 						type.getCostInformation().getCostsPerMeter(), type.getCostInformation().getCostsPerSecond()));
 			}
@@ -478,7 +489,17 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 	public final Counter ttRequestedCounter;
 
-	private final Map<String, org.matsim.vehicles.Vehicle> matsimVehicles = new HashMap<>();
+	/** Identifies cached wrappers without mixing actual vehicles and vehicle-independent estimates. */
+	private record VehicleKey(String vehicleId, String vehicleTypeId) {}
+
+	private final Map<VehicleKey, org.matsim.vehicles.Vehicle> matsimVehicles = new ConcurrentHashMap<>();
+
+	private final Map<String, VehicleType> vehicleTypes;
+
+	private final SingleModeNetworksCache modeNetworks;
+
+	private static final TransportData UNREACHABLE = new TransportData(
+		Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
 
 	/**
 	 * by default sets the {@link SpeedyALTFactory}
@@ -489,6 +510,8 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 	private final String defaultTypeId;
 
+	private final org.matsim.vehicles.Vehicle defaultVehicle;
+
 	private NetworkBasedTransportCosts(Builder builder) {
 		super();
 		this.travelDisutility = builder.finalDisutility;
@@ -497,6 +520,13 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 		this.leastCostPathCalculatorFactory = builder.leastCostPathCalculatorFactory;
 		this.timeSliceWidth = builder.timeSliceWidth;
 		this.defaultTypeId = builder.defaultTypeId;
+		// This synthetic vehicle is used only for vehicle-independent estimates, which use the full network.
+		this.defaultVehicle = VehicleUtils.createVehicle(Id.createVehicleId("default"),
+			VehicleUtils.createVehicleType(Id.createVehicleTypeId(defaultTypeId), TransportMode.car));
+		this.vehicleTypes = Map.copyOf(builder.vehicleTypes);
+		NetworkConfigGroup networkConfig = new NetworkConfigGroup();
+		networkConfig.setTimeVariantNetwork(network instanceof TimeDependentNetwork);
+		this.modeNetworks = new SingleModeNetworksCache(network, networkConfig);
 		this.ttMemorizedCounter = new Counter("#TransportCostValues cached ");
 		this.ttRequestedCounter = new Counter("numTravelCosts requested ");
 	}
@@ -516,60 +546,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	@Override
 	public double getTransportTime(Location fromId, Location toId, double departureTime, Driver driver,
 			Vehicle vehicle) {
-		if (fromId.equals(toId)) {
-			return 0.0;
-		}
-		if (vehicle == null) {
-			vehicle = getDefaultVehicle(fromId);
-		}
-		String typeId = vehicle.getType().getTypeId();
-		int timeSlice = getTimeSlice(departureTime);
-		departureTime = timeSlice*timeSliceWidth;
-		TransportDataKey transportDataKey = makeKey(fromId.getId(), toId.getId(), timeSlice, typeId);
-		TransportData data = costCache.get(transportDataKey);
-		double transportTime;
-
-		if (data != null) {
-			transportTime = data.transportTime;
-		} else {
-			informStartCalc();
-			Id<Link> fromLinkId = Id.create(fromId.getId(), Link.class);
-			Id<Link> toLinkId = Id.create(toId.getId(), Link.class);
-			Link fromLink = network.getLinks().get(fromLinkId);
-			Link toLink = network.getLinks().get(toLinkId);
-			// because path not includes in&out Link
-
-			org.matsim.vehicles.Vehicle matsimVehicle = getMatsimVehicle(vehicle);
-			LeastCostPathCalculator router = createLeastCostPathCalculator();
-			Path path = router.calcLeastCostPath(fromLink, toLink, departureTime, null,
-					matsimVehicle);
-//			if(path == null) return Double.MAX_VALUE;
-			double additionalCostTo = travelDisutility.getLinkTravelDisutility(toLink, departureTime + path.travelTime,
-					null, matsimVehicle);
-			double additionalTimeTo = travelTime.getLinkTravelTime(toLink, departureTime + path.travelTime, null,
-					matsimVehicle);
-
-			double travelDistance = fromLink.getLength();
-			for (Link link : path.links) {
-				travelDistance = travelDistance + link.getLength();
-			}
-			TransportData newData = new TransportData(path.travelCost + additionalCostTo,
-					path.travelTime + additionalTimeTo, travelDistance);
-			TransportData existingData = costCache.putIfAbsent(transportDataKey, newData);
-			ttMemorizedCounter.incCounter();
-			if (existingData == null) {
-				existingData = newData;
-			}
-			transportTime = existingData.transportTime;
-			informEndCalc();
-		}
-		return transportTime;
-	}
-
-	private VehicleImpl getDefaultVehicle(Location fromId) {
-		return VehicleImpl.Builder.newInstance("default").setType(
-				com.graphhopper.jsprit.core.problem.vehicle.VehicleTypeImpl.Builder.newInstance(defaultTypeId).build())
-				.setStartLocation(fromId).build();
+		return getTransportData(fromId, toId, departureTime, vehicle).transportTime;
 	}
 
 	private void informEndCalc() {
@@ -597,57 +574,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	@Override
 	public double getTransportCost(Location fromId, Location toId, double departureTime, Driver driver,
 			Vehicle vehicle) {
-		if (fromId == null || toId == null)
-			throw new IllegalStateException("either fromId (" + fromId + ") or toId (" + toId
-					+ ") is null [departureTime=" + departureTime + "][vehicle=" + vehicle + "]");
-		if (fromId.equals(toId)) {
-			return 0.0;
-		}
-		if (vehicle == null) {
-			vehicle = getDefaultVehicle(fromId);
-		}
-		Id<Link> fromLinkId = Id.create(fromId.getId(), Link.class);
-		Id<Link> toLinkId = Id.create(toId.getId(), Link.class);
-		Link fromLink = network.getLinks().get(fromLinkId);
-		Link toLink = network.getLinks().get(toLinkId);
-		LeastCostPathCalculator router = createLeastCostPathCalculator();
-
-		int timeSlice = getTimeSlice(departureTime);
-		departureTime = timeSlice*timeSliceWidth;
-		String typeId = vehicle.getType().getTypeId();
-		TransportDataKey transportDataKey = makeKey(fromId.getId(), toId.getId(), timeSlice, typeId);
-		TransportData data = costCache.get(transportDataKey);
-		double transportCost;
-
-		if (data != null) {
-			transportCost = data.transportCosts;
-		} else {
-			informStartCalc();
-			org.matsim.vehicles.Vehicle matsimVehicle = getMatsimVehicle(vehicle);
-			Path path = router.calcLeastCostPath(fromLink, toLink, departureTime, null,
-					matsimVehicle);
-//			if(path == null) return Double.MAX_VALUE;
-			double additionalCostTo = travelDisutility.getLinkTravelDisutility(toLink, departureTime + path.travelTime,
-					null, matsimVehicle);
-			double additionalTimeTo = travelTime.getLinkTravelTime(toLink, departureTime + path.travelTime, null,
-					matsimVehicle);
-			double travelDistance = fromLink.getLength();
-			for (Link link : path.links) {
-				travelDistance = travelDistance + link.getLength();
-			}
-
-			TransportData newData = new TransportData(path.travelCost + additionalCostTo,
-					path.travelTime + additionalTimeTo, travelDistance);
-			TransportData existingData = costCache.putIfAbsent(transportDataKey, newData);
-			ttMemorizedCounter.incCounter();
-			if (existingData == null) {
-				// succeeded
-				existingData = newData;
-			}
-			transportCost = existingData.transportCosts;
-			informEndCalc();
-		}
-		return transportCost;
+		return getTransportData(fromId, toId, departureTime, vehicle).transportCosts;
 	}
 
 	/**
@@ -664,50 +591,56 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	 */
 	@Override
 	public double getDistance(Location fromId, Location toId, double departureTime, Vehicle vehicle) {
-		if (fromId.equals(toId)) {
-			return 0.0;
+		return getTransportData(fromId, toId, departureTime, vehicle).transportDistance;
+	}
+
+	/**
+	 * Returns infinite costs, travel time, and distance for connections that the vehicle cannot use.
+	 * Infinite travel time lets jsprit's hard time-window constraint reject infeasible insertions.
+	 */
+	private TransportData getTransportData(Location fromId, Location toId, double departureTime, Vehicle vehicle) {
+		if (fromId == null || toId == null) {
+			throw new IllegalStateException("either fromId (" + fromId + ") or toId (" + toId
+				+ ") is null [departureTime=" + departureTime + "][vehicle=" + vehicle + "]");
 		}
-		if (vehicle == null) {
-			vehicle = getDefaultVehicle(fromId);
-		}
-		String typeId = vehicle.getType().getTypeId();
 		int timeSlice = getTimeSlice(departureTime);
-		departureTime = timeSlice*timeSliceWidth;
-		TransportDataKey transportDataKey = makeKey(fromId.getId(), toId.getId(), timeSlice, typeId);
-		TransportData data = costCache.get(transportDataKey);
-		double travelDistance;
-		if (data != null) {
-			travelDistance = data.transportDistance;
-		} else {
-			informStartCalc();
-			Id<Link> fromLinkId = Id.create(fromId.getId(), Link.class);
-			Id<Link> toLinkId = Id.create(toId.getId(), Link.class);
-			Link fromLink = network.getLinks().get(fromLinkId);
-			Link toLink = network.getLinks().get(toLinkId);
-			travelDistance = fromLink.getLength();
-			org.matsim.vehicles.Vehicle matsimVehicle = getMatsimVehicle(vehicle);
-			LeastCostPathCalculator router = createLeastCostPathCalculator();
-			Path path = router.calcLeastCostPath(fromLink, toLink, departureTime, null,
-					matsimVehicle);
-//			if(path == null) return Double.MAX_VALUE;
-			double additionalCostTo = travelDisutility.getLinkTravelDisutility(toLink, departureTime + path.travelTime,
-					null, matsimVehicle);
-			double additionalTimeTo = travelTime.getLinkTravelTime(toLink, departureTime + path.travelTime, null,
-					matsimVehicle);
-			for (Link link : path.links) {
-				travelDistance = travelDistance + link.getLength();
+		String typeId = vehicle == null ? defaultTypeId : vehicle.getType().getTypeId();
+		TransportDataKey key = new TransportDataKey(fromId.getId(), toId.getId(), timeSlice, typeId);
+		TransportData cached = costCache.get(key);
+		if (cached != null) {
+			return cached;
+		}
+		informStartCalc();
+		try {
+			Link fromLink = Objects.requireNonNull(network.getLinks().get(Id.createLinkId(fromId.getId())), "from link is missing: " + fromId);
+			Link toLink = Objects.requireNonNull(network.getLinks().get(Id.createLinkId(toId.getId())), "to link is missing: " + toId);
+			org.matsim.vehicles.Vehicle matsimVehicle = vehicle == null ? defaultVehicle : getMatsimVehicle(vehicle);
+			double routingTime = (double) timeSlice * timeSliceWidth;
+			Path path = getRouter().calcLeastCostPath(fromLink, toLink, routingTime, null, matsimVehicle);
+			TransportData data;
+			if (path == null) {
+				data = UNREACHABLE;
+			} else if (fromId.equals(toId)) {
+				data = new TransportData(0., 0., 0.);
+			} else {
+				double arrivalTime = routingTime + path.travelTime;
+				double additionalCostTo = travelDisutility.getLinkTravelDisutility(toLink, arrivalTime, null, matsimVehicle);
+				double additionalTimeTo = travelTime.getLinkTravelTime(toLink, arrivalTime, null, matsimVehicle);
+				double distance = fromLink.getLength();
+				for (Link link : path.links) {
+					distance += link.getLength();
+				}
+				data = new TransportData(path.travelCost + additionalCostTo, path.travelTime + additionalTimeTo, distance);
 			}
-			TransportData newData = new TransportData(path.travelCost + additionalCostTo,
-					path.travelTime + additionalTimeTo, travelDistance);
-			TransportData existingData = costCache.putIfAbsent(transportDataKey, newData);
+			TransportData existing = costCache.putIfAbsent(key, data);
+			if (existing != null) {
+				return existing;
+			}
 			ttMemorizedCounter.incCounter();
-			if (existingData == null) {
-				existingData = newData;
-			}
-			travelDistance = existingData.transportDistance;
+			return data;
+		} finally {
 			informEndCalc();
 		}
-		return travelDistance;
 	}
 
 	/**
@@ -749,36 +682,21 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 		return getTransportTime(fromId, toId, arrivalTime, driver, vehicle);
 	}
 
-	private org.matsim.vehicles.Vehicle getMatsimVehicle(Vehicle vehicle) {
-		String typeId = vehicle.getType().getTypeId();
-		org.matsim.vehicles.Vehicle matsimVehicle = matsimVehicles.get(typeId);
-		if (matsimVehicle != null) {
-			return matsimVehicle;
+	private static void requireNetworkMode(VehicleType type) {
+		if (!type.hasNetworkMode() || type.getNetworkMode().isBlank()) {
+			throw new IllegalStateException("Vehicle type '" + type.getId()
+				+ "' must have a nonblank networkMode. Set networkMode explicitly on the MATSim vehicle type.");
 		}
-		matsimVehicle = new MatsimVehicleWrapper(vehicle);
-		matsimVehicles.put(typeId, matsimVehicle);
-		return matsimVehicle;
 	}
 
-	private TransportDataKey makeKey(String fromId, String toId, long time, String vehicleType) {
-		return new TransportDataKey(fromId, toId, time, vehicleType);
+	private org.matsim.vehicles.Vehicle getMatsimVehicle(Vehicle vehicle) {
+		VehicleKey key = new VehicleKey(vehicle.getId(), vehicle.getType().getTypeId());
+		return matsimVehicles.computeIfAbsent(key, id ->
+			new MatsimVehicleWrapper(vehicle, vehicleTypes.get(vehicle.getType().getTypeId())));
 	}
 
 	public LeastCostPathCalculator getRouter() {
-		return createLeastCostPathCalculator();
-	}
-
-	private LeastCostPathCalculator createLeastCostPathCalculator() {
-		LeastCostPathCalculator router = routerCache.get(Thread.currentThread().threadId());
-		if (router == null) {
-			LeastCostPathCalculator newRouter = leastCostPathCalculatorFactory.createPathCalculator(network,
-					travelDisutility, travelTime);
-			router = routerCache.putIfAbsent(Thread.currentThread().threadId(), newRouter);
-			if (router == null) {
-				router = newRouter;
-			}
-		}
-		return router;
+		return routerCache.computeIfAbsent(Thread.currentThread().threadId(), id -> new NetworkModeRouter());
 	}
 
 	private int getTimeSlice(double time) {
@@ -808,6 +726,67 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	 */
 	public TravelTime getTravelTime() {
 		return travelTime;
+	}
+
+	/**
+	 * Selects a mode-filtered network for each vehicle and keeps one delegate per mode on this thread.
+	 * Vehicle-independent neighborhood estimates use the full network.
+	 */
+	private final class NetworkModeRouter implements LeastCostPathCalculator {
+		private final Map<Network, LeastCostPathCalculator> delegates = new HashMap<>();
+		private NoPathBehavior noPathBehavior = NoPathBehavior.none;
+
+		private Network getRoutingNetwork(org.matsim.vehicles.Vehicle vehicle) {
+			return vehicle.getType().getId().toString().equals(defaultTypeId) ? network
+				: modeNetworks.getOrCreateSingleModeNetwork(vehicle.getType().getNetworkMode());
+		}
+
+		private LeastCostPathCalculator getDelegate(Network routingNetwork) {
+			return delegates.computeIfAbsent(routingNetwork, filtered -> {
+				LeastCostPathCalculator delegate = leastCostPathCalculatorFactory.createPathCalculator(filtered, travelDisutility, travelTime);
+				delegate.setNoPathBehavior(noPathBehavior);
+				return delegate;
+			});
+		}
+
+		@Override
+		public Path calcLeastCostPath(Link fromLink, Link toLink, double startTime, Person person, org.matsim.vehicles.Vehicle vehicle) {
+			return calcLeastCostPath(fromLink, toLink, startTime, person, vehicle, Double.POSITIVE_INFINITY);
+		}
+
+		@Override
+		public Path calcLeastCostPath(Link fromLink, Link toLink, double startTime, Person person,
+									  org.matsim.vehicles.Vehicle vehicle, double maxCost) {
+			Network routingNetwork = getRoutingNetwork(vehicle);
+			Link filteredFrom = routingNetwork.getLinks().get(fromLink.getId());
+			Link filteredTo = routingNetwork.getLinks().get(toLink.getId());
+			if (filteredFrom == null || filteredTo == null) {
+				LeastCostPathUtils.handleNotFound(noPathBehavior, log, fromLink, toLink, person, vehicle);
+				return null;
+			}
+			if (filteredFrom.getId().equals(filteredTo.getId())) {
+				return new Path(List.of(filteredFrom.getToNode()), List.of(), 0., 0.);
+			}
+			return getDelegate(routingNetwork).calcLeastCostPath(filteredFrom, filteredTo, startTime, person, vehicle, maxCost);
+		}
+
+		@Override
+		public Path calcLeastCostPath(Node fromNode, Node toNode, double startTime, Person person, org.matsim.vehicles.Vehicle vehicle) {
+			Network routingNetwork = getRoutingNetwork(vehicle);
+			Node filteredFrom = routingNetwork.getNodes().get(fromNode.getId());
+			Node filteredTo = routingNetwork.getNodes().get(toNode.getId());
+			if (filteredFrom == null || filteredTo == null) {
+				LeastCostPathUtils.handleNotFound(noPathBehavior, log, fromNode, toNode, person, vehicle);
+				return null;
+			}
+			return getDelegate(routingNetwork).calcLeastCostPath(filteredFrom, filteredTo, startTime, person, vehicle);
+		}
+
+		@Override
+		public void setNoPathBehavior(NoPathBehavior behavior) {
+			noPathBehavior = Objects.requireNonNull(behavior);
+			delegates.values().forEach(delegate -> delegate.setNoPathBehavior(behavior));
+		}
 	}
 
 }
