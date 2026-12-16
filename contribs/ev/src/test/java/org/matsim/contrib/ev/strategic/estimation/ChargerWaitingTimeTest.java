@@ -1,4 +1,4 @@
-package org.matsim.contrib.ev.strategic.chargerwaitingtime;
+package org.matsim.contrib.ev.strategic.estimation;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,7 +17,13 @@ import org.matsim.contrib.ev.charging.QueuedAtChargerEvent;
 import org.matsim.contrib.ev.charging.QuitQueueAtChargerEvent;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup;
-import org.matsim.contrib.ev.strategic.chargerwaitingtime.ChargerEstimationContainer.Item;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationBinning;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationCollector;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationContainer;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationParameters;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimator;
+import org.matsim.contrib.ev.strategic.estimation.DefaultChargerEstimator;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationContainer.Item;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.ConfigWriter;
 

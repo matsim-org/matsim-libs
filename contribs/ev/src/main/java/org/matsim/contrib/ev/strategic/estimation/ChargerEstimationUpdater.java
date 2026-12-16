@@ -1,4 +1,4 @@
-package org.matsim.contrib.ev.strategic.chargerwaitingtime;
+package org.matsim.contrib.ev.strategic.estimation;
 
 import java.io.File;
 import java.io.IOException;

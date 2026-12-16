@@ -1,4 +1,4 @@
-package org.matsim.contrib.ev.strategic.chargerwaitingtime;
+package org.matsim.contrib.ev.strategic.estimation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,7 +16,7 @@ import org.matsim.contrib.ev.charging.QueuedAtChargerEventHandler;
 import org.matsim.contrib.ev.charging.QuitQueueAtChargerEvent;
 import org.matsim.contrib.ev.charging.QuitQueueAtChargerEventHandler;
 import org.matsim.contrib.ev.infrastructure.Charger;
-import org.matsim.contrib.ev.strategic.chargerwaitingtime.ChargerEstimationContainer.Item;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationContainer.Item;
 import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.vehicles.Vehicle;

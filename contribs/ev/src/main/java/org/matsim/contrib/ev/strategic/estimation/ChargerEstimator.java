@@ -1,4 +1,4 @@
-package org.matsim.contrib.ev.strategic.chargerwaitingtime;
+package org.matsim.contrib.ev.strategic.estimation;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.ev.infrastructure.Charger;

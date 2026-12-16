@@ -4,7 +4,7 @@ import java.util.stream.Stream;
 
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
 import org.matsim.contrib.ev.EvConfigGroup;
-import org.matsim.contrib.ev.strategic.chargerwaitingtime.ChargerEstimationParameters;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.RandomChargerSelector;
