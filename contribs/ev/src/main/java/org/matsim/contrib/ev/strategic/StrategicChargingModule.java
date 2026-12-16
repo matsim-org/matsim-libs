@@ -110,7 +110,7 @@ public class StrategicChargingModule extends AbstractModule {
 
 		StrategicChargingConfigGroup chargingConfig = StrategicChargingConfigGroup.get(getConfig());
 		
-		if (chargingConfig.getPersistChargingState()) {
+		if (chargingConfig.getPropagateChargingState()) {
 			bind(ChargingStateStore.class).in(Singleton.class);
 		}
 

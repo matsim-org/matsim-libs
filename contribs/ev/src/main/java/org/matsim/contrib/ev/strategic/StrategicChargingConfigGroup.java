@@ -186,7 +186,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	@Parameter
 	@Comment("Vehicles that are plugged at the end of an iteration will be plugged to the same charger in the beginning of the next iteration")
-	private boolean persistChargingState = false;
+	private boolean propagateChargingState = false;
 
 	@Override
 	protected void checkConsistency(Config config) {
@@ -201,7 +201,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 					"When using alternative caching, only one alternative can be chosen, so maximumAlternatives must be set to 1!");
 		}
 
-		if (persistChargingState) {
+		if (propagateChargingState) {
 			Preconditions.checkArgument(config.controller().getMobsim().equals("qsim"),
 					"Charging state persistence currently supports QSim only");
 			Preconditions.checkArgument(EvConfigGroup.get(config).getInitialSocBehavior()
@@ -419,11 +419,11 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 		this.ignoreMissingPowerStrategy = val;
 	}
 
-	public boolean getPersistChargingState() {
-		return persistChargingState;
+	public boolean getPropagateChargingState() {
+		return propagateChargingState;
 	}
 
-	public void setPersistChargingState(boolean val) {
-		this.persistChargingState = val;
+	public void setPropagateChargingState(boolean val) {
+		this.propagateChargingState = val;
 	}
 }

@@ -172,23 +172,23 @@ class ChargingStatePersistenceTest {
     void configurationRoundTrip() {
         var config = ConfigUtils.createConfig();
         var strategic = StrategicChargingConfigGroup.get(config);
-        assertFalse(strategic.getPersistChargingState());
+        assertFalse(strategic.getPropagateChargingState());
         for (boolean enabled : new boolean[] { true, false }) {
-            strategic.setPersistChargingState(enabled);
+            strategic.setPropagateChargingState(enabled);
             var file = temp.resolve("config-" + enabled + ".xml");
             new ConfigWriter(config).write(file.toString());
             var raw = ConfigUtils.loadConfig(file.toString()).getModules().get(StrategicChargingConfigGroup.GROUP_NAME);
             assertEquals(Boolean.toString(enabled), raw.getValue("persistChargingState"));
             assertTrue(raw.getParameterSets("statePersistence").isEmpty());
             var restored = ConfigUtils.loadConfig(file.toString(), new StrategicChargingConfigGroup());
-            assertEquals(enabled, StrategicChargingConfigGroup.get(restored).getPersistChargingState());
+            assertEquals(enabled, StrategicChargingConfigGroup.get(restored).getPropagateChargingState());
         }
     }
 
     @Test
     void persistenceRequiresBatteryContinuation() {
         var config = persistenceConfig();
-        StrategicChargingConfigGroup.get(config).setPersistChargingState(true);
+        StrategicChargingConfigGroup.get(config).setPropagateChargingState(true);
         var error = assertThrows(IllegalArgumentException.class, config::checkConsistency);
         assertEquals("Session persistence requires ev.initialSocBehavior = UpdateAfterIteration", error.getMessage());
         EvConfigGroup.get(config).setInitialSocBehavior(EvConfigGroup.InitialSocBehavior.UpdateAfterIteration);
@@ -198,7 +198,7 @@ class ChargingStatePersistenceTest {
     @Test
     void persistenceRequiresQSim() {
         var config = persistenceConfig();
-        StrategicChargingConfigGroup.get(config).setPersistChargingState(true);
+        StrategicChargingConfigGroup.get(config).setPropagateChargingState(true);
         EvConfigGroup.get(config).setInitialSocBehavior(EvConfigGroup.InitialSocBehavior.UpdateAfterIteration);
         assertDoesNotThrow(config::checkConsistency);
         for (String mobsim : List.of("dsim", "other")) {
@@ -254,9 +254,9 @@ class ChargingStatePersistenceTest {
     @Test
     void disabledPersistenceDoesNotRequireBatteryContinuation() {
         var config = persistenceConfig();
-        assertFalse(StrategicChargingConfigGroup.get(config).getPersistChargingState());
+        assertFalse(StrategicChargingConfigGroup.get(config).getPropagateChargingState());
         assertDoesNotThrow(config::checkConsistency);
-        StrategicChargingConfigGroup.get(config).setPersistChargingState(false);
+        StrategicChargingConfigGroup.get(config).setPropagateChargingState(false);
         assertDoesNotThrow(config::checkConsistency);
         config.controller().setMobsim("dsim");
         assertDoesNotThrow(config::checkConsistency);

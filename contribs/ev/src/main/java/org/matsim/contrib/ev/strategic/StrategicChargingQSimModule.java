@@ -53,7 +53,7 @@ public class StrategicChargingQSimModule extends AbstractQSimModule {
 		OptionalBinder.newOptionalBinder(binder(), ChargingStatePropagation.class);
 		StrategicChargingConfigGroup sevConfig = StrategicChargingConfigGroup.get(getConfig());
 
-		if (sevConfig.getPersistChargingState()) {
+		if (sevConfig.getPropagateChargingState()) {
 			bind(ChargingStatePropagation.class).in(Singleton.class);
 			addQSimComponentBinding(EvModule.EV_COMPONENT).to(ChargingStatePropagation.class);
 		}

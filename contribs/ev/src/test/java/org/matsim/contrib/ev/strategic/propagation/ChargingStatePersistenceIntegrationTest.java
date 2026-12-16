@@ -69,7 +69,7 @@ class ChargingStatePersistenceIntegrationTest {
         EvConfigGroup.get(test.config()).setInitialSocBehavior(EvConfigGroup.InitialSocBehavior.UpdateAfterIteration);
         var config = StrategicChargingConfigGroup.get(test.config());
         config.addParameterSet(new UniformChargingTariffParameters());
-        config.setPersistChargingState(true);
+        config.setPropagateChargingState(true);
         test.config().replanning().clearStrategySettings();
         var strategy = new StrategySettings();
         strategy.setStrategyName("KeepLastSelected");
@@ -106,7 +106,7 @@ class ChargingStatePersistenceIntegrationTest {
         WithinDayEvConfigGroup.get(test.config()).setAbortAgents(false);
         var config = StrategicChargingConfigGroup.get(test.config());
         config.addParameterSet(new UniformChargingTariffParameters());
-        config.setPersistChargingState(true);
+        config.setPropagateChargingState(true);
         test.config().replanning().clearStrategySettings();
         var strategy = new StrategySettings();
         strategy.setStrategyName("KeepLastSelected");
@@ -149,7 +149,7 @@ class ChargingStatePersistenceIntegrationTest {
         var config = StrategicChargingConfigGroup.get(test.config());
         config.addParameterSet(new UniformChargingTariffParameters());
         if (persistSessions || explicitlyDisabled) {
-            config.setPersistChargingState(persistSessions);
+            config.setPropagateChargingState(persistSessions);
         }
         test.controller().addOverridingQSimModule(new AbstractQSimModule() {
             @Override
@@ -221,7 +221,7 @@ class ChargingStatePersistenceIntegrationTest {
         public void notifyMobsimInitialized(MobsimInitializedEvent event) {
             assertInstanceOf(StrategicChargingSlotProvider.class, slots);
             assertInstanceOf(StrategicChargingStrategyProvider.class, strategies);
-            boolean enabled = config.getPersistChargingState();
+            boolean enabled = config.getPropagateChargingState();
             assertEquals(enabled, propagation.isPresent());
             if (!enabled) {
                 assertNull(injector.getExistingBinding(Key.get(ChargingStatePropagation.class)));
