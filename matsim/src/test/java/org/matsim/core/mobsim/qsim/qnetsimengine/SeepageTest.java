@@ -22,7 +22,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
@@ -39,6 +39,7 @@ import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.QSimConfigGroup.LinkDynamics;
+import org.matsim.core.config.groups.QSimConfigGroup.SeepageImplementation;
 import org.matsim.core.config.groups.QSimConfigGroup.VehiclesSource;
 import org.matsim.core.config.groups.RoutingConfigGroup;
 import org.matsim.core.controler.PrepareForSimUtils;
@@ -70,8 +71,8 @@ public class SeepageTest {
 	 *  Thus, second car leaves link after walkAgent.
 	 */
 	@ParameterizedTest
-	@ValueSource(booleans = {true, false})
-	void seepageOfWalkInCongestedRegime(boolean isUsingFastCapacityUpdate){
+	@CsvSource({"true, twoQueues", "false, twoQueues", "true, legacy", "false, legacy"})
+	void seepageOfWalkInCongestedRegime(boolean isUsingFastCapacityUpdate, SeepageImplementation seepageImplementation){
 
 		SimpleNetwork net = new SimpleNetwork();
 
@@ -79,6 +80,7 @@ public class SeepageTest {
 		sc.getConfig().qsim().setVehiclesSource(VehiclesSource.fromVehiclesData);
 
 		sc.getConfig().qsim().setUsingFastCapacityUpdate(isUsingFastCapacityUpdate);
+		sc.getConfig().qsim().setSeepageImplementation(seepageImplementation);
 
 		Map<String, VehicleType> modesType = new HashMap<String, VehicleType>();
 		VehicleType car = VehicleUtils.getFactory().createVehicleType(Id.create(TransportMode.car,VehicleType.class));

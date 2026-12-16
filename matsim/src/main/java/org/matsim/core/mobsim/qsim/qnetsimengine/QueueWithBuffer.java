@@ -1138,13 +1138,15 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 			return seepVehicle != null ? seepVehicle : vehQueue.peek();
 		}
 
-		// other vehicle queues, e.g. the FIFOVehicleQ of lanes or a queue set via ConfigurableQNetworkFactory
+		// other vehicle queues: the PassingVehicleQ of seepageImplementation=legacy, the FIFOVehicleQ of lanes, or a queue set via
+		// ConfigurableQNetworkFactory
 		return peekFromVehQueueByFullScan();
 	}
 
 	/**
-	 * Copies the vehicle queue and drains the copy in exit-time order until the first seep vehicle that may leave. Only used for vehicle
-	 * queues other than {@link SeepageVehicleQ}.
+	 * Copies the vehicle queue and drains the copy in exit-time order until the first seep vehicle that may leave. This is the lookup of
+	 * earlier releases. Used for {@link QSimConfigGroup.SeepageImplementation#legacy} and for vehicle queues other than
+	 * {@link SeepageVehicleQ}.
 	 */
 	private QVehicle peekFromVehQueueByFullScan() {
 		QVehicle returnVeh = vehQueue.peek();
@@ -1192,7 +1194,10 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 			if (context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.PassingQ) {
 				this.vehicleQueue = new PassingVehicleQ();
 			} else if (context.qsimConfig.getLinkDynamics() == QSimConfigGroup.LinkDynamics.SeepageQ) {
-				this.vehicleQueue = new SeepageVehicleQ(context.qsimConfig.getSeepModes());
+				this.vehicleQueue = switch (context.qsimConfig.getSeepageImplementation()) {
+					case twoQueues -> new SeepageVehicleQ(context.qsimConfig.getSeepModes());
+					case legacy -> new PassingVehicleQ(); // peekFromVehQueue() then falls back to the full scan
+				};
 			}
 		}
 

@@ -37,8 +37,10 @@ import org.matsim.core.mobsim.qsim.qnetsimengine.QVehicle;
  * Orders vehicles like {@link PassingVehicleQ}, by their earliest link exit time, but keeps the vehicles of the seep modes in a priority
  * queue of their own. {@code QueueWithBuffer} repeatedly needs the seep vehicle that may leave the link first. Since the seep queue is
  * ordered by exit time, its head is that vehicle if any seep vehicle may leave at all, so {@link #peekSeepVehicle(double)} answers in O(1).
- * Previously, the whole queue was copied and drained on every such request, which costs O(n log n) per request and made SeepageQ much
- * slower than PassingQ on links with many vehicles.
+ * The previous lookup copies and drains the whole queue on every such request, which costs O(n log n) per request and makes SeepageQ much
+ * slower than PassingQ on links with many vehicles. It is still available as
+ * {@link org.matsim.core.config.groups.QSimConfigGroup.SeepageImplementation#legacy}; this class is used for
+ * {@link org.matsim.core.config.groups.QSimConfigGroup.SeepageImplementation#twoQueues}, the default.
  * <p>
  * {@code offer}, {@code poll} and removing a head take O(log n). {@code QueueWithBuffer} only removes vehicles it has just peeked, i.e.
  * heads. Removing any other vehicle takes O(n).
