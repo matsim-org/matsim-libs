@@ -108,7 +108,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 		private final Id<org.matsim.vehicles.Vehicle> vehicleId;
 
-		private final org.matsim.vehicles.VehicleType vehicleType;
+		private final VehicleType vehicleType;
 
 		private final Attributes attributes = new AttributesImpl();
 
