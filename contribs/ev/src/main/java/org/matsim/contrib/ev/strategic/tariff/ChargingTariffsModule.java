@@ -20,17 +20,17 @@ import com.google.inject.multibindings.Multibinder;
 public class ChargingTariffsModule extends AbstractModule {
     @Override
     public void install() {
-        bindCharingTariffSource().to(UniformChargingTariffSource.class);
-        bindCharingTariffSource().to(AttributeBasedChargingTariffSource.class);
-        bindCharingTariffSource().to(ConfigBasedChargingTariffSource.class);
+        bindChargingTariffSource().to(UniformChargingTariffSource.class);
+        bindChargingTariffSource().to(AttributeBasedChargingTariffSource.class);
+        bindChargingTariffSource().to(ConfigBasedChargingTariffSource.class);
         bind(ChargingTariffChooser.class).to(CheapestChargingTariffChooser.class);
     }
 
-    private LinkedBindingBuilder<ChargingTariffSource> bindCharingTariffSource() {
-        return bindCharingTariffSource(binder());
+    private LinkedBindingBuilder<ChargingTariffSource> bindChargingTariffSource() {
+        return bindChargingTariffSource(binder());
     }
 
-    static public LinkedBindingBuilder<ChargingTariffSource> bindCharingTariffSource(Binder binder) {
+    static public LinkedBindingBuilder<ChargingTariffSource> bindChargingTariffSource(Binder binder) {
         return Multibinder.newSetBinder(binder, ChargingTariffSource.class).addBinding();
     }
 

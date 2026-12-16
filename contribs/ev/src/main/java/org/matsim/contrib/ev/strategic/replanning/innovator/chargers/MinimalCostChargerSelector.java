@@ -35,7 +35,7 @@ public class MinimalCostChargerSelector implements ChargerSelector {
         double startTime = innovationHelper.startTime(slot);
         double duration = innovationHelper.duration(slot);
 
-        double bestObjecive = Double.POSITIVE_INFINITY;
+        double bestObjective = Double.POSITIVE_INFINITY;
         ChargerWithTariff best = null;
 
         for (ChargerSpecification charger : chargers) {
@@ -45,8 +45,8 @@ public class MinimalCostChargerSelector implements ChargerSelector {
                 double cost = tariff.calculateChargingCost(person.getId(), charger.getId(), startTime,
                         startTime + duration, TimeSequence.of(chargedEnergy_J / duration));
 
-                if (best == null || cost < bestObjecive) {
-                    bestObjecive = cost;
+                if (best == null || cost < bestObjective) {
+                    bestObjective = cost;
                     best = new ChargerWithTariff(charger, tariff);
                 }
             }
@@ -61,7 +61,7 @@ public class MinimalCostChargerSelector implements ChargerSelector {
         double endTime = innovationHelper.endTime(slot);
         double referenceTime = 0.5 * (startTime + endTime);
 
-        double bestObjecive = Double.POSITIVE_INFINITY;
+        double bestObjective = Double.POSITIVE_INFINITY;
         ChargerWithTariff best = null;
 
         for (ChargerSpecification charger : chargers) {
@@ -71,8 +71,8 @@ public class MinimalCostChargerSelector implements ChargerSelector {
                 double cost = tariff.calculateChargingCost(person.getId(), charger.getId(), referenceTime,
                         referenceTime + duration, TimeSequence.of(chargedEnergy_J / duration));
 
-                if (best == null || cost < bestObjecive) {
-                    bestObjecive = cost;
+                if (best == null || cost < bestObjective) {
+                    bestObjective = cost;
                     best = new ChargerWithTariff(charger, tariff);
                 }
             }

@@ -22,7 +22,7 @@ import com.google.common.collect.Sets;
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
 public class ConfigBasedChargingTariff extends ParameterBasedChargingTariff {
-	static public final String CHARGER_ATTRIBUTE = "sevc:tarrifs";
+	static public final String CHARGER_ATTRIBUTE = "sevc:tariffs";
 
 	private final Id<ChargingTariff> id;
 

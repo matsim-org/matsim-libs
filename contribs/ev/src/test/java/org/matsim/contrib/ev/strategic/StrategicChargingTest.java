@@ -6,12 +6,16 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.ev.EvConfigGroup;
+import org.matsim.contrib.ev.EvModule;
 import org.matsim.contrib.ev.EvUnits;
 import org.matsim.contrib.ev.charging.EnergyChargedEvent;
 import org.matsim.contrib.ev.charging.EnergyChargedEventHandler;
 import org.matsim.contrib.ev.charging.TimeSequence;
+import org.matsim.contrib.ev.discharging.AuxEnergyConsumption;
+import org.matsim.contrib.ev.discharging.DriveEnergyConsumption;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
+import org.matsim.contrib.ev.infrastructure.ChargerWriter;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.reservation.ChargerReservability;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup.AlternativeSearchStrategy;
@@ -32,6 +36,7 @@ import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParam
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder;
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder.TestScenario;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
+import org.matsim.contrib.ev.withinday.WithinDayEvModule;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
@@ -500,5 +505,53 @@ public class StrategicChargingTest {
 		controller.run();
 
 		assertEquals(1, scenario.tracker().chargingStartEvents.size());
+	}
+
+	@Test
+	public void testXmlChargersFileWithStrategicChargingModule() {
+		// Regression test: loading chargers from XML (via XmlChargingInfrasturcutreSpecificationProvider,
+		// instead of EvUtils.registerInfrastructure) must not trigger a Guice circular dependency between
+		// ChargingInfrastructureSpecification -> AttributeConverter<ChargingPlans> -> PowerStrategy -> ChargingTariffRegistry.
+		TestScenario built = new TestScenarioBuilder(utils) //
+			.enableStrategicCharging(1) //
+			.addWorkCharger(8, 8, 1, 1.0, "default") //
+			.setElectricVehicleRange(10000.0) //
+			.addPerson("person", 0.5) //
+			.addActivity("home", 0, 0, 10.0 * 3600.0) //
+			.addActivity("work", 8, 8, 18.0 * 3600.0) //
+			.addActivity("home", 0, 0) //
+			.build();
+
+		ChargingInfrastructureSpecification infrastructure = (ChargingInfrastructureSpecification) built.scenario()
+			.getScenarioElement("infrastructure");
+		String chargersFile = utils.getOutputDirectory() + "/chargers.xml";
+		new ChargerWriter(infrastructure.getChargerSpecifications().values().stream()).write(chargersFile);
+
+		Config config = built.config();
+		EvConfigGroup.get(config).setChargersFile(chargersFile);
+
+		StrategicChargingConfigGroup sevcConfig = StrategicChargingConfigGroup.get(config);
+		sevcConfig.addParameterSet(new UniformChargingTariffParameters());
+		sevcConfig.getScoringParameters().setZeroSoc(-1000.0);
+		((RandomChargingPlanInnovator.Parameters) sevcConfig.getInnovationParameters())
+			.setActivityInclusionProbability(1.0);
+		sevcConfig.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
+
+		Controler controller = new Controler(built.scenario());
+		controller.addOverridingModule(new EvModule());
+		controller.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				bind(DriveEnergyConsumption.Factory.class).toInstance(vehicle -> (link, travelTime, linkEnterTime) -> link.getLength());
+				bind(AuxEnergyConsumption.Factory.class).toInstance(vehicle -> (beginTime, duration, linkId) -> 0.0);
+				addEventHandlerBinding().toInstance(built.tracker());
+			}
+		});
+		controller.addOverridingModule(new WithinDayEvModule());
+		controller.addOverridingModule(new StrategicChargingModule());
+
+		controller.run();
+
+		assertEquals(1, built.tracker().chargingStartEvents.size());
 	}
 }
