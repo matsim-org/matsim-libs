@@ -78,13 +78,15 @@ public class ChargerEstimationCollector
 	@Override
 	public void handleEvent(ChargingStartEvent event) {
 		QueuedAtChargerEvent previous = queued.remove(event.getVehicleId());
-		Preconditions.checkNotNull(previous);
-		Preconditions.checkState(event.getChargerId() == previous.getChargerId());
 
 		Observation observation = getObservation(event.getChargerId(), event.getTime());
 		observation.attempts++;
 		observation.started++;
-		observation.cumulativeWaitTime += event.getTime() - previous.getTime();
+
+		if (previous != null) {
+			Preconditions.checkState(event.getChargerId() == previous.getChargerId());
+			observation.cumulativeWaitTime += event.getTime() - previous.getTime();
+		}
 	}
 
 	@Override
