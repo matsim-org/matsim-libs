@@ -19,6 +19,7 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
@@ -33,9 +34,8 @@ import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
- * Time windows of a mandatory stop after matsim-org#5331 (variant A): latest arrival = arrival offset (first stop: latest
- * departure, last stop: latest departure offset if set), earliest departure = departure offset if the stop awaits it, latest
- * departure = latest departure offset, else departure offset.
+ * Time windows of a mandatory stop: latest arrival = arrival offset (first stop: latest departure, last stop: latest
+ * departure offset), earliest departure = departure offset if the stop awaits it, latest departure = latest departure offset.
  */
 class ScheduleTimesTest {
 
@@ -43,10 +43,11 @@ class ScheduleTimesTest {
 	private final TransitStopFacility s1 = facility("s1", "0_1");
 	private final TransitStopFacility s2 = facility("s2", "1_2");
 
+	/** Each field has one role; without awaitDeparture the timetable time is no lower bound. */
 	@Test
-	void withoutNewFieldsTheOffsetsAreLatestTimes() {
-		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510).build();
-		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+	void eachFieldHasOneRole() {
+		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(480).latestDepartureOffset(510).build();
+		TransitRoute route = route(first(), mid, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		assertThat(ScheduleTimes.latestArrivalOffset(route, mid)).isEqualTo(420);
 		assertThat(ScheduleTimes.earliestDepartureOffset(mid).isDefined()).isFalse();
@@ -70,7 +71,7 @@ class ScheduleTimesTest {
 	@Test
 	void awaitDepartureHoldsTheVehicleUntilTheDepartureOffset() {
 		TransitRouteStop mid = f.createTransitRouteStopBuilder(s1).arrivalOffset(420).departureOffset(510)
-				.awaitDepartureTime(true).build();
+				.awaitDepartureTime(true).latestDepartureOffset(510).build();
 
 		assertThat(ScheduleTimes.earliestDepartureOffset(mid).seconds()).isEqualTo(510);
 	}
@@ -83,25 +84,25 @@ class ScheduleTimesTest {
 	void latestArrivalAtTheFirstStopIsItsLatestDeparture() {
 		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0)
 				.latestDepartureOffset(300).build();
-		TransitRoute route = route(first, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+		TransitRoute route = route(first, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).latestDepartureOffset(900).build());
 
 		assertThat(ScheduleTimes.latestArrivalOffset(route, first)).isEqualTo(300);
 	}
 
-	/** Without a latest departure, the first stop's latest arrival is its departure offset (not an earlier arrival offset). */
+	/** The departure offset is no longer read as the latest departure: a mandatory stop must have its latest departure. */
 	@Test
-	void latestArrivalAtTheFirstStopWithoutLatestDepartureIsItsDeparture() {
-		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(120).build();
-		TransitRoute route = route(first, f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900).build());
+	void withoutLatestDepartureOffset_isRejected() {
+		TransitRouteStop stop = f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(120).build();
 
-		assertThat(ScheduleTimes.latestArrivalOffset(route, first)).isEqualTo(120);
+		assertThatThrownBy(() -> ScheduleTimes.latestDepartureOffset(stop)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("s1").hasMessageContaining("latestDepartureOffset");
 	}
 
 	/** Missing offsets as usual in transit schedules: the arrival falls back to the departure and vice versa. */
 	@Test
 	void missingArrivalOrDepartureOffsetFallsBackToTheOther() {
-		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).departureOffset(60).awaitDepartureTime(true).build();
-		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).build();
+		TransitRouteStop first = f.createTransitRouteStopBuilder(s1).departureOffset(60).awaitDepartureTime(true).latestDepartureOffset(60).build();
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).latestDepartureOffset(900).build();
 		TransitRoute route = route(first, last);
 
 		assertThat(ScheduleTimes.arrivalOffset(first)).isEqualTo(60);
@@ -111,21 +112,26 @@ class ScheduleTimesTest {
 		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(900);
 	}
 
-	/** On-demand stops after the last mandatory stop (open segment) do not change which stop is the last one. */
+	/**
+	 * A last mandatory stop followed by on-demand stops (open segment) is an ordinary stop: arrival offset = latest arrival,
+	 * latest departure offset = latest departure. Only at the last stop of the route is the latest departure offset the latest
+	 * arrival, as in the transit schedule format.
+	 */
 	@Test
-	void lastMandatoryStopBeforeTheOpenSegmentIsTheLastStop() {
-		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(900)
+	void lastMandatoryStopBeforeTheOpenSegment_isAnOrdinaryStop() {
+		TransitRouteStop last = f.createTransitRouteStopBuilder(s2).arrivalOffset(900).departureOffset(960)
 				.latestDepartureOffset(1000).build();
-		TransitRoute route = route(f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).build(), last,
+		TransitRoute route = route(f.createTransitRouteStopBuilder(s1).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build(), last,
 				f.createTransitRouteStopBuilder(s1).onDemand(true).build());
 
-		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(1000);
+		assertThat(ScheduleTimes.latestArrivalOffset(route, last)).isEqualTo(900);
+		assertThat(ScheduleTimes.latestDepartureOffset(last)).isEqualTo(1000);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
 
 	private TransitRouteStop first() {
-		return f.createTransitRouteStopBuilder(s2).arrivalOffset(0).departureOffset(0).build();
+		return f.createTransitRouteStopBuilder(s2).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 	}
 
 	private TransitRoute route(TransitRouteStop... stops) {

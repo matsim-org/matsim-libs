@@ -113,11 +113,19 @@ class FlexRouteSpecTest {
 				.hasMessageContaining("m1").hasMessageContaining("neither an arrival nor a departure offset");
 	}
 
+	@Test
+	void mandatoryStopWithoutLatestDepartureOffsetIsRejected() {
+		TransitRoute route = route("r1", mandatory(m0), f.createTransitRouteStopBuilder(m1).arrivalOffset(900).departureOffset(900).build());
+
+		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("m1").hasMessageContaining("latestDepartureOffset");
+	}
+
 	/** As usual in transit schedules: no arrival offset at the first stop, no departure offset at the last one. */
 	@Test
 	void usualTransitOffsetsAreAccepted() {
-		TransitRoute route = route("r1", f.createTransitRouteStopBuilder(m0).departureOffset(0).build(),
-				f.createTransitRouteStopBuilder(m1).arrivalOffset(900).build());
+		TransitRoute route = route("r1", f.createTransitRouteStopBuilder(m0).departureOffset(0).latestDepartureOffset(0).build(),
+				f.createTransitRouteStopBuilder(m1).arrivalOffset(900).latestDepartureOffset(900).build());
 
 		assertThat(FlexRouteSpec.of(route).mandatoryStops()).hasSize(2);
 	}
@@ -183,7 +191,7 @@ class FlexRouteSpecTest {
 	}
 
 	private TransitRouteStop mandatory(TransitStopFacility facility) {
-		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).build();
+		return f.createTransitRouteStopBuilder(facility).arrivalOffset(0).departureOffset(0).latestDepartureOffset(0).build();
 	}
 
 	private TransitRouteStop onDemand(TransitStopFacility facility) {
