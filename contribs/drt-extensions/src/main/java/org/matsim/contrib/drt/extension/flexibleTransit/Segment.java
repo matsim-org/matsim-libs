@@ -38,4 +38,7 @@ public interface Segment {
 
 	/** Whether passengers may board or alight at this stop in this segment. */
 	boolean allows(Id<TransitStopFacility> stopId);
+
+	/** Whether the segment allows any on-demand stop at all; if not, the vehicle drives it like a fixed line. */
+	boolean hasOnDemandStops();
 }

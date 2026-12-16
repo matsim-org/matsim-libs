@@ -35,4 +35,9 @@ record StopSetSegment(int fromIndex, boolean isOpenEnd, Set<Id<TransitStopFacili
 	public boolean allows(Id<TransitStopFacility> stopId) {
 		return stops.contains(stopId);
 	}
+
+	@Override
+	public boolean hasOnDemandStops() {
+		return !stops.isEmpty();
+	}
 }

@@ -47,6 +47,8 @@ class FlexRouteSpecTest {
 		assertThat(spec.isMandatory(o1.getId())).isFalse();
 		assertThat(spec.segments()).hasSize(3);
 		assertThat(spec.segments()).extracting(Segment::isOpenEnd).containsExactly(false, false, true);
+		assertThat(spec.segments()).extracting(Segment::hasOnDemandStops).containsExactly(true, true, true);
+		assertThat(spec.hasOpenSegment()).isTrue();
 
 		Segment second = spec.segmentsAllowing(o3.getId()).getFirst();
 		assertThat(second.allows(o2.getId())).isTrue();
@@ -64,6 +66,8 @@ class FlexRouteSpecTest {
 		FlexRouteSpec spec = FlexRouteSpec.of(route("r", mandatory(m0), mandatory(m1)));
 		assertThat(spec.segmentsAllowing(m0.getId())).isEmpty();
 		assertThat(spec.hasOnDemandStops()).isFalse();
+		assertThat(spec.segments()).extracting(Segment::hasOnDemandStops).containsExactly(false, false);
+		assertThat(spec.hasOpenSegment()).isFalse();
 	}
 
 	@Test

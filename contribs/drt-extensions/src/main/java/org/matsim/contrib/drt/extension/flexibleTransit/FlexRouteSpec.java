@@ -135,10 +135,10 @@ public final class FlexRouteSpec {
 	}
 
 	public boolean hasOnDemandStops() {
-		return segments.stream().anyMatch(segment -> !((StopSetSegment) segment).stops().isEmpty());
+		return segments.stream().anyMatch(Segment::hasOnDemandStops);
 	}
 
 	boolean hasOpenSegment() {
-		return !((StopSetSegment) segments.getLast()).stops().isEmpty();
+		return segments.getLast().hasOnDemandStops();
 	}
 }
