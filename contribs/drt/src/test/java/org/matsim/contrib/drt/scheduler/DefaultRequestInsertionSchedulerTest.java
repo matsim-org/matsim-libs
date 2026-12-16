@@ -313,6 +313,27 @@ public class DefaultRequestInsertionSchedulerTest {
                 .build();
     }
 
+    /** A pickup joins an existing stop task only on its link, not at a capacity change, and only if the stop has not left yet. */
+    @Test
+    public void testCanMergePickup() {
+        Link pickupLink = link("pickup");
+        // latest departure 200, as if a boarding passenger must leave by then (without passengers there is no limit)
+        DrtStopTask stop = new DefaultDrtStopTask(100, 200, pickupLink) {
+            @Override
+            public double calcLatestDepartureTime() {
+                return 200;
+            }
+        };
+
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 150)).isTrue();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 200)).isTrue(); // leaves at 200
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 201)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, link("other"), 150)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(null, pickupLink, 150)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(
+                new DefaultDrtCapacityChangeTask(100, 200, pickupLink, integerLoadType.fromInt(4)), pickupLink, 150)).isFalse();
+    }
+
     private Link link(String id) {
         return new FakeLink(Id.createLinkId(id));
     }
