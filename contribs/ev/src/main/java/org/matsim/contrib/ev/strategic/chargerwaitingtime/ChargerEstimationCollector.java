@@ -136,14 +136,16 @@ public class ChargerEstimationCollector
 				if (chargerObservations != null) {
 					Observation observation = chargerObservations.get(k);
 
-					if (observation.started >= minimumObservations) {
-						updatedWaitTime = smoothingFactor * observation.averageWaitTime()
-								+ (1.0 - smoothingFactor) * updatedWaitTime;
-					}
+					if (observation != null) {
+						if (observation.started >= minimumObservations) {
+							updatedWaitTime = smoothingFactor * observation.averageWaitTime()
+									+ (1.0 - smoothingFactor) * updatedWaitTime;
+						}
 
-					if (observation.attempts >= minimumObservations) {
-						updatedFailureProbability = smoothingFactor * observation.failureProbability()
-								+ (1.0 - smoothingFactor) * updatedFailureProbability;
+						if (observation.attempts >= minimumObservations) {
+							updatedFailureProbability = smoothingFactor * observation.failureProbability()
+									+ (1.0 - smoothingFactor) * updatedFailureProbability;
+						}
 					}
 				}
 

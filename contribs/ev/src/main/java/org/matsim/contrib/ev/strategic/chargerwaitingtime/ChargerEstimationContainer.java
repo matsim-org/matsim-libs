@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.ev.infrastructure.Charger;
@@ -88,7 +89,7 @@ public final class ChargerEstimationContainer {
 		data.clear();
 
 		while ((line = reader.readLine()) != null) {
-			List<String> row = List.of(line.split(delimiter));
+			List<String> row = List.of(line.split(Pattern.quote(delimiter)));
 
 			if (header == null) {
 				header = row;
