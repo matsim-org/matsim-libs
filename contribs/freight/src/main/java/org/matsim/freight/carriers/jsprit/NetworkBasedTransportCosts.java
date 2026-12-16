@@ -135,7 +135,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 		}
 
 		@Override
-		public org.matsim.vehicles.VehicleType getType() {
+		public VehicleType getType() {
 			return vehicleType;
 		}
 
@@ -161,56 +161,14 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	 *
 	 * @author stefan schröder
 	 */
-		record TransportDataKey(String from, String to, double time, String vehicleType) {
-
-
-		@Override
-			public int hashCode() {
-				final int prime = 31;
-				int result = 1;
-				result = prime * result + ((from == null) ? 0 : from.hashCode());
-				result = prime * result + Double.hashCode(time);
-				result = prime * result + ((to == null) ? 0 : to.hashCode());
-				result = prime * result + ((vehicleType == null) ? 0 : vehicleType.hashCode());
-				return result;
-			}
-
-			@Override
-			public boolean equals(Object obj) {
-				if (this == obj)
-					return true;
-				if (obj == null)
-					return false;
-				if (getClass() != obj.getClass())
-					return false;
-				TransportDataKey other = (TransportDataKey) obj;
-				if (from == null) {
-					if (other.from != null)
-						return false;
-				} else if (!from.equals(other.from))
-					return false;
-				if (Double.doubleToLongBits(time) != Double.doubleToLongBits(other.time))
-					return false;
-				if (to == null) {
-					if (other.to != null)
-						return false;
-				} else if (!to.equals(other.to))
-					return false;
-				if (vehicleType == null) {
-					return other.vehicleType == null;
-				} else return vehicleType.equals(other.vehicleType);
-			}
-
-		}
+	record TransportDataKey(String from, String to, double time, String vehicleType) {}
 
 	/**
 	 * Stores transport-costs, transport-times and the distance of travel.
 	 *
 	 * @author stefan schröder
 	 */
-		record TransportData(double transportCosts, double transportTime, double transportDistance) {
-
-	}
+	record TransportData(double transportCosts, double transportTime, double transportDistance) {}
 
 	/**
 	 * Calculates vehicle-type-dependent travelDisutility per link.
