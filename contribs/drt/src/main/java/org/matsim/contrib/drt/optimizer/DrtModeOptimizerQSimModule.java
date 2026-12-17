@@ -124,9 +124,14 @@ public class DrtModeOptimizerQSimModule extends AbstractDvrpModeQSimModule {
 
 		boolean scheduleWaitBeforeDrive = drtCfg.getPrebookingParams().map(PrebookingParams::isScheduleWaitBeforeDrive).orElse(false);
 
+		// how the schedule timing updater shifts a task; the vehicle entries use it to tell how much a waiting stop can be compressed
+		bindModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class).toProvider(modalProvider(
+				getter -> new DrtStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)))).in(Singleton.class);
+
 		bindModal(VehicleDataEntryFactoryImpl.class).toProvider(modalProvider(getter -> {
 			DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
-			return new VehicleDataEntryFactoryImpl(loadType, getter.getModal(StopWaypointFactory.class));
+			return new VehicleDataEntryFactoryImpl(loadType, getter.getModal(StopWaypointFactory.class),
+					getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class));
 		}));
 
 		bindModal(VehicleEntry.EntryFactory.class).to(modalKey(VehicleDataEntryFactoryImpl.class)).in(Singleton.class);
@@ -179,7 +184,7 @@ public class DrtModeOptimizerQSimModule extends AbstractDvrpModeQSimModule {
 
 		bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
 				getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
-						new DrtStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
+						getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class),
 						getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class)))).asEagerSingleton();
 
 		bindModal(VrpLegFactory.class).toProvider(modalProvider(getter -> {

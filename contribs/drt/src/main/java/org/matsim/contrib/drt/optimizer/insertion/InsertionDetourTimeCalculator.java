@@ -83,16 +83,29 @@ public class InsertionDetourTimeCalculator {
 		VehicleEntry vEntry = insertion.vehicleEntry;
 
 		if (dropoff.newWaypoint.getLink() == dropoff.previousWaypoint.getLink()) {
-			double remainingPickupTimeLoss = calculateRemainingPickupTimeLossAtDropoff(insertion, pickupDetourInfo);
-			double arrivalTime = dropoff.previousWaypoint.getArrivalTime() + remainingPickupTimeLoss;
+			// the vehicle reaches the stop with the delay before its compression (the passenger alights on arrival)
+			double arrivalDelay = remainingPickupTimeLoss(insertion, pickupDetourInfo, dropoff.index - 1);
+			double arrivalTime = dropoff.previousWaypoint.getArrivalTime() + arrivalDelay;
 
 			DrtStopTask stopTask = findStopTaskIfSameLinkAsPrevious(vEntry, dropoff.index);
 			Dropoff dropoffTime = stopTimeCalculator.updateEndTimeForDropoff(vEntry.vehicle, stopTask, arrivalTime, drtRequest);
 			double departureTime = dropoffTime.endTime();
-			
 			double initialStopDuration = stopTask.getEndTime() - stopTask.getBeginTime();
-			double additionalStopDuration = departureTime - arrivalTime - initialStopDuration;
-			
+
+			double compressible = vEntry.getCompressibleStopDuration(dropoff.index - 1);
+			if (compressible <= 0) {
+				double additionalStopDuration = departureTime - arrivalTime - initialStopDuration;
+				return new DropoffDetourInfo(arrivalTime, dropoffTime.dropoffTime(), additionalStopDuration);
+			}
+
+			// the stop calculator keeps the planned duration of the shifted stop; the schedule timing updater compresses it
+			// first (by up to the compressible duration), then the dropoff may extend it
+			double compressedDepartureTime = Math.max(stopTask.getEndTime(),
+					Math.max(arrivalTime + initialStopDuration - compressible, dropoffTime.dropoffTime()));
+			// time loss on top of the remaining pickup loss after this stop, which counts its compression already
+			double departureDelay = compressedDepartureTime - stopTask.getEndTime();
+			double additionalStopDuration = Math.max(0, departureDelay
+					- calculateRemainingPickupTimeLossAtDropoff(insertion, pickupDetourInfo));
 			return new DropoffDetourInfo(arrivalTime, dropoffTime.dropoffTime(), additionalStopDuration);
 		}
 
@@ -219,6 +232,23 @@ public class InsertionDetourTimeCalculator {
 
 		for (int i = insertion.pickup.index; i < insertion.dropoff.index; i++) {
 			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getPrecedingStayTime(i), 0.0);
+			// a compressible stop (it waits) departs on time if it begins up to that much later
+			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getCompressibleStopDuration(i), 0.0);
+		}
+
+		return remainingPickupTimeLoss;
+	}
+
+	/** The remaining pickup loss at the arrival at stop {@code stopIndex}: its own compression does not count. */
+	private static double remainingPickupTimeLoss(Insertion insertion, PickupDetourInfo pickupDetourInfo, int stopIndex) {
+		VehicleEntry vEntry = insertion.vehicleEntry;
+		double remainingPickupTimeLoss = pickupDetourInfo.pickupTimeLoss;
+
+		for (int i = insertion.pickup.index; i <= stopIndex; i++) {
+			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getPrecedingStayTime(i), 0.0);
+			if (i < stopIndex) {
+				remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getCompressibleStopDuration(i), 0.0);
+			}
 		}
 
 		return remainingPickupTimeLoss;
