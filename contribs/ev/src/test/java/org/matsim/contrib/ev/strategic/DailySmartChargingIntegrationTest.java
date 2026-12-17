@@ -64,7 +64,7 @@ class DailySmartChargingIntegrationTest {
     void dailyTargetsBeatFullAndMyopicAndV2GTradesWithoutChangingDepartureSocs(ResolutionAlgorithm algorithm, String mobsim) {
         // All agents travel the same route, with identical batteries and no shared
         // plug bottleneck. Daily charging can defer the first session entirely.
-        var builder = new TestScenarioBuilder(utils)
+        var builder = TestScenarioBuilder.forParameterizedTest(utils)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .enableStrategicCharging(1)
                 .addWorkCharger(4, 4, 5, 2.0 / 3.0, "default")
