@@ -57,10 +57,9 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
-	void testAreaWithoutRequiredInAreaDefaultsToPickupOrDropoff() {
-		var params = area("A.shp", null);
-		assertThat(params.getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.pickupOrDropoff);
-		assertThat(area("A.shp", RequiredInArea.dropoff).getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.dropoff);
+	void testAreaNeedsARequiredInArea() {
+		// no default: a forgotten value must not silently fall back to one of the options
+		assertRejected(ConfigUtils.createConfig(), area("A.shp", null), "needs a requiredInArea");
 	}
 
 	@Test
@@ -109,14 +108,6 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
-	void testAreaWithoutRequiredInAreaWriteAndRead() {
-		DrtPickupDropoffRestrictionParams reloaded = writeAndReload(area("A.shp", null));
-		assertThat(reloaded.getAreaFile()).isEqualTo("A.shp");
-		assertThat(reloaded.getRequiredInArea()).isNull();
-		assertThat(reloaded.getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.pickupOrDropoff);
-	}
-
-	@Test
 	void testNestingCanBeDeeperThanOneLevel() {
 		DrtPickupDropoffRestrictionParams inner = combination(Combination.or);
 		inner.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
@@ -140,9 +131,9 @@ class DrtPickupDropoffRestrictionParamsTest {
 	void testValidSets() {
 		Config config = ConfigUtils.createConfig();
 
-		// requiredInArea is optional for an area
-		assertThatCode(() -> area("A.shp", null).checkConsistency(config)).doesNotThrowAnyException();
-		assertThatCode(() -> area("A.shp", RequiredInArea.pickup).checkConsistency(config)).doesNotThrowAnyException();
+		for (RequiredInArea requiredInArea : RequiredInArea.values()) {
+			assertThatCode(() -> area("A.shp", requiredInArea).checkConsistency(config)).doesNotThrowAnyException();
+		}
 
 		DrtPickupDropoffRestrictionParams combined = combination(Combination.or);
 		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
@@ -195,7 +186,6 @@ class DrtPickupDropoffRestrictionParamsTest {
 		// not written as "null" either, so every set only shows the parameters that belong to it
 		assertThat(area("A.shp", RequiredInArea.pickup).getParams()).containsOnlyKeys(
 				DrtPickupDropoffRestrictionParams.AREA_FILE, DrtPickupDropoffRestrictionParams.REQUIRED_IN_AREA);
-		assertThat(area("A.shp", null).getParams()).containsOnlyKeys(DrtPickupDropoffRestrictionParams.AREA_FILE);
 		assertThat(combination(Combination.and).getParams()).containsOnlyKeys(
 				DrtPickupDropoffRestrictionParams.COMBINATION);
 	}

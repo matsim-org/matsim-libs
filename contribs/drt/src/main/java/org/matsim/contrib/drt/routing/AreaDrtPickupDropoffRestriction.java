@@ -60,7 +60,7 @@ public final class AreaDrtPickupDropoffRestriction implements DrtPickupDropoffRe
 				.stream()
 				.map(feature -> factory.create((Geometry)feature.getDefaultGeometry()))
 				.toList();
-		return new AreaDrtPickupDropoffRestriction(area, params.getRequiredInAreaOrDefault());
+		return new AreaDrtPickupDropoffRestriction(area, params.getRequiredInArea());
 	}
 
 	@Override

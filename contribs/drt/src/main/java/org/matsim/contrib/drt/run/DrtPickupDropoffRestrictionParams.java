@@ -35,7 +35,7 @@ import com.google.common.base.Verify;
  * Restricts a DRT service to trips whose pickup and/or dropoff lies within an area, independently of the
  * operational scheme. If absent, every trip is allowed (default behaviour).
  * <p>
- * A set is either an <i>area</i> (areaFile and, optionally, requiredInArea) or a <i>combination</i> of nested sets of
+ * A set is either an <i>area</i> (areaFile and requiredInArea) or a <i>combination</i> of nested sets of
  * the same type, which are combined by logical AND or OR (see {@link Combination}). Combinations can be nested, e.g. to
  * express an AND of ORs.
  * <p>
@@ -53,9 +53,6 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 	public static final String AREA_FILE = "areaFile";
 	public static final String REQUIRED_IN_AREA = "requiredInArea";
 	public static final String COMBINATION = "combination";
-
-	/** Applies to an area without requiredInArea. */
-	public static final RequiredInArea DEFAULT_REQUIRED_IN_AREA = RequiredInArea.pickupOrDropoff;
 
 	public enum RequiredInArea {
 		/** The pickup has to lie within the area, the dropoff may lie anywhere. */
@@ -83,9 +80,9 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 	private String areaFile = null;
 
 	@Parameter(REQUIRED_IN_AREA)
-	@Comment("Only for an area: which end of a DRT trip has to lie within the area: pickup (pickup in the area, dropoff"
-			+ " anywhere), dropoff (dropoff in the area, pickup anywhere), pickupOrDropoff (at least one of them in the"
-			+ " area, the default if not set) or pickupAndDropoff (both in the area). Trips violating the restriction are"
+	@Comment("Only for an area, where it is required: which end of a DRT trip has to lie within the area: pickup (pickup"
+			+ " in the area, dropoff anywhere), dropoff (dropoff in the area, pickup anywhere), pickupOrDropoff (at least"
+			+ " one of them in the area) or pickupAndDropoff (both in the area). Trips violating the restriction are"
 			+ " not routed with DRT. With pickup and pickupAndDropoff, the rebalancing zones are additionally restricted to"
 			+ " those intersecting the area.")
 	@Nullable
@@ -116,7 +113,7 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 	}
 
 	/**
-	 * @return the configured value, null if not set (see {@link #getRequiredInAreaOrDefault()})
+	 * @return the configured value, null if not set (which is only valid for a combination)
 	 */
 	@Nullable
 	public RequiredInArea getRequiredInArea() {
@@ -125,13 +122,6 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 
 	public void setRequiredInArea(@Nullable RequiredInArea requiredInArea) {
 		this.requiredInArea = requiredInArea;
-	}
-
-	/**
-	 * @return the configured value, or {@link #DEFAULT_REQUIRED_IN_AREA} if not set. Only meaningful for an area.
-	 */
-	public RequiredInArea getRequiredInAreaOrDefault() {
-		return requiredInArea != null ? requiredInArea : DEFAULT_REQUIRED_IN_AREA;
 	}
 
 	@Nullable
@@ -200,6 +190,9 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 			Verify.verify(!hasNestedRestrictions,
 					"The %s '%s' must not have nested %s sets: either it is an area (%s) or it combines nested sets.",
 					SET_NAME, areaFile, SET_NAME, AREA_FILE);
+			Verify.verify(requiredInArea != null,
+					"The area '%s' needs a %s (%s, %s, %s or %s).", areaFile, REQUIRED_IN_AREA, RequiredInArea.pickup,
+					RequiredInArea.dropoff, RequiredInArea.pickupOrDropoff, RequiredInArea.pickupAndDropoff);
 			Verify.verify(combination == null,
 					"%s is only allowed for a %s combining nested sets, not for the area '%s'.", COMBINATION, SET_NAME,
 					areaFile);
