@@ -21,9 +21,9 @@
 package org.matsim.contrib.drt.run;
 
 import jakarta.annotation.Nullable;
-import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
+import java.util.Map;
 
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
@@ -35,9 +35,15 @@ import com.google.common.base.Verify;
  * Restricts a DRT service to trips whose pickup and/or dropoff lies within an area, independently of the
  * operational scheme. If absent, every trip is allowed (default behaviour).
  * <p>
- * A set is either an <i>area</i> (areaFile and requiredInArea) or a <i>combination</i> of nested sets of the same type,
- * which are combined by logical AND or OR (see {@link Combination}). Combinations can be nested, e.g. to express an AND
- * of ORs.
+ * A set is either an <i>area</i> (areaFile and, optionally, requiredInArea) or a <i>combination</i> of nested sets of
+ * the same type, which are combined by logical AND or OR (see {@link Combination}). Combinations can be nested, e.g. to
+ * express an AND of ORs.
+ * <p>
+ * Every parameter belongs to one kind of set only: areaFile and requiredInArea to an area, combination to a combination.
+ * They are checked in {@link #validate()}, and parameters which do not belong to a set are not written to the config.
+ * <p>
+ * Note on {@link Combination#or}: stop candidates (see FilteringAccessEgressFacilityFinder in dvrp) are filtered
+ * conservatively, see {@link org.matsim.contrib.drt.routing.CompositeDrtPickupDropoffRestriction}.
  *
  * @see org.matsim.contrib.drt.routing.DrtPickupDropoffRestriction
  */
@@ -47,6 +53,9 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 	public static final String AREA_FILE = "areaFile";
 	public static final String REQUIRED_IN_AREA = "requiredInArea";
 	public static final String COMBINATION = "combination";
+
+	/** Applies to an area without requiredInArea. */
+	public static final RequiredInArea DEFAULT_REQUIRED_IN_AREA = RequiredInArea.pickupOrDropoff;
 
 	public enum RequiredInArea {
 		/** The pickup has to lie within the area, the dropoff may lie anywhere. */
@@ -68,27 +77,30 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 
 	@Parameter(AREA_FILE)
 	@Comment("Only for an area (not together with nested pickupDropoffRestriction sets): path to a GIS file (shp or"
-			+ " gpkg) holding the polygons of the area. The location of a pickup or dropoff is the toNode of its link,"
-			+ " as for the stops of operationalScheme=serviceAreaBased.")
+			+ " gpkg) holding the polygons of the area. Must not be blank. The location of a pickup or dropoff is the"
+			+ " toNode of its link, as for the stops of operationalScheme=serviceAreaBased.")
 	@Nullable
 	private String areaFile = null;
 
 	@Parameter(REQUIRED_IN_AREA)
 	@Comment("Only for an area: which end of a DRT trip has to lie within the area: pickup (pickup in the area, dropoff"
 			+ " anywhere), dropoff (dropoff in the area, pickup anywhere), pickupOrDropoff (at least one of them in the"
-			+ " area) or pickupAndDropoff (both in the area). Trips violating the restriction are not routed with DRT."
-			+ " With pickup and pickupAndDropoff, the rebalancing zones are additionally restricted to those"
-			+ " intersecting the area.")
-	@NotNull
-	private RequiredInArea requiredInArea = RequiredInArea.pickupOrDropoff;
+			+ " area, the default if not set) or pickupAndDropoff (both in the area). Trips violating the restriction are"
+			+ " not routed with DRT. With pickup and pickupAndDropoff, the rebalancing zones are additionally restricted to"
+			+ " those intersecting the area.")
+	@Nullable
+	private RequiredInArea requiredInArea = null;
 
 	@Parameter(COMBINATION)
-	@Comment("Only for a combination of nested pickupDropoffRestriction sets: and (a trip has to satisfy all of them)"
-			+ " or or (a trip has to satisfy at least one of them). The rebalancing zones are restricted accordingly:"
-			+ " and = zones passing the restriction of every nested set, or = zones passing the restriction of at least"
-			+ " one nested set.")
-	@NotNull
-	private Combination combination = Combination.and;
+	@Comment("Only for a combination of nested pickupDropoffRestriction sets, where it is required: and (a trip has to"
+			+ " satisfy all of them) or or (a trip has to satisfy at least one of them). The rebalancing zones are"
+			+ " restricted accordingly: and = zones passing the restriction of every nested set, or = zones passing the"
+			+ " restriction of at least one nested set. Note that with or, the alternative stops of a trip are filtered"
+			+ " conservatively: a stop is only kept if it is allowed together with every remaining stop of the other end,"
+			+ " e.g. an access stop in an area that requires both ends inside is dropped as soon as one of the egress"
+			+ " stops lies outside of it. The preferred stops, which decide whether a trip is routed, are not affected.")
+	@Nullable
+	private Combination combination = null;
 
 	public DrtPickupDropoffRestrictionParams() {
 		super(SET_NAME);
@@ -103,19 +115,31 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 		this.areaFile = areaFile;
 	}
 
+	/**
+	 * @return the configured value, null if not set (see {@link #getRequiredInAreaOrDefault()})
+	 */
+	@Nullable
 	public RequiredInArea getRequiredInArea() {
 		return requiredInArea;
 	}
 
-	public void setRequiredInArea(RequiredInArea requiredInArea) {
+	public void setRequiredInArea(@Nullable RequiredInArea requiredInArea) {
 		this.requiredInArea = requiredInArea;
 	}
 
+	/**
+	 * @return the configured value, or {@link #DEFAULT_REQUIRED_IN_AREA} if not set. Only meaningful for an area.
+	 */
+	public RequiredInArea getRequiredInAreaOrDefault() {
+		return requiredInArea != null ? requiredInArea : DEFAULT_REQUIRED_IN_AREA;
+	}
+
+	@Nullable
 	public Combination getCombination() {
 		return combination;
 	}
 
-	public void setCombination(Combination combination) {
+	public void setCombination(@Nullable Combination combination) {
 		this.combination = combination;
 	}
 
@@ -145,10 +169,48 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 		throw new IllegalArgumentException("unknown set type " + type);
 	}
 
+	/**
+	 * Parameters which are not set (e.g. the combination of an area) are left out of the written config, instead of
+	 * being written as "null", so every set only shows the parameters that belong to it.
+	 */
+	@Override
+	protected void addParameterToMap(Map<String, String> map, String paramName) {
+		String value = getValue(paramName);
+		if (value != null && !value.equalsIgnoreCase("null")) {
+			map.put(paramName, value);
+		}
+	}
+
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
-		Verify.verify(isArea() != !getNestedRestrictions().isEmpty(),
-				"A %s needs either an %s or nested %s sets, not both and not none.", SET_NAME, AREA_FILE, SET_NAME);
+		validate();
+	}
+
+	/**
+	 * Checks that this set is either a well-formed area or a well-formed combination. Does not check the nested sets,
+	 * which are checked by {@link #checkConsistency(Config)} and when the restriction is created.
+	 *
+	 * @throws com.google.common.base.VerifyException if not
+	 */
+	public void validate() {
+		boolean hasNestedRestrictions = !getNestedRestrictions().isEmpty();
+		if (areaFile != null) {
+			Verify.verify(!areaFile.isBlank(), "The %s of a %s must not be blank.", AREA_FILE, SET_NAME);
+			Verify.verify(!hasNestedRestrictions,
+					"The %s '%s' must not have nested %s sets: either it is an area (%s) or it combines nested sets.",
+					SET_NAME, areaFile, SET_NAME, AREA_FILE);
+			Verify.verify(combination == null,
+					"%s is only allowed for a %s combining nested sets, not for the area '%s'.", COMBINATION, SET_NAME,
+					areaFile);
+		} else {
+			Verify.verify(hasNestedRestrictions, "A %s needs either an %s or nested %s sets.", SET_NAME, AREA_FILE,
+					SET_NAME);
+			Verify.verify(combination != null,
+					"A %s combining nested sets needs a %s (%s or %s).", SET_NAME, COMBINATION, Combination.and,
+					Combination.or);
+			Verify.verify(requiredInArea == null,
+					"%s is only allowed for an area, not for a %s combining nested sets.", REQUIRED_IN_AREA, SET_NAME);
+		}
 	}
 }

@@ -31,6 +31,15 @@ import com.google.common.base.Verify;
 /**
  * Combines {@link DrtPickupDropoffRestriction}s by logical AND or OR. As the children are restrictions themselves,
  * composites can be nested (e.g. an AND of ORs).
+ * <p>
+ * <b>Stop candidates:</b> the access and egress stop candidates of a trip are filtered by the
+ * {@link PickupDropoffRestrictionAccessEgressFacilityFinder}, which keeps a stop only if it is allowed together with
+ * every remaining stop of the other end (see {@link org.matsim.contrib.dvrp.router.FilteringAccessEgressFacilityFinder}).
+ * That is exact for a restriction on one end only, but conservative for an OR over restrictions on both ends together.
+ * Example: with "pickup or dropoff in A, or both in B", the preferred pickup lies in A and the egress candidates are one
+ * stop in B and one stop outside of B (allowed, as the pickup lies in A). An access candidate in B (and outside of A), which is allowed
+ * together with the egress stop in B only, is dropped because it is not allowed with the egress stop outside of B. The
+ * preferred stops are never dropped by this: they decide whether a trip is routed at all.
  */
 public final class CompositeDrtPickupDropoffRestriction implements DrtPickupDropoffRestriction {
 

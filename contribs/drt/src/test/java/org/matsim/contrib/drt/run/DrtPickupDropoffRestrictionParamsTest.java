@@ -26,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 
+import jakarta.annotation.Nullable;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.contrib.drt.routing.DrtPickupDropoffRestriction;
@@ -47,8 +49,18 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
-	void testDefaultIsPickupOrDropoff() {
-		assertThat(new DrtPickupDropoffRestrictionParams().getRequiredInArea()).isEqualTo(RequiredInArea.pickupOrDropoff);
+	void testNothingIsSetByDefault() {
+		var params = new DrtPickupDropoffRestrictionParams();
+		assertThat(params.getAreaFile()).isNull();
+		assertThat(params.getRequiredInArea()).isNull();
+		assertThat(params.getCombination()).isNull();
+	}
+
+	@Test
+	void testAreaWithoutRequiredInAreaDefaultsToPickupOrDropoff() {
+		var params = area("A.shp", null);
+		assertThat(params.getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.pickupOrDropoff);
+		assertThat(area("A.shp", RequiredInArea.dropoff).getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.dropoff);
 	}
 
 	@Test
@@ -76,37 +88,40 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
-	void testDefaultCombinationIsAnd() {
-		assertThat(new DrtPickupDropoffRestrictionParams().getCombination()).isEqualTo(Combination.and);
-	}
-
-	@Test
 	void testNestedRestrictionsWriteAndRead() {
 		// (pickup or dropoff in A) or (pickup and dropoff in B)
-		DrtPickupDropoffRestrictionParams combined = new DrtPickupDropoffRestrictionParams();
-		combined.setCombination(Combination.or);
+		DrtPickupDropoffRestrictionParams combined = combination(Combination.or);
 		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickupOrDropoff));
 		combined.addNestedRestriction(area("B.shp", RequiredInArea.pickupAndDropoff));
 
 		DrtPickupDropoffRestrictionParams reloaded = writeAndReload(combined);
 
 		assertThat(reloaded.isArea()).isFalse();
+		assertThat(reloaded.getRequiredInArea()).isNull();
 		assertThat(reloaded.getCombination()).isEqualTo(Combination.or);
 		assertThat(reloaded.getNestedRestrictions()).hasSize(2);
 		assertThat(reloaded.getNestedRestrictions().get(0).getAreaFile()).isEqualTo("A.shp");
 		assertThat(reloaded.getNestedRestrictions().get(0).getRequiredInArea()).isEqualTo(RequiredInArea.pickupOrDropoff);
 		assertThat(reloaded.getNestedRestrictions().get(1).getAreaFile()).isEqualTo("B.shp");
 		assertThat(reloaded.getNestedRestrictions().get(1).getRequiredInArea()).isEqualTo(RequiredInArea.pickupAndDropoff);
+		assertThat(reloaded.getNestedRestrictions().get(0).getCombination()).isNull();
+		assertThatCode(() -> reloaded.validate()).doesNotThrowAnyException();
+	}
+
+	@Test
+	void testAreaWithoutRequiredInAreaWriteAndRead() {
+		DrtPickupDropoffRestrictionParams reloaded = writeAndReload(area("A.shp", null));
+		assertThat(reloaded.getAreaFile()).isEqualTo("A.shp");
+		assertThat(reloaded.getRequiredInArea()).isNull();
+		assertThat(reloaded.getRequiredInAreaOrDefault()).isEqualTo(RequiredInArea.pickupOrDropoff);
 	}
 
 	@Test
 	void testNestingCanBeDeeperThanOneLevel() {
-		DrtPickupDropoffRestrictionParams inner = new DrtPickupDropoffRestrictionParams();
-		inner.setCombination(Combination.or);
+		DrtPickupDropoffRestrictionParams inner = combination(Combination.or);
 		inner.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
 		inner.addNestedRestriction(area("B.shp", RequiredInArea.pickup));
-		DrtPickupDropoffRestrictionParams outer = new DrtPickupDropoffRestrictionParams();
-		outer.setCombination(Combination.and);
+		DrtPickupDropoffRestrictionParams outer = combination(Combination.and);
 		outer.addNestedRestriction(inner);
 		outer.addNestedRestriction(area("C.shp", RequiredInArea.dropoff));
 
@@ -122,26 +137,84 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
+	void testValidSets() {
+		Config config = ConfigUtils.createConfig();
+
+		// requiredInArea is optional for an area
+		assertThatCode(() -> area("A.shp", null).checkConsistency(config)).doesNotThrowAnyException();
+		assertThatCode(() -> area("A.shp", RequiredInArea.pickup).checkConsistency(config)).doesNotThrowAnyException();
+
+		DrtPickupDropoffRestrictionParams combined = combination(Combination.or);
+		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
+		assertThatCode(() -> combined.checkConsistency(config)).doesNotThrowAnyException();
+	}
+
+	@Test
 	void testEitherAnAreaFileOrNestedRestrictions() {
 		Config config = ConfigUtils.createConfig();
 
-		assertThatCode(() -> area("A.shp", RequiredInArea.pickup).checkConsistency(config)).doesNotThrowAnyException();
-
-		DrtPickupDropoffRestrictionParams combined = new DrtPickupDropoffRestrictionParams();
-		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
-		assertThatCode(() -> combined.checkConsistency(config)).doesNotThrowAnyException();
-
 		DrtPickupDropoffRestrictionParams both = area("A.shp", RequiredInArea.pickup);
 		both.addNestedRestriction(area("B.shp", RequiredInArea.pickup));
-		assertThatThrownBy(() -> both.checkConsistency(config)).isInstanceOf(VerifyException.class);
-		assertThatThrownBy(() -> DrtPickupDropoffRestriction.create(config, both)).isInstanceOf(VerifyException.class);
+		assertRejected(config, both, "must not have nested");
 
-		DrtPickupDropoffRestrictionParams none = new DrtPickupDropoffRestrictionParams();
-		assertThatThrownBy(() -> none.checkConsistency(config)).isInstanceOf(VerifyException.class);
-		assertThatThrownBy(() -> DrtPickupDropoffRestriction.create(config, none)).isInstanceOf(VerifyException.class);
+		assertRejected(config, new DrtPickupDropoffRestrictionParams(), "needs either an areaFile or nested");
 	}
 
-	private static DrtPickupDropoffRestrictionParams area(String areaFile, RequiredInArea requiredInArea) {
+	@Test
+	void testCombinationOnAnAreaIsRejected() {
+		DrtPickupDropoffRestrictionParams area = area("A.shp", RequiredInArea.pickupOrDropoff);
+		area.setCombination(Combination.or);
+		assertRejected(ConfigUtils.createConfig(), area, "combination is only allowed for");
+	}
+
+	@Test
+	void testRequiredInAreaOnACombinationIsRejected() {
+		DrtPickupDropoffRestrictionParams combined = combination(Combination.or);
+		combined.setRequiredInArea(RequiredInArea.pickupOrDropoff);
+		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
+		assertRejected(ConfigUtils.createConfig(), combined, "requiredInArea is only allowed for an area");
+	}
+
+	@Test
+	void testCombinationNeedsACombinationParameter() {
+		// no default: forgetting it would silently restrict (and) or open (or) the service
+		DrtPickupDropoffRestrictionParams combined = new DrtPickupDropoffRestrictionParams();
+		combined.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
+		assertRejected(ConfigUtils.createConfig(), combined, "needs a combination");
+	}
+
+	@Test
+	void testBlankAreaFileIsRejected() {
+		for (String blank : new String[] { "", "  " }) {
+			assertRejected(ConfigUtils.createConfig(), area(blank, RequiredInArea.pickup), "must not be blank");
+		}
+	}
+
+	@Test
+	void testParametersThatDoNotBelongToASetAreNotWritten() {
+		// not written as "null" either, so every set only shows the parameters that belong to it
+		assertThat(area("A.shp", RequiredInArea.pickup).getParams()).containsOnlyKeys(
+				DrtPickupDropoffRestrictionParams.AREA_FILE, DrtPickupDropoffRestrictionParams.REQUIRED_IN_AREA);
+		assertThat(area("A.shp", null).getParams()).containsOnlyKeys(DrtPickupDropoffRestrictionParams.AREA_FILE);
+		assertThat(combination(Combination.and).getParams()).containsOnlyKeys(
+				DrtPickupDropoffRestrictionParams.COMBINATION);
+	}
+
+	private static void assertRejected(Config config, DrtPickupDropoffRestrictionParams params, String message) {
+		assertThatThrownBy(() -> params.checkConsistency(config)).isInstanceOf(VerifyException.class)
+				.hasMessageContaining(message);
+		// the restriction is not created from malformed params either
+		assertThatThrownBy(() -> DrtPickupDropoffRestriction.create(config, params)).isInstanceOf(VerifyException.class)
+				.hasMessageContaining(message);
+	}
+
+	private static DrtPickupDropoffRestrictionParams combination(Combination combination) {
+		DrtPickupDropoffRestrictionParams params = new DrtPickupDropoffRestrictionParams();
+		params.setCombination(combination);
+		return params;
+	}
+
+	private static DrtPickupDropoffRestrictionParams area(String areaFile, @Nullable RequiredInArea requiredInArea) {
 		DrtPickupDropoffRestrictionParams params = new DrtPickupDropoffRestrictionParams();
 		params.setAreaFile(areaFile);
 		params.setRequiredInArea(requiredInArea);

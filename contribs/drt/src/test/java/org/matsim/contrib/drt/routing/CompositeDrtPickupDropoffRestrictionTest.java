@@ -166,6 +166,21 @@ class CompositeDrtPickupDropoffRestrictionTest {
 		assertThat(refusing.findCandidates(request(far, otherFar))).isEmpty();
 	}
 
+	@Test
+	void testStopCandidatesOfAnOrAreFilteredConservatively() {
+		// (pickup or dropoff in A) or (pickup and dropoff in B); preferred pair: pickup in A, dropoff in B
+		var finder = new PickupDropoffRestrictionAccessEgressFacilityFinder(
+				candidatesDelegate(List.of(inA, otherInB), List.of(inB, far)),
+				CompositeDrtPickupDropoffRestriction.or(List.of(areaA, areaB)), network);
+
+		// 'far' is allowed with the preferred pickup (in A). 'otherInB' is allowed with the egress stop in B, but not with
+		// the egress stop 'far' (not both ends in B), so it is dropped, although a trip from it to 'inB' would be allowed.
+		assertThat(finder.findCandidates(request(inA, inB))).hasValueSatisfying(candidates -> {
+			assertThat(candidates.access()).extracting(Facility::getLinkId).containsExactly(inA.getId());
+			assertThat(candidates.egress()).extracting(Facility::getLinkId).containsExactly(inB.getId(), far.getId());
+		});
+	}
+
 	private AccessEgressFacilityFinder candidatesDelegate(List<Link> access, List<Link> egress) {
 		List<Facility> accessFacilities = access.stream().map(FacilitiesUtils::wrapLink).map(Facility.class::cast).toList();
 		List<Facility> egressFacilities = egress.stream().map(FacilitiesUtils::wrapLink).map(Facility.class::cast).toList();

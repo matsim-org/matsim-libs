@@ -28,8 +28,6 @@ import org.matsim.contrib.common.zones.Zone;
 import org.matsim.contrib.drt.run.DrtPickupDropoffRestrictionParams;
 import org.matsim.core.config.Config;
 
-import com.google.common.base.Verify;
-
 /**
  * Decides whether a DRT trip is allowed given its pickup and dropoff link, see {@link DrtPickupDropoffRestrictionParams}.
  * It is used during routing (see {@link PickupDropoffRestrictionAccessEgressFacilityFinder}) and as a safety net in the
@@ -55,16 +53,15 @@ public interface DrtPickupDropoffRestriction {
 	 * area file, otherwise a {@link CompositeDrtPickupDropoffRestriction} of the nested params.
 	 */
 	static DrtPickupDropoffRestriction create(Config config, DrtPickupDropoffRestrictionParams params) {
-		List<DrtPickupDropoffRestrictionParams> nested = params.getNestedRestrictions();
-		Verify.verify(params.isArea() != !nested.isEmpty(),
-				"A %s needs either an %s or nested %s sets, not both and not none.",
-				DrtPickupDropoffRestrictionParams.SET_NAME, DrtPickupDropoffRestrictionParams.AREA_FILE,
-				DrtPickupDropoffRestrictionParams.SET_NAME);
+		params.validate();
 
 		if (params.isArea()) {
 			return AreaDrtPickupDropoffRestriction.create(config, params);
 		}
-		List<DrtPickupDropoffRestriction> restrictions = nested.stream().map(set -> create(config, set)).toList();
+		List<DrtPickupDropoffRestriction> restrictions = params.getNestedRestrictions()
+				.stream()
+				.map(nested -> create(config, nested))
+				.toList();
 		return switch (params.getCombination()) {
 			case and -> CompositeDrtPickupDropoffRestriction.and(restrictions);
 			case or -> CompositeDrtPickupDropoffRestriction.or(restrictions);
