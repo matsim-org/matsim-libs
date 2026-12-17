@@ -41,7 +41,7 @@ class MyopicSmartChargingIntegrationTest {
     @ValueSource(strings = { "qsim", "dsim" })
     void smartChargingImprovesScoreForSameJourneyEnergyAndDepartureSoc(String mobsim) {
         // Identical agents and two plugs eliminate queueing/energy differences as explanations for savings.
-        TestScenario scenario = new TestScenarioBuilder(utils)
+        TestScenario scenario = TestScenarioBuilder.forParameterizedTest(utils)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .enableStrategicCharging(1)
                 .addWorkCharger(8, 8, 2, 1.0, "default")
@@ -112,7 +112,7 @@ class MyopicSmartChargingIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = { "qsim", "dsim" })
     void enrouteSessionsUseScheduledWaitingDeadlineAndRemainGridAligned(String mobsim) {
-        TestScenario scenario = new TestScenarioBuilder(utils)
+        TestScenario scenario = TestScenarioBuilder.forParameterizedTest(utils)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .enableStrategicCharging(1)
                 .addPublicCharger("charger", 6, 6, 1, 1.0, "default")

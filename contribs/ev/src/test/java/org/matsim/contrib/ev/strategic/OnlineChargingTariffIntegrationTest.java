@@ -49,7 +49,7 @@ class OnlineChargingTariffIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = { "qsim", "dsim" })
     void spontaneousDailyRecoveryHasATariffAndSettlesActualEnergy(String mobsim) {
-        var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
+        var scenario = TestScenarioBuilder.forParameterizedTest(utils).enableStrategicCharging(1)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .addPublicCharger("recovery", 6, 6, 1, 1, "default")
                 .setElectricVehicleRange(10000)
@@ -89,7 +89,7 @@ class OnlineChargingTariffIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = { "qsim", "dsim" })
     void queuedMyopicSessionSwitchesTariffWithoutChangingItsPlannedTariff(String mobsim) throws Exception {
-        var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
+        var scenario = TestScenarioBuilder.forParameterizedTest(utils).enableStrategicCharging(1)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .addWorkCharger(8, 8, 1, 1, "default")
                 .addPublicCharger("alternative", 8, 8, 1, 1, "default")

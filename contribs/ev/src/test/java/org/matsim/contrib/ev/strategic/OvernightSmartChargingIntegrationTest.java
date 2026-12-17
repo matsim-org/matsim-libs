@@ -36,7 +36,7 @@ class OvernightSmartChargingIntegrationTest {
     @CsvSource({ "qsim, false, myopic", "dsim, false, myopic", "qsim, false, daily", "dsim, false, daily",
             "qsim, true, daily", "dsim, true, daily" })
     void alreadyConnectedVehiclesUseTheirPolicyAndTariff(String mobsim, boolean wholeDay, String policy) throws IOException {
-        var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(0)
+        var scenario = TestScenarioBuilder.forParameterizedTest(utils).enableStrategicCharging(0)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 // Driver starts at home; the already-connected EV starts far away.
                 .addCharger("charger", 8, 8, 1, 1)
