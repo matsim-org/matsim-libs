@@ -108,6 +108,36 @@ class DrtPickupDropoffRestrictionParamsTest {
 	}
 
 	@Test
+	void testNotWriteAndRead() {
+		// no trips entirely within the city center
+		DrtPickupDropoffRestrictionParams not = combination(Combination.not);
+		not.addNestedRestriction(area("cityCenter.shp", RequiredInArea.pickupAndDropoff));
+
+		DrtPickupDropoffRestrictionParams reloaded = writeAndReload(not);
+
+		assertThat(reloaded.getCombination()).isEqualTo(Combination.not);
+		assertThat(reloaded.getNestedRestrictions()).hasSize(1);
+		assertThat(reloaded.getNestedRestrictions().getFirst().getAreaFile()).isEqualTo("cityCenter.shp");
+		assertThatCode(reloaded::validate).doesNotThrowAnyException();
+	}
+
+	@Test
+	void testNotNeedsExactlyOneNestedRestriction() {
+		Config config = ConfigUtils.createConfig();
+
+		DrtPickupDropoffRestrictionParams one = combination(Combination.not);
+		one.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
+		assertThatCode(() -> one.checkConsistency(config)).doesNotThrowAnyException();
+
+		DrtPickupDropoffRestrictionParams two = combination(Combination.not);
+		two.addNestedRestriction(area("A.shp", RequiredInArea.pickup));
+		two.addNestedRestriction(area("B.shp", RequiredInArea.pickup));
+		assertRejected(config, two, "needs exactly one nested");
+
+		assertRejected(config, combination(Combination.not), "needs either an areaFile or nested");
+	}
+
+	@Test
 	void testNestingCanBeDeeperThanOneLevel() {
 		DrtPickupDropoffRestrictionParams inner = combination(Combination.or);
 		inner.addNestedRestriction(area("A.shp", RequiredInArea.pickup));

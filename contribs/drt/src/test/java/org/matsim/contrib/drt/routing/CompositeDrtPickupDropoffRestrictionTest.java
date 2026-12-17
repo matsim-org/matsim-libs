@@ -167,6 +167,52 @@ class CompositeDrtPickupDropoffRestrictionTest {
 	}
 
 	@Test
+	void testNot() {
+		// no trips entirely within A
+		var restriction = new NotDrtPickupDropoffRestriction(area(0, 1000, RequiredInArea.pickupAndDropoff));
+
+		assertThat(restriction.isAllowed(inA, inA)).isFalse();
+		assertThat(restriction.isAllowed(inA, far)).isTrue();
+		assertThat(restriction.isAllowed(far, inA)).isTrue();
+		assertThat(restriction.isAllowed(far, otherFar)).isTrue();
+	}
+
+	@Test
+	void testExactlyOneEndInAIsAnAndOfAnOrAndANot() {
+		var restriction = CompositeDrtPickupDropoffRestriction.and(
+				List.of(area(0, 1000, RequiredInArea.pickupOrDropoff),
+						new NotDrtPickupDropoffRestriction(area(0, 1000, RequiredInArea.pickupAndDropoff))));
+
+		assertThat(restriction.isAllowed(inA, far)).isTrue();
+		assertThat(restriction.isAllowed(far, inA)).isTrue();
+		assertThat(restriction.isAllowed(inA, inA)).isFalse();
+		assertThat(restriction.isAllowed(far, otherFar)).isFalse();
+	}
+
+	@Test
+	void testNotKeepsEveryRebalancingZoneButDoesNotWidenAnAnd() {
+		var not = new NotDrtPickupDropoffRestriction(area(0, 1000, RequiredInArea.pickup));
+		assertThat(not.pickupZoneFilter().test(zone("insideA", 100, 900))).isTrue();
+		assertThat(not.pickupZoneFilter().test(zone("far", 4000, 5000))).isTrue();
+
+		// the pickup restriction of the AND still narrows the zones
+		var and = CompositeDrtPickupDropoffRestriction.and(
+				List.of(area(0, 1000, RequiredInArea.pickup), new NotDrtPickupDropoffRestriction(areaB)));
+		assertThat(and.pickupZoneFilter().test(zone("insideA", 100, 900))).isTrue();
+		assertThat(and.pickupZoneFilter().test(zone("far", 4000, 5000))).isFalse();
+	}
+
+	@Test
+	void testFinderRefusesATripViolatingANot() {
+		var finder = new PickupDropoffRestrictionAccessEgressFacilityFinder(
+				candidatesDelegate(List.of(inA), List.of(otherInB)),
+				new NotDrtPickupDropoffRestriction(area(0, 3000, RequiredInArea.pickupAndDropoff)), network);
+
+		assertThat(finder.findFacilities(request(inA, otherInB))).isEmpty();
+		assertThat(finder.findCandidates(request(inA, otherInB))).isEmpty();
+	}
+
+	@Test
 	void testStopCandidatesOfAnOrAreFilteredConservatively() {
 		// (pickup or dropoff in A) or (pickup and dropoff in B); preferred pair: pickup in A, dropoff in B
 		var finder = new PickupDropoffRestrictionAccessEgressFacilityFinder(

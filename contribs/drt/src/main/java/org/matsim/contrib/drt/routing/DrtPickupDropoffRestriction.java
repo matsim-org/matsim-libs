@@ -35,7 +35,8 @@ import org.matsim.core.config.Config;
  * the same way.
  * <p>
  * Implementations: {@link AreaDrtPickupDropoffRestriction} for a single area, and
- * {@link CompositeDrtPickupDropoffRestriction} to combine restrictions by logical AND / OR (arbitrarily nestable).
+ * {@link CompositeDrtPickupDropoffRestriction} to combine restrictions by logical AND / OR and
+ * {@link NotDrtPickupDropoffRestriction} to negate one (all arbitrarily nestable).
  */
 public interface DrtPickupDropoffRestriction {
 
@@ -65,6 +66,7 @@ public interface DrtPickupDropoffRestriction {
 		return switch (params.getCombination()) {
 			case and -> CompositeDrtPickupDropoffRestriction.and(restrictions);
 			case or -> CompositeDrtPickupDropoffRestriction.or(restrictions);
+			case not -> new NotDrtPickupDropoffRestriction(restrictions.getFirst());
 		};
 	}
 }

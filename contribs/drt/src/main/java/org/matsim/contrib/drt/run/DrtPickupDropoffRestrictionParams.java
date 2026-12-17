@@ -36,7 +36,7 @@ import com.google.common.base.Verify;
  * operational scheme. If absent, every trip is allowed (default behaviour).
  * <p>
  * A set is either an <i>area</i> (areaFile and requiredInArea) or a <i>combination</i> of nested sets of
- * the same type, which are combined by logical AND or OR (see {@link Combination}). Combinations can be nested, e.g. to
+ * the same type, which are combined by logical AND or OR, or negated (see {@link Combination}). Combinations can be nested, e.g. to
  * express an AND of ORs.
  * <p>
  * Every parameter belongs to one kind of set only: areaFile and requiredInArea to an area, combination to a combination.
@@ -69,7 +69,9 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 		/** A trip has to satisfy all nested restrictions. */
 		and,
 		/** A trip has to satisfy at least one nested restriction. */
-		or
+		or,
+		/** A trip must not satisfy the nested restriction (exactly one nested set), i.e. an exclusion. */
+		not
 	}
 
 	@Parameter(AREA_FILE)
@@ -90,10 +92,12 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 
 	@Parameter(COMBINATION)
 	@Comment("Only for a combination of nested pickupDropoffRestriction sets, where it is required: and (a trip has to"
-			+ " satisfy all of them) or or (a trip has to satisfy at least one of them). The rebalancing zones are"
+			+ " satisfy all of them), or (a trip has to satisfy at least one of them) or not (exactly one nested set, a"
+			+ " trip must not satisfy it, e.g. 'not both ends in the city center'). The rebalancing zones are"
 			+ " restricted accordingly: and = zones passing the restriction of every nested set, or = zones passing the"
-			+ " restriction of at least one nested set. Note that with or, the alternative stops of a trip are filtered"
-			+ " conservatively: a stop is only kept if it is allowed together with every remaining stop of the other end,"
+			+ " restriction of at least one nested set, not = all zones. Note that with or and not, the alternative stops"
+			+ " of a trip are filtered conservatively: a stop is only kept if it is allowed together with every remaining"
+			+ " stop of the other end,"
 			+ " e.g. an access stop in an area that requires both ends inside is dropped as soon as one of the egress"
 			+ " stops lies outside of it. The preferred stops, which decide whether a trip is routed, are not affected.")
 	@Nullable
@@ -200,8 +204,11 @@ public final class DrtPickupDropoffRestrictionParams extends ReflectiveConfigGro
 			Verify.verify(hasNestedRestrictions, "A %s needs either an %s or nested %s sets.", SET_NAME, AREA_FILE,
 					SET_NAME);
 			Verify.verify(combination != null,
-					"A %s combining nested sets needs a %s (%s or %s).", SET_NAME, COMBINATION, Combination.and,
-					Combination.or);
+					"A %s combining nested sets needs a %s (%s, %s or %s).", SET_NAME, COMBINATION, Combination.and,
+					Combination.or, Combination.not);
+			Verify.verify(combination != Combination.not || getNestedRestrictions().size() == 1,
+					"A %s with %s %s needs exactly one nested %s set, but has %s.", SET_NAME, COMBINATION,
+					Combination.not, SET_NAME, getNestedRestrictions().size());
 			Verify.verify(requiredInArea == null,
 					"%s is only allowed for an area, not for a %s combining nested sets.", REQUIRED_IN_AREA, SET_NAME);
 		}
