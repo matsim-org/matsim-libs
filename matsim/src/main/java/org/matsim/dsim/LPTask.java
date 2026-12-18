@@ -11,9 +11,13 @@ import org.matsim.api.core.v01.Message;
 import org.matsim.api.core.v01.MessageProcessor;
 import org.matsim.core.mobsim.framework.Steppable;
 import org.matsim.core.serialization.MessageTypeRegistry;
+import org.matsim.dsim.simulation.SimStepMessage;
 
 import java.lang.invoke.LambdaConversionException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -35,10 +39,30 @@ public final class LPTask implements SimTask {
 	private final DistributedEventsManager manager;
 
 	/**
+	 * Order in which the messages of one time step are processed. The buffer below is filled by the other partitions' threads, so the order
+	 * in which they arrive is thread timing and differs between runs - and that order decides outcomes, because processing a
+	 * {@link SimStepMessage} is what hands vehicles over to this partition's links: two vehicles handed to the same link in the same time
+	 * step take their positions in its queue in the order their batches are processed.
+	 * <p>
+	 * Ordering by sending partition and then by message type is canonical: each sender contributes at most one {@link SimStepMessage} per
+	 * type and time step, and the messages inside a batch are already in the order the sender collected them. The sort is stable, so any
+	 * message that does not carry a sender keeps its arrival position relative to its equals.
+	 */
+	private static final Comparator<Message> DELIVERY_ORDER = Comparator
+		.comparingInt((Message msg) -> msg instanceof SimStepMessage batch ? batch.sender() : Integer.MIN_VALUE)
+		.thenComparingInt(Message::getType);
+
+	/**
 	 * Buffer holding incoming messages. These are switched between iterations.
 	 */
 	private final ManyToOneConcurrentLinkedQueue<Message> queueOdd = new ManyToOneConcurrentLinkedQueue<>();
 	private final ManyToOneConcurrentLinkedQueue<Message> queueEven = new ManyToOneConcurrentLinkedQueue<>();
+
+	/**
+	 * The messages of the current time step, drained from the buffer so that they can be ordered before processing. Only ever touched by
+	 * the thread executing this task, and reused to keep the step loop free of allocations.
+	 */
+	private final List<Message> incoming = new ArrayList<>();
 
 	/**
 	 * This maps the messages types to corresponding function on the LP used for processing.
@@ -163,12 +187,7 @@ public final class LPTask implements SimTask {
 		long t = System.nanoTime();
 
 		manager.setContext(partition);
-		ManyToOneConcurrentLinkedQueue<Message> queue = phase.get() ? queueEven : queueOdd;
-
-		Message msg;
-		while ((msg = queue.poll()) != null) {
-			process(msg);
-		}
+		processIncoming();
 
 		if (!initialized) {
 			lp.onPrepareSim();
@@ -185,10 +204,36 @@ public final class LPTask implements SimTask {
 		SimTask.addRuntime(runtimes, time, rt);
 	}
 
+	/**
+	 * Delivers the messages of the last time step before the LP cleans up. They would be processed at the start of the next time step, which
+	 * never comes, so whatever they carry would leave the simulation unnoticed: a vehicle that crossed into this partition in the last time
+	 * step, with its driver and passengers, would not be stuck at the end and their backpacks would never be scored.
+	 */
 	@Override
 	public void cleanup() {
 		manager.setContext(partition);
+		// switch to the buffer the last time step's messages were added to, as before every time step
+		beforeExecution();
+		processIncoming();
 		lp.onCleanupSim();
+	}
+
+	private void processIncoming() {
+		ManyToOneConcurrentLinkedQueue<Message> queue = phase.get() ? queueEven : queueOdd;
+
+		Message msg;
+		while ((msg = queue.poll()) != null) {
+			incoming.add(msg);
+		}
+
+		if (incoming.size() > 1) {
+			incoming.sort(DELIVERY_ORDER);
+		}
+
+		for (Message incomingMsg : incoming) {
+			process(incomingMsg);
+		}
+		incoming.clear();
 	}
 
 	private void process(Message msg) {

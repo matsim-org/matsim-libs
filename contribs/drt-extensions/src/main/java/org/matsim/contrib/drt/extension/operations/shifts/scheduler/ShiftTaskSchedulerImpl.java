@@ -153,8 +153,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
 
             if (Schedules.getLastTask(schedule).equals(currentTask)) {
                 waitForShiftTask.setEndTime(Math.max(now, shift.getStartTime()));
-                Optional<Id<ReservationManager.Reservation>> reservationId = waitForShiftTask.getReservationId();
-                reservationId.ifPresent(id -> facilityReservationManager.updateReservation(waitForShiftTask.getFacilityId(), id, now, shift.getStartTime()));
+                // the reservation of the wait task is released when the task ends (DrtShiftDispatcherImpl.endOperationalTask)
 
                 // A shift with a discretionary end (e.g. a remote-guidance virtual shift running to the simulation
                 // horizon) does NOT materialise a changeover/wait tail: the horizon-anchored changeover and its
@@ -253,7 +252,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         if (shouldCharge) {
             // Find available charger with strategy
             Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                    shiftChargingLogic.findAvailableCharger(facility, ev);
+                    shiftChargingLogic.findAvailableCharger(breakTask.getBeginTime(), facility, ev);
 
             if (chargerWithStrategy.isPresent()) {
                 Charger charger = chargerWithStrategy.get().charger();
@@ -480,7 +479,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         
         // Find available charger with strategy
         Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                shiftChargingLogic.findAvailableCharger(facility, ev);
+                shiftChargingLogic.findAvailableCharger(now, facility, ev);
         
         if (chargerWithStrategy.isPresent()) {
             Charger charger = chargerWithStrategy.get().charger();
@@ -525,6 +524,13 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
             OperationFacility newFacility,
             Id<OperationFacility> existingFacilityId,
             double now) {
+
+        // Requests merged into the break (see DefaultRequestInsertionScheduler) are served at the break's current link.
+        // Replacing the break task would drop them, leaving the matching pickup or dropoff stop orphaned.
+        ShiftBreakTask currentBreak = context.shiftBreakTask();
+        if (!currentBreak.getPickupRequests().isEmpty() || !currentBreak.getDropoffRequests().isEmpty()) {
+            return false;
+        }
 
         // 1. First validate all timing constraints without modifying the schedule
         if (!isTimingValid(context)) {
@@ -963,8 +969,18 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
     public void cancelAssignedShift(ShiftDvrpVehicle vehicle, double timeStep, DrtShift shift) {
         Schedule schedule = vehicle.getSchedule();
         StayTask stayTask = (StayTask) schedule.getCurrentTask();
-        if (stayTask instanceof WaitForShiftTask) {
+        if (stayTask instanceof WaitForShiftTask waitTask) {
             stayTask.setEndTime(vehicle.getServiceEndTime());
+            // the reservation may have been shortened to the start of the cancelled shift; the vehicle now stays
+            waitTask.getReservationId().ifPresent(id -> facilityReservationManager.findReservation(waitTask.getFacilityId(), id)
+                    .filter(reservation -> reservation.endTime() < vehicle.getServiceEndTime())
+                    .ifPresent(reservation -> {
+                        if (!facilityReservationManager.updateReservation(waitTask.getFacilityId(), id,
+                                reservation.startTime(), vehicle.getServiceEndTime())) {
+                            logger.warn("Could not extend the reservation of vehicle {} at facility {} after cancelling shift {}.",
+                                    vehicle.getId(), waitTask.getFacilityId(), shift.getId());
+                        }
+                    }));
         }
     }
     
@@ -1026,8 +1042,8 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
                 .map(id -> chargingInfrastructure.getChargers().get(id))
                 .filter(charger -> charger != null && chargerType.equals(charger.getChargerType()))
                 .min((c1, c2) -> {
-                    double waitTime1 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c1);
-                    double waitTime2 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c2);
+                    double waitTime1 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c1, 0.0);
+                    double waitTime2 = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(c2, 0.0);
                     return Double.compare(waitTime1, waitTime2);
                 });
         
@@ -1036,21 +1052,22 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         }
         
         Charger charger = selectedCharger.get();
+        double waitTime = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger, 0.0);
+
         Optional<ShiftChargingLogic.ChargerWithStrategy> chargerWithStrategy =
-                shiftChargingLogic.findAvailableCharger(facility, ev);
+                shiftChargingLogic.findAvailableCharger(now + waitTime, facility, ev);
                 
         if (chargerWithStrategy.isEmpty()) {
             return false; // No charger with strategy available
         }
         
         ChargingStrategy strategy = chargerWithStrategy.get().strategy();
-        if (strategy.isChargingCompleted()) {
+        if (strategy.isChargingCompleted(now + waitTime)) {
             return false; // Vehicle already fully charged
         }
         
         // Calculate time requirements
-        double waitTime = ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger);
-        double chargingTime = strategy.calcRemainingTimeToCharge();
+        double chargingTime = strategy.calcRemainingTimeToCharge(now + waitTime);
         double endTime = now + waitTime + chargingTime;
         
         // Ensure charging can be completed within the task's time window
@@ -1059,7 +1076,7 @@ public class ShiftTaskSchedulerImpl implements ShiftTaskScheduler {
         }
         
         // Calculate energy to be charged
-        double energy = -strategy.calcRemainingEnergyToCharge();
+        double energy = -strategy.calcRemainingEnergyToCharge(now + waitTime);
         
         // Use chargeAtHub method to add charging to the vehicle
         return chargeAtHub(waitTask, vehicle, ev, charger, now, energy, strategy);

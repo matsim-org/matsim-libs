@@ -59,7 +59,18 @@ public class PlansContainer {
 
 	// -------------------- CONSTRUCTION --------------------
 
+	/** Creates a container of deep copies of the plans in the population. */
 	public PlansContainer(final Population population) {
+		this(population, true);
+	}
+
+	/**
+	 * @param deepCopy if false, the container refers to the plan objects of the
+	 *                 population instead of copying them. Then the caller must
+	 *                 guarantee that these plan objects are not modified (e.g. by
+	 *                 emulation or scoring) for as long as the container is used.
+	 */
+	public PlansContainer(final Population population, final boolean deepCopy) {
 		for (Person person : population.getPersons().values()) {
 			if (person.getSelectedPlan() == null) {
 				this.person2selectedPlanIndex.put(person.getId(), null);
@@ -71,7 +82,8 @@ public class PlansContainer {
 				}
 				this.person2selectedPlanIndex.put(person.getId(), selectedPlanIndex);
 			}
-			this.personId2planList.put(person.getId(), newDeepCopy(person.getPlans()));
+			this.personId2planList.put(person.getId(),
+					deepCopy ? newDeepCopy(person.getPlans()) : new ArrayList<>(person.getPlans()));
 		}
 	}
 
@@ -95,6 +107,20 @@ public class PlansContainer {
 			person.addPlan(plan);
 		}
 		person.setSelectedPlan(getSelectedPlan(copiedPlans, this.person2selectedPlanIndex.get(person.getId())));
+	}
+
+	/**
+	 * Like {@link #set(HasPlansAndId)}, but hands the contained plan objects over
+	 * to the person instead of copying them. The container must not be used for
+	 * this person afterwards.
+	 */
+	void moveTo(final HasPlansAndId<Plan, Person> person) {
+		final List<? extends Plan> plans = this.personId2planList.get(person.getId());
+		person.getPlans().clear();
+		for (Plan plan : plans) {
+			person.addPlan(plan);
+		}
+		person.setSelectedPlan(getSelectedPlan(plans, this.person2selectedPlanIndex.get(person.getId())));
 	}
 
 	void add(final HasPlansAndId<Plan, Person> person) {
