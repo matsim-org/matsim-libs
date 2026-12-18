@@ -21,7 +21,6 @@
 package org.matsim.freight.logistics.resourceImplementations;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.matsim.freight.logistics.LSPConstants.*;
 import static org.matsim.freight.logistics.shipment.LspShipmentPlanElement.ElementType.*;
 
 import java.util.ArrayList;
@@ -51,8 +50,11 @@ import org.matsim.freight.logistics.shipment.LspShipmentUtils;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class SecondReloadLSPSchedulingTest {
+	private static final Logger log = LogManager.getLogger(SecondReloadLSPSchedulingTest.class);
 	private LSP lsp;
 	private LSPResource collectionResource;
 	private LogisticChainElement collectionElement;
@@ -252,11 +254,10 @@ public class SecondReloadLSPSchedulingTest {
 		for (LspShipment shipment : lsp.getLspShipments()) {
 			ArrayList<LspShipmentPlanElement> elementList = new ArrayList<>(LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), shipment.getId()).getPlanElements().values());
 			elementList.sort(LspShipmentUtils.createShipmentPlanElementComparator());
-			System.out.println();
+			log.info("Shipment: {}", shipment.getId());
 			for (LspShipmentPlanElement element : elementList) {
-				System.out.println(element.getLogisticChainElement().getId() + " " + element.getResourceId() + " " + element.getElementType() + " " + element.getStartTime() + " " + element.getEndTime());
+				log.info(element.getLogisticChainElement().getId() + " " + element.getResourceId() + " " + element.getElementType() + " " + element.getStartTime() + " " + element.getEndTime());
 			}
-			System.out.println();
 		}
 
 		for (LspShipment shipment : lsp.getLspShipments()) {
@@ -427,8 +428,8 @@ public class SecondReloadLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
 				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(collectionEndHandler.getLogisticChainElement(), planElements.get(2).getLogisticChainElement());
@@ -447,8 +448,8 @@ public class SecondReloadLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
 				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(collectionServiceHandler.getElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(collectionServiceHandler.getElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(collectionServiceHandler.getElement(), planElements.get(2).getLogisticChainElement());
@@ -467,8 +468,8 @@ public class SecondReloadLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), toLinkId);
 				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(0, carrierService.getServiceStaringTimeWindow().getStart(), 0.0);
-				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStaringTimeWindow().getEnd(), 0.0);
+				assertEquals(0, carrierService.getServiceStartingTimeWindow().getStart(), 0.0);
+				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStartingTimeWindow().getEnd(), 0.0);
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());
@@ -487,8 +488,8 @@ public class SecondReloadLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), toLinkId);
 				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(0, carrierService.getServiceStaringTimeWindow().getStart(), 0.0);
-				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStaringTimeWindow().getEnd(), 0.0);
+				assertEquals(0, carrierService.getServiceStartingTimeWindow().getStart(), 0.0);
+				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStartingTimeWindow().getEnd(), 0.0);
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());

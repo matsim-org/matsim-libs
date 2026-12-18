@@ -344,18 +344,22 @@ public class ModalDistanceAndCountsCadytsIT {
 			assertEquals(400, modalDistanceCount.get("bike_2150.0"), 80);
 		} else if (modalDistanceWeight == 0 && countsWeight > 0) {
 			assertTrue(modalDistanceCount.get("car_2250.0") > 500,
-				"expected more than 500 car trips on the long route but the number of trips was " + modalDistanceCount.get("car_2250.0")); // don't know. one would assume a stronger impact when only running the cadyts count correction but there isn't
+				"expected more than 500 car trips on the long route but the number of trips was " + modalDistanceCount.get("car_2250.0"));
+			// don't know. one would assume a stronger impact when only running the cadyts count correction but there isn't. janek, nov'19
 		} else if (modalDistanceWeight > 0 && countsWeight > 0) {
 			/* This assumes that counts have a higher impact than distance distributions
 			 * (because counts request 1000 on car_2250 and the distance distribution requests 100 on car_2050 and car_2150 but 0 on car_2250).
 			 * Probably this should rather depend on the weight that is set for counts and distance distributions...
 			 * Since the values are almost the same as before and at the moment nobody seems to understand exactly why cadyts is not working
-			 * properly for illustrative scenarios, we allow an error of 6 here...
+			 * properly for illustrative scenarios, we allow an error of 22 here...
+			 * (after the fix of https://github.com/matsim-org/matsim-libs/pull/5310, we needed to increase the error margin from 6 to 22.
+			 * The main difference is that the init inflow of a link is not 1.0 any more, but the calculated inflow capacity. For this example it
+			 * lead to the situation, that the second vehicle was allowed to enter a second later. Not sure, why this had such a big effect. paul, dec'26)
 			 * TODO In the future somebody should investigate into cadyts on illustrative scenarios;
 			 * might be that cadyts has some assumptions in it's values that only hold for real-world plans or scores.
 			 * theresa, jun'2020 (in agreement with janek)
 			 */
-			assertTrue(modalDistanceCount.get("car_2250.0") + 6 > modalDistanceCount.get("car_2150.0"));
+			assertTrue(modalDistanceCount.get("car_2250.0") + 22 > modalDistanceCount.get("car_2150.0"));
 			assertTrue(modalDistanceCount.get("car_2250.0") > modalDistanceCount.get("car_2050.0"));
 		}
 	}

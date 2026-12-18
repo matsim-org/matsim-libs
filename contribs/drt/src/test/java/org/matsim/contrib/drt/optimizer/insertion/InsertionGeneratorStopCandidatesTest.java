@@ -1,5 +1,8 @@
 package org.matsim.contrib.drt.optimizer.insertion;
 
+import static org.matsim.contrib.drt.passenger.StopCandidatesTestUtils.candidate;
+import static org.matsim.contrib.drt.passenger.StopCandidatesTestUtils.candidates;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -13,8 +16,6 @@ import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.Waypoint;
 import org.matsim.contrib.drt.optimizer.constraints.DrtRouteConstraints;
 import org.matsim.contrib.drt.passenger.DrtRequest;
-import org.matsim.contrib.drt.passenger.DrtStopCandidate;
-import org.matsim.contrib.drt.passenger.DrtStopCandidates;
 import org.matsim.contrib.drt.stops.PrebookingStopTimeCalculator;
 import org.matsim.contrib.drt.stops.StaticPassengerStopDurationProvider;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
@@ -48,7 +49,7 @@ public class InsertionGeneratorStopCandidatesTest {
 			.earliestDepartureTime(100)
 			.constraints(constraints)
 			.load(LOAD_TYPE.fromInt(1))
-			.stopCandidates(new DrtStopCandidates(60, 0, List.of(new DrtStopCandidate(accessFar, 180)), List.of()))
+			.stopCandidates(candidates(from, 60, to, 0, List.of(candidate(accessFar, 180)), List.of()))
 			.build();
 
 	private final InsertionGenerator generator = new InsertionGenerator(

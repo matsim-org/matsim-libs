@@ -12,6 +12,7 @@ import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
+import org.matsim.contrib.ev.withinday.DefaultActivityBasedChargingSlot;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
@@ -26,6 +27,6 @@ public class FirstActivitySlotProvider implements ChargingSlotProvider {
 		List<? extends PlanElement> elements = plan.getPlanElements();
 		Activity activity = (Activity) elements.get(0);
 		Charger charger = infrastructure.getChargers().values().iterator().next();
-		return Collections.singletonList(new ChargingSlot(activity, activity, null, 0.0, charger));
+		return Collections.singletonList(new DefaultActivityBasedChargingSlot(activity, activity, charger));
 	}
 }

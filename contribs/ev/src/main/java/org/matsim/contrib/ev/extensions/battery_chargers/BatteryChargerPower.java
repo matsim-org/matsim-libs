@@ -62,6 +62,11 @@ public class BatteryChargerPower implements ChargerPower {
     }
 
     @Override
+    public double calcMaximumEnergyToReceive(double now, ElectricVehicle vehicle) {
+        return 0.0; // TODO: May be extended for bidirectional battery-based chargers
+    }
+
+    @Override
     public void consumeEnergy(double energy) {
         // track vehicles
         chargingVehicles++;

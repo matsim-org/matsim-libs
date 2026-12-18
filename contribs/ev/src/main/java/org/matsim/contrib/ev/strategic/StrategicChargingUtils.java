@@ -1,42 +1,41 @@
 package org.matsim.contrib.ev.strategic;
 
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.EvModule;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.strategic.access.SubscriptionRegistry;
 import org.matsim.contrib.ev.strategic.analysis.ChargerTypeAnalysisListener;
-import org.matsim.contrib.ev.strategic.costs.AttributeBasedChargingCostCalculator;
-import org.matsim.contrib.ev.strategic.costs.DynamicEnergyCosts;
-import org.matsim.contrib.ev.strategic.costs.TariffBasedChargingCostCalculator;
 import org.matsim.contrib.ev.strategic.infrastructure.FacilityChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.PersonChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.PublicChargerProvider;
-import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
-import org.matsim.contrib.ev.strategic.plan.ChargingPlansConverter;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningStrategy;
+import org.matsim.contrib.ev.strategic.replanning.innovator.DefaultPowerStrategySelector;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.reservation.StrategicChargingReservationEngine;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoring;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters;
-import org.matsim.contrib.ev.withinday.WithinDayChargingStrategy;
+import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTariff;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
 import org.matsim.contrib.ev.withinday.WithinDayEvEngine;
 import org.matsim.contrib.ev.withinday.WithinDayEvModule;
+import org.matsim.contrib.ev.withinday.WithinDayEvUtils;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.groups.ReplanningConfigGroup.StrategySettings;
 import org.matsim.core.config.groups.ScoringConfigGroup.ActivityParams;
 import org.matsim.core.controler.Controler;
-import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.facilities.ActivityFacility;
-import org.matsim.utils.objectattributes.AttributeConverter;
 import org.matsim.utils.objectattributes.attributable.Attributable;
 import org.matsim.vehicles.Vehicle;
-
-import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * This is a convenience class that gives a central access point to attributes
@@ -93,57 +92,6 @@ public class StrategicChargingUtils {
 	}
 
 	/**
-	 * Sets the cost structure for the charger.
-	 */
-	static public void setChargingCosts(ChargerSpecification charger, double costPerUse, double costPerEnergy_kWh,
-	                                    double costPerDuration_min) {
-		AttributeBasedChargingCostCalculator.setCostPerUse(charger, costPerUse);
-		AttributeBasedChargingCostCalculator.setCostPerEnergy_kWh(charger, costPerEnergy_kWh);
-		AttributeBasedChargingCostCalculator.setCostPerDuration_min(charger, costPerDuration_min);
-	}
-
-	/**
-	 * Sets the cost structure for the charger.
-	 */
-	static public void setChargingCosts(ChargerSpecification charger, double costPerUse, double costPerEnergy_kWh,
-	                                    double costPerDuration_min, double costPerBlockingDuration_min, double blockingDuration_min,
-	                                    double costPerReservation) {
-		AttributeBasedChargingCostCalculator.setChargingCosts(charger, costPerUse, costPerEnergy_kWh,
-			costPerDuration_min, costPerBlockingDuration_min, blockingDuration_min, costPerReservation);
-	}
-
-	/**
-	 * The blocking costs are charged
-	 * additionally for any duration that exceeds the blocking duration.
-	 */
-	static public void setBlockingCosts(ChargerSpecification charger, double costPerBlockingDuration_min,
-	                                    double blockingDuration_min) {
-		AttributeBasedChargingCostCalculator.setCostPerBlockingDuration_min(charger, costPerBlockingDuration_min);
-		AttributeBasedChargingCostCalculator.setBlockingDuration_min(charger, blockingDuration_min);
-	}
-
-	/**
-	 * The dynamic costs are added to the base costs of the charger.
-	 */
-	static public void setDynamicCosts(ChargerSpecification charger, DynamicEnergyCosts dynamicCosts) {
-		AttributeBasedChargingCostCalculator.setDynamicEnergyCost_kWh(charger, dynamicCosts);
-	}
-
-	/**
-	 * Adds a tariff to a charger.
-	 */
-	static public void addTariff(ChargerSpecification charger, String tariff) {
-		TariffBasedChargingCostCalculator.addTariff(charger, tariff);
-	}
-
-	/**
-	 * Retrieve the list of tariffs for a charger.
-	 */
-	static public Set<String> getTariffs(ChargerSpecification charger) {
-		return TariffBasedChargingCostCalculator.getTariffs(charger);
-	}
-
-	/**
 	 * Sets the minimum SoC under which a person doesn't want to fall.
 	 */
 	static public void setMinimumSoc(Person person, double minimumSoc) {
@@ -155,6 +103,14 @@ public class StrategicChargingUtils {
 	 */
 	static public Double getMinimumSoc(Person person) {
 		return ChargingPlanScoring.getMinimumSoc(person);
+	}
+
+	/**
+	 * Returns the minimum SoC under which a person doesn't want to fall.
+	 */
+	static public double getMinimumSoc(Person person, double defaultValue) {
+		Double value = ChargingPlanScoring.getMinimumSoc(person);
+		return value == null ? defaultValue : value;
 	}
 
 	/**
@@ -263,14 +219,14 @@ public class StrategicChargingUtils {
 	 * Returns the maximum SoC of a vehicle.
 	 */
 	static public Double getMaximumSoc(Vehicle vehicle) {
-		return WithinDayChargingStrategy.getMaximumSoc(vehicle);
+		return WithinDayEvUtils.getMaximumSoc(vehicle);
 	}
 
 	/**
 	 * Sets the maximum SoC of a vehicle.
 	 */
 	static public void setMaximumSoc(Vehicle vehicle, double maximumSoc) {
-		WithinDayChargingStrategy.setMaximumSoc(vehicle, maximumSoc);
+		WithinDayEvUtils.setMaximumSoc(vehicle, maximumSoc);
 	}
 
 	/**
@@ -421,42 +377,32 @@ public class StrategicChargingUtils {
 	}
 
 	/**
-	 * Helper to obtain a map of attribute converters
+	 * Sets the power strategy that is used by this person
 	 */
-	static public Map<Class<?>, AttributeConverter<?>> getAttributeConverters() {
-		return Collections.singletonMap(ChargingPlans.class, new ChargingPlansConverter());
-	}
+    static public void setPowerStrategy(Person person, String strategy) {
+        DefaultPowerStrategySelector.setPowerStrategy(person, strategy);
+    }
 
 	/**
-	 * Helper that wraps around ScenarioUtils.loadScenario
+	 * Returns the power strategy that is used by this person
 	 */
-	static public Scenario loadScenario(Config config, Map<Class<?>, AttributeConverter<?>> converters) {
-		Map<Class<?>, AttributeConverter<?>> extendedConverters = new HashMap<>();
-		extendedConverters.putAll(getAttributeConverters());
-		extendedConverters.putAll(converters);
+    static public String getPowerStrategy(Person person) {
+        return DefaultPowerStrategySelector.getPowerStrategy(person);
+    }
 
-		return ScenarioUtils.loadScenario(config, extendedConverters);
+	static public void addTariff(ChargerSpecification charger, String tariff) {
+		ConfigBasedChargingTariff.addTariff(charger, tariff);
 	}
 
-	/**
-	 * Helper that wraps around ScenarioUtils.loadScenario
-	 */
-	static public Scenario loadScenario(Scenario scenario, Map<Class<?>, AttributeConverter<?>> converters) {
-		return ScenarioUtils.loadScenario(scenario.getConfig(),
-			Collections.singletonMap(ChargingPlans.class, new ChargingPlansConverter()));
+	static public void removeTariff(ChargerSpecification charger, String tariff) {
+		ConfigBasedChargingTariff.removeTariff(charger, tariff);
 	}
 
-	/**
-	 * Helper that wraps around ScenarioUtils.loadScenario
-	 */
-	static public Scenario loadScenario(Config config) {
-		return loadScenario(config, Collections.emptyMap());
+	static public Set<String> getTariffs(ChargerSpecification charger) {
+		return ConfigBasedChargingTariff.getTariffs(charger);
 	}
 
-	/**
-	 * Helper that wraps around ScenarioUtils.loadScenario
-	 */
-	static public Scenario loadScenario(Scenario scenario) {
-		return loadScenario(scenario, Collections.emptyMap());
+	static public void clearTariffs(ChargerSpecification charger) {
+		ConfigBasedChargingTariff.clearTariffs(charger);
 	}
 }

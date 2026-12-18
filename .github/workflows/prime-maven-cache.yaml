@@ -21,6 +21,10 @@ on:
       - 'main'
     paths:
       - '**/pom.xml'
+  schedule:
+    # The key includes the month, so on the 1st no cache on main matches and every PR would prime cold.
+    # Build the new month's cache on main (the only ref whose caches all PRs can restore) at 03:00 UTC.
+    - cron: '0 3 1 * *'
   workflow_dispatch:
     inputs:
       cold-cache:
@@ -56,7 +60,7 @@ jobs:
       - name: Restore Maven repository
         id: restore
         if: ${{ !inputs.cold-cache }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}
@@ -79,7 +83,7 @@ jobs:
 
       - name: Save Maven repository
         if: ${{ steps.restore.outputs.cache-hit != 'true' && !inputs.cold-cache }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.m2/repository
           key: ${{ steps.key.outputs.key }}

@@ -5,15 +5,9 @@ import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 
 /**
  * This interface decides how much power a charger can still provide and at
- * which speed. In a way it is the "charger perspective" whilch ChargingPower is
+ * which speed. In a way it is the "charger perspective" while ChargingPower is
  * the "vehicle perspective". For historical reasons, the interfaces (more the
  * latter) have a bit ambiguous names.
- * 
- * TODO: Eventually, rename ChargingPower to VehicleChargingPower and this one
- * to ChargerChargingPower. Both could even be hidden behind an interface that
- * takes both as an argument. But it should be possible to instantiate them
- * independently. For instance, the charging power logic of a charger should not
- * be created by a factory that only takes a vehicle.
  */
 public interface ChargerPower {
     interface Factory {
@@ -31,9 +25,16 @@ public interface ChargerPower {
     void unplugVehicle(double now, ElectricVehicle vehicle);
 
     /**
-     * returns the maximum energy that can be charged by the vehicle
+     * returns the maximum energy that can be given by the charger
      */
     double calcMaximumEnergyToCharge(double now, ElectricVehicle vehicle);
+
+    /**
+     * returns the maximum energy that can be received by the charger
+     *
+     * Convention: the energy is positive!
+     */
+    double calcMaximumEnergyToReceive(double now, ElectricVehicle vehicle);
 
     /**
      * energy is consumed from the charger

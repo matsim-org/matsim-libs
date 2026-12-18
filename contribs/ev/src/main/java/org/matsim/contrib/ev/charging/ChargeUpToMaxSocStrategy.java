@@ -46,19 +46,24 @@ public class ChargeUpToMaxSocStrategy implements ChargingStrategy {
 	}
 
 	@Override
-	public double calcRemainingEnergyToCharge() {
+	public double calcRemainingEnergyToCharge(double now) {
 		Battery battery = ev.getBattery();
 		return maxSoc * battery.getCapacity() - battery.getCharge();
 	}
 
 	@Override
-	public double calcRemainingTimeToCharge() {
-		return ((BatteryCharging)ev.getChargingPower()).calcChargingTime(charger, calcRemainingEnergyToCharge());
+	public double calcRemainingTimeToCharge(double now) {
+		return ((BatteryCharging)ev.getChargingPower()).calcChargingTime(charger, calcRemainingEnergyToCharge(now));
 	}
 
 	@Override
-	public boolean isChargingCompleted() {
-		return calcRemainingEnergyToCharge() <= 0;
+	public boolean isChargingCompleted(double now) {
+		return calcRemainingEnergyToCharge(now) <= 0;
+	}
+
+	@Override
+	public double getPower(double now, double chargeTimeStep) {
+		return ev.getChargingPower().calcChargingPower(charger);
 	}
 
 	static public class Factory implements ChargingStrategy.Factory {
@@ -69,19 +74,18 @@ public class ChargeUpToMaxSocStrategy implements ChargingStrategy {
 		}		
 
 		@Override
-		public ChargingStrategy createStrategy(ChargerSpecification charger, ElectricVehicle ev) {
-			double vehicleMaximumSoc = maxSoc;
-
-			Vehicle vehicle = ev.getVehicleSpecification().getMatsimVehicle();
-			if (vehicle != null) {
-				Double value = (Double) vehicle.getAttributes().getAttribute(MAXIMUM_SOC_VEHICLE_ATTRIBUTE);
-				
-				if (value != null) {
-					vehicleMaximumSoc = value;
-				}
-			}
-			
+		public ChargingStrategy createStrategy(double now, ChargerSpecification charger, ElectricVehicle ev) {
+			double vehicleMaximumSoc = getMaximumSoc(ev.getVehicleSpecification().getMatsimVehicle(), maxSoc);
 			return new ChargeUpToMaxSocStrategy(charger, ev, vehicleMaximumSoc);
 		}
+	}
+
+	static public double getMaximumSoc(Vehicle vehicle, double defaultValue) {
+		if (vehicle == null) {
+			return defaultValue;
+		}
+
+		Double value = (Double) vehicle.getAttributes().getAttribute(MAXIMUM_SOC_VEHICLE_ATTRIBUTE);
+		return value == null ? defaultValue : value;
 	}
 }

@@ -8,9 +8,17 @@ import org.matsim.api.core.v01.events.handler.ProcessingMode;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
+import org.matsim.contrib.ev.EvUnits;
+import org.matsim.contrib.ev.charging.EnergyChargedEvent;
+import org.matsim.contrib.ev.charging.EnergyChargedEventHandler;
 import org.matsim.contrib.ev.reservation.ChargerReservability;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
+import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
+import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffEvent;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffEventListener;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder;
 import org.matsim.contrib.ev.strategic.utils.TestScenarioBuilder.TestScenario;
 import org.matsim.core.controler.AbstractModule;
@@ -45,12 +53,24 @@ public class StrategicChargingReservationEngineTest {
 	// ------------------------------------------------------------------
 
 	@DistributedEventHandler(processing = ProcessingMode.DIRECT)
-	public static class ReservationTracker implements AdvanceReservationEventHandler {
+	public static class ReservationTracker implements AdvanceReservationEventHandler, ChargingTariffEventListener, EnergyChargedEventHandler {
 		public final List<AdvanceReservationEvent> events = new LinkedList<>();
+		public final List<ChargingTariffEvent> tariffs = new LinkedList<>();
+		public final List<EnergyChargedEvent> energy = new LinkedList<>();
 
 		@Override
 		public void handleEvent(AdvanceReservationEvent event) {
 			events.add(event);
+		}
+
+		@Override
+		public void handleEvent(ChargingTariffEvent event) {
+			tariffs.add(event);
+		}
+
+		@Override
+		public void handleEvent(EnergyChargedEvent event) {
+			energy.add(event);
 		}
 	}
 
@@ -69,6 +89,9 @@ public class StrategicChargingReservationEngineTest {
 
 		// Always include reservations during innovation
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		if (config.getUniformTariffParameters() == null) {
+			config.addParameterSet(new UniformChargingTariffParameters());
+		}
 		((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters())
 			.setReservationProbability(1.0);
 		((RandomChargingPlanInnovator.Parameters) config.getInnovationParameters())
@@ -143,6 +166,7 @@ public class StrategicChargingReservationEngineTest {
 			.build();
 
 		StrategicChargingConfigGroup config = StrategicChargingConfigGroup.get(scenario.config());
+		config.addParameterSet(new UniformChargingTariffParameters());
 		config.getScoringParameters().setZeroSoc(-1000.0);
 		config.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
 
@@ -191,6 +215,8 @@ public class StrategicChargingReservationEngineTest {
 		config.setMinimumEnrouteDriveTime(Double.POSITIVE_INFINITY);
 
 		enableAdvanceReservationPlanning(scenario);
+		config.getUniformTariffParameters().setChargingPrice_kWh(0.5);
+		config.getScoringParameters().setCost(-2.0);
 
 		Person person = scenario.scenario().getPopulation().getPersons().get(Id.createPersonId("person"));
 		StrategicChargingReservationEngine.setReservationSlack(person, 7200.0);
@@ -209,6 +235,15 @@ public class StrategicChargingReservationEngineTest {
 			"AdvanceReservationEvent must fire even when charger may be on a remote partition");
 		assertTrue(tracker.events.stream().allMatch(AdvanceReservationEvent::getSuccessful),
 			"Reservation should succeed for remote charger via async path");
+		assertEquals(18.0 * 3600.0, tracker.events.getFirst().getEndTime(),
+			"Reservation must cover the main work activity, not its arrival stage activity");
+		assertEquals(1, tracker.tariffs.size());
+		assertEquals(UniformChargingTariff.ID, tracker.tariffs.getFirst().getTariffId());
+		assertEquals(UniformChargingTariff.ID, tracker.events.getFirst().getTariffId());
+		double energy = tracker.energy.stream().mapToDouble(EnergyChargedEvent::getEnergy).sum();
+		assertTrue(energy > 0.0);
+		assertEquals(-2.0 * EvUnits.J_to_kWh(energy) * 0.5, ChargingPlans.getSelected(person).getScore(), 1e-10,
+			"DSim settlement must use the connected session's tariff");
 	}
 
 	// ------------------------------------------------------------------
