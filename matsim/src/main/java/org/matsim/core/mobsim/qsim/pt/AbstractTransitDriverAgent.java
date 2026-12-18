@@ -47,6 +47,9 @@ public abstract class AbstractTransitDriverAgent implements TransitDriverAgent, 
 
 	private static final Logger log = LogManager.getLogger(AbstractTransitDriverAgent.class);
 
+	/** Line, route and departure id of the {@link TransitDriverStartsEvent} for a turn-around ("Wenden") leg between departures. */
+	public static final String TURN_AROUND_ID = "Wenden";
+
 	private final EventsManager eventsManager;
 
 	private TransitVehicle vehicle = null;
@@ -237,8 +240,8 @@ public abstract class AbstractTransitDriverAgent implements TransitDriverAgent, 
 			// check if "Wenden"
 			if (getTransitLine() == null) {
 				eventsManager.processEvent(new TransitDriverStartsEvent(now, this.dummyPerson.getId(),
-					this.vehicle.getId(), Id.create("Wenden", TransitLine.class), Id.create("Wenden", TransitRoute.class),
-					Id.create("Wenden", Departure.class)));
+					this.vehicle.getId(), Id.create(TURN_AROUND_ID, TransitLine.class), Id.create(TURN_AROUND_ID, TransitRoute.class),
+					Id.create(TURN_AROUND_ID, Departure.class)));
 			} else {
 				eventsManager.processEvent(new TransitDriverStartsEvent(now, this.dummyPerson.getId(),
 					this.vehicle.getId(), getTransitLine().getId(), getTransitRoute().getId(), getDeparture().getId()));

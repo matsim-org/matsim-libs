@@ -29,6 +29,7 @@ import org.matsim.analysis.LinkStatsModule;
 import org.matsim.analysis.ModeStatsModule;
 import org.matsim.analysis.ScoreStatsModule;
 import org.matsim.analysis.VolumesAnalyzerModule;
+import org.matsim.analysis.pt.stats.PtStatsModule;
 import org.matsim.core.config.groups.ControllerConfigGroup;
 import org.matsim.core.controler.events.StartupEvent;
 import org.matsim.core.controler.listener.StartupListener;
@@ -80,6 +81,9 @@ public final class ControlerDefaultsModule extends AbstractModule {
         install(new SnapshotWritersModule());
         install(new DependencyGraphModule());
         install(new PlanInheritanceModule());
+        if (getConfig().transit().isUseTransit() && getConfig().transit().isUsingTransitInMobsim() && getConfig().transit().isWritePtStats()) {
+            install(new PtStatsModule());
+        }
 
 		// Install distributed simulation module if required
 		if (getSimulationContext().isDistributed() || getConfig().controller().getMobsim().equals(ControllerConfigGroup.MobsimType.dsim.toString())) {
