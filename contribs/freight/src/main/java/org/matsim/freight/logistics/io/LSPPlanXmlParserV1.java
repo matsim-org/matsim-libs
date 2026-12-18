@@ -201,20 +201,24 @@ class LSPPlanXmlParserV1 extends MatsimXmlParser {
         shipmentBuilder.setToLinkId(Id.createLinkId(to));
         shipmentBuilder.setCapacityDemand(size);
 
-        String startPickup = atts.getValue(START_PICKUP);
-        String endPickup = atts.getValue(END_PICKUP);
-        String startDelivery = atts.getValue(START_DELIVERY);
-        String endDelivery = atts.getValue(END_DELIVERY);
+        String earliestStartPickup = atts.getValue(EARLIEST_START_PICKUP);
+        if (earliestStartPickup == null) earliestStartPickup = atts.getValue(START_PICKUP);
+        String latestStartPickup = atts.getValue(LATEST_START_PICKUP);
+        if (latestStartPickup == null) latestStartPickup = atts.getValue(END_PICKUP);
+        String earliestStartDelivery = atts.getValue(EARLIEST_START_DELIVERY);
+        if (earliestStartDelivery == null) earliestStartDelivery = atts.getValue(START_DELIVERY);
+        String latestStartDelivery = atts.getValue(LATEST_START_DELIVERY);
+        if (latestStartDelivery == null) latestStartDelivery = atts.getValue(END_DELIVERY);
         String pickupServiceTime = atts.getValue(PICKUP_SERVICE_TIME);
         String deliveryServiceTime = atts.getValue(DELIVERY_SERVICE_TIME);
 
-        if (startPickup != null && endPickup != null)
+        if (earliestStartPickup != null && latestStartPickup != null)
           shipmentBuilder.setStartTimeWindow(
-              TimeWindow.newInstance(parseTimeToDouble(startPickup), parseTimeToDouble(endPickup)));
-        if (startDelivery != null && endDelivery != null)
+              TimeWindow.newInstance(parseTimeToDouble(earliestStartPickup), parseTimeToDouble(latestStartPickup)));
+        if (earliestStartDelivery != null && latestStartDelivery != null)
           shipmentBuilder.setEndTimeWindow(
               TimeWindow.newInstance(
-                  parseTimeToDouble(startDelivery), parseTimeToDouble(endDelivery)));
+                  parseTimeToDouble(earliestStartDelivery), parseTimeToDouble(latestStartDelivery)));
         if (pickupServiceTime != null)
           shipmentBuilder.setPickupServiceTime(parseTimeToDouble(pickupServiceTime));
         if (deliveryServiceTime != null)
@@ -266,7 +270,7 @@ class LSPPlanXmlParserV1 extends MatsimXmlParser {
 
         LspShipmentPlanElement planElement = null;
 
-        switch (type) {
+        switch (LspShipmentPlanElement.ElementType.valueOf(type)) {
 			case LOAD -> {
             var planElementBuilder = LspShipmentUtils.ScheduledShipmentLoadBuilder.newInstance();
             planElementBuilder.setStartTime(parseTimeToDouble(startTime));
@@ -395,19 +399,13 @@ class LSPPlanXmlParserV1 extends MatsimXmlParser {
 
         elementIdResourceIdMap.clear();
 
-        LogisticChain currentLogisticChain =
-            LSPUtils.LogisticChainBuilder.newInstance(Id.create(chainId, LogisticChain.class))
-                .addLogisticChainElement(logisticChainElements.getFirst())
-                .build();
-
-        for (int i = 1;
-            i < logisticChainElements.size();
-            i++) { // element 0 was already added in Builder as first element.
-          logisticChainElements.get(i - 1).connectWithNextElement(logisticChainElements.get(i));
-          currentLogisticChain.getLogisticChainElements().add(logisticChainElements.get(i));
+        // The builder connects the elements in the order in which they are added.
+        LSPUtils.LogisticChainBuilder chainBuilder =
+            LSPUtils.LogisticChainBuilder.newInstance(Id.create(chainId, LogisticChain.class));
+        for (LogisticChainElement logisticChainElement : logisticChainElements) {
+          chainBuilder.addLogisticChainElement(logisticChainElement);
         }
-
-        logisticChains.add(currentLogisticChain);
+        logisticChains.add(chainBuilder.build());
       }
 
       case SHIPMENT_PLAN -> {

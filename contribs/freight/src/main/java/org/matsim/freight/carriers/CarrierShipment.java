@@ -102,23 +102,6 @@ public final class CarrierShipment implements CarrierJob {
 		}
 
 		/**
-		 * Sets a time-window for the beginning of the pickup
-		 * When not set, it is by default [0.0., Integer.MAX_VALUE].
-		 * <p>
-		 * Note that the time-window restricts the start-time of the shipment's pickup . If one works with hard time-windows (which means that
-		 * time-windows must be met) than the pickup is allowed to start between startTimeWindow.getStart() and startTimeWindow.getEnd().
-		 *
-		 * @deprecated since jan'25, use {@link #setPickupStartingTimeWindow(TimeWindow)} instead
-		 *
-		 * @param pickupStartingTimeWindow 	time-window for the beginning of the pickup activity
-		 * @return 							the builder
-		 */
-		@Deprecated(since = "jan'25")
-		public Builder setPickupStartsTimeWindow(TimeWindow pickupStartingTimeWindow){
-			return setPickupStartingTimeWindow(pickupStartingTimeWindow);
-		}
-
-		/**
 		 *  Sets the duration for the pickup activity.
 		 *  When not set, it is by default 0.0.
 		 *
@@ -146,23 +129,6 @@ public final class CarrierShipment implements CarrierJob {
 		}
 
 		/**
-		 * Sets a time-window for the beginning of the delivery
-		 * When not set, it is by default [0.0., Integer.MAX_VALUE].
-		 * <p>
-		 * Note that the time-window restricts the start-time of the shipment's delivery . If one works with hard time-windows (which means that
-		 * time-windows must be met) than the delivery is allowed to start between startTimeWindow.getStart() and startTimeWindow.getEnd().
-		 *
-		 * @deprecated since jan'25, use {@link #setDeliveryStartingTimeWindow(TimeWindow)} instead
-		 *
-		 * @param deliveryStartingTimeWindow 	time-window for the beginning of the delivery activity
-		 * @return 							the builder
-		 */
-		@Deprecated(since = "jan'25")
-		public Builder setDeliveryStartsTimeWindow(TimeWindow deliveryStartingTimeWindow){
-			return setDeliveryStartingTimeWindow(deliveryStartingTimeWindow);
-		}
-
-		/**
 		 *  Sets the duration for the delivery activity.
 		 *  When not set, it is by default 0.0.
 		 *
@@ -176,41 +142,6 @@ public final class CarrierShipment implements CarrierJob {
 
 		public CarrierShipment build(){
 			return new CarrierShipment(this);
-		}
-
-		//*** deprecated methods ***
-
-
-		/**
-		 * @deprecated please inline and use {@link #setPickupStartingTimeWindow(TimeWindow)} instead
-		 */
-		@Deprecated(since = "dec'24")
-		public Builder setPickupTimeWindow(TimeWindow pickupTW){
-			return setPickupStartingTimeWindow(pickupTW);
-		}
-
-		/**
-		 * @deprecated please inline and use {@link #setPickupDuration(double)} instead
-		 */
-		@Deprecated(since = "dec'24")
-		public Builder setPickupServiceTime(double pickupServiceTime){
-			return setPickupDuration(pickupServiceTime);
-		}
-
-		/**
-		 * @deprecated please inline and use {@link #setDeliveryStartingTimeWindow(TimeWindow)} instead
-		 */
-		@Deprecated(since = "dec'24")
-		public Builder setDeliveryTimeWindow(TimeWindow deliveryTW){
-			return setDeliveryStartingTimeWindow(deliveryTW);
-		}
-
-		/**
-		 * @deprecated please inline and use {@link #setDeliveryDuration(double)} instead
-		 */
-		@Deprecated(since = "dec'24")
-		public Builder setDeliveryServiceTime(double deliveryServiceTime){
-			return setDeliveryDuration(deliveryServiceTime);
 		}
 	}
 
@@ -302,105 +233,13 @@ public final class CarrierShipment implements CarrierJob {
 		return pickupStartingTimeWindow;
 	}
 
-	/**
-	 * @deprecated since jan'25, use {@link #getPickupStartingTimeWindow()} instead
-	 */
-	@Deprecated(since = "jan'25")
-	public TimeWindow getPickupStartsTimeWindow() {
-		return getPickupStartingTimeWindow();
-	}
-
 	public TimeWindow getDeliveryStartingTimeWindow() {
 		return deliveryStartingTimeWindow;
-	}
-
-	/**
-	 * @deprecated since jan'25, use {@link #getDeliveryStartingTimeWindow()} instead
-	 */
-	@Deprecated(since = "jan'25")
-	public TimeWindow getDeliveryStartsTimeWindow() {
-		return getDeliveryStartingTimeWindow();
 	}
 
 	@Override
 	public Attributes getAttributes() {
 		return attributes;
-	}
-
-	//*** deprecated methods ***
-
-	/**
-	 * @deprecated please inline and use {@link #getCapacityDemand()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public int getSize() {
-		return getCapacityDemand();
-	}
-
-
-	/**
-	 * @deprecated please inline and use {@link #getPickupLinkId()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public Id<Link> getFrom() {
-		return getPickupLinkId();
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #getPickupStartingTimeWindow()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public TimeWindow getPickupTimeWindow() {
-		return getPickupStartingTimeWindow();
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #setPickupDuration(double)} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public void setPickupServiceTime(double pickupDuration) {
-		setPickupDuration(pickupDuration);
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #getPickupDuration()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public double getPickupServiceTime() {
-		return getPickupDuration();
-	}
-
-
-	/**
-	 * @deprecated please inline and use {@link #getDeliveryLinkId()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public Id<Link> getTo() {
-		return getDeliveryLinkId();
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #getDeliveryStartingTimeWindow()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public TimeWindow getDeliveryTimeWindow() {
-		return getDeliveryStartingTimeWindow();
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #getDeliveryDuration()} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public double getDeliveryServiceTime() {
-		return getDeliveryDuration();
-	}
-
-	/**
-	 * @deprecated please inline and use {@link #setDeliveryDuration(double)} instead
-	 */
-	@Deprecated(since = "dec'24")
-	public void setDeliveryServiceTime(double deliveryDuration) {
-		setDeliveryDuration(deliveryDuration);
 	}
 
 	// *** general methods ***
@@ -438,6 +277,4 @@ public final class CarrierShipment implements CarrierJob {
 			return other.id == null;
 		} else return id.equals(other.id);
 	}
-
-
 }

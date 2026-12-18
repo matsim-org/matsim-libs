@@ -1,14 +1,10 @@
 package org.matsim.contrib.ev.withinday;
 
-import com.google.inject.Key;
-import com.google.inject.Provides;
-import com.google.inject.Singleton;
-import com.google.inject.name.Named;
-import com.google.inject.name.Names;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.ev.EvModule;
+import org.matsim.contrib.ev.charging.ChargingStrategy;
 import org.matsim.contrib.ev.fleet.ElectricFleet;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -19,6 +15,12 @@ import org.matsim.core.router.RoutingModule;
 import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.facilities.ActivityFacilities;
 import org.matsim.vehicles.Vehicles;
+
+import com.google.inject.Key;
+import com.google.inject.Provides;
+import com.google.inject.Singleton;
+import com.google.inject.name.Named;
+import com.google.inject.name.Names;
 
 /**
  * This module manages the QSim components for within-day electric vehicle
@@ -48,6 +50,8 @@ public class WithinDayEvQSimModule extends AbstractQSimModule {
 
 		bind(ChargingSlotProvider.class).toInstance(ChargingSlotProvider.NOOP);
 		bind(ChargingAlternativeProvider.class).toInstance(ChargingAlternativeProvider.NOOP);
+
+		bind(WithinDayChargingStrategyProvider.class).to(DefaultWithinDayChargingStrategy.Provider.class).in(Singleton.class);
 	}
 
 	@Provides
@@ -57,9 +61,11 @@ public class WithinDayEvQSimModule extends AbstractQSimModule {
 	                                          EventsManager eventsManager,
 	                                          ChargingScheduler chargingScheduler, WithinDayEvConfigGroup config, Vehicles vehicles,
 	                                          QVehicleFactory qVehicleFactory, Scenario scenario,
-	                                          WithinDayChargingStrategy.Factory chargingStrategyFactory, ChargingInfrastructure chargingInfrastructure) {
+	                                          ChargingInfrastructure chargingInfrastructure, WithinDayChargingStrategyProvider chargingStrategyProvider,
+											  ChargingSlotFactory chargingSlotFactory) {
 		return new WithinDayEvEngine(config, netsim, timeInterpretation, electricFleet, alternativeProvider, slotProvider,
-			eventsManager, chargingScheduler, vehicles, qVehicleFactory, scenario, chargingStrategyFactory, chargingInfrastructure);
+			eventsManager, chargingScheduler, vehicles, qVehicleFactory, scenario, chargingInfrastructure, chargingStrategyProvider,
+		    chargingSlotFactory);
 	}
 
 	@Provides
@@ -69,11 +75,5 @@ public class WithinDayEvQSimModule extends AbstractQSimModule {
 	                                           @Named(WALK_MODE_BINDING) RoutingModule walkRoutingModule, Network network) {
 		return new ChargingScheduler(population.getFactory(), timeInterpretation, facilities, roadRoutingModule,
 			walkRoutingModule, network);
-	}
-
-	@Provides
-	@Singleton
-	WithinDayChargingStrategy.Factory provideWithinDayChargingStrategyFactory() {
-		return new WithinDayChargingStrategy.Factory();
 	}
 }

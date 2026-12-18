@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Random;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
@@ -51,9 +53,11 @@ import org.matsim.vehicles.VehicleUtils;
  */
 /*package-private*/ class ExampleSchedulingOfInitialPlan {
 
+  private static final Logger log = LogManager.getLogger(ExampleSchedulingOfInitialPlan.class);
+
   private static LSP createInitialLSP(Scenario scenario) {
 
-    // The Carrier for the resource of the sole LogisticsSolutionElement of the LSP is created
+    // The Carrier for the resource of the sole LogisticChainElement of the LSP is created
     Id<Carrier> carrierId = Id.create("CollectionCarrier", Carrier.class);
     Id<VehicleType> vehicleTypeId = Id.create("CollectionCarrierVehicleType", VehicleType.class);
     VehicleType collectionVehType = VehicleUtils.createVehicleType(vehicleTypeId, TransportMode.car);
@@ -85,29 +89,29 @@ import org.matsim.vehicles.VehicleUtils;
             .setLocationLinkId(collectionLinkId)
             .build();
 
-    // The adapter is now inserted into the only LogisticsSolutionElement of the only
-    // LogisticsSolution of the LSP
+    // The adapter is now inserted into the only LogisticChainElement of the only
+    // LogisticChain of the LSP
     LogisticChainElement collectionElement =
         LSPUtils.LogisticChainElementBuilder.newInstance(
                 Id.create("CollectionElement", LogisticChainElement.class))
             .setResource(collectionResource)
             .build();
 
-    // The LogisticsSolutionElement is now inserted into the only LogisticsSolution of the LSP
-    LogisticChain collectionSolution =
+    // The LogisticChainElement is now inserted into the only LogisticChain of the LSP
+    LogisticChain collectionChain =
         LSPUtils.LogisticChainBuilder.newInstance(
-                Id.create("CollectionSolution", LogisticChain.class))
+                Id.create("CollectionChain", LogisticChain.class))
             .addLogisticChainElement(collectionElement)
             .build();
 
-    // The initial plan of the lsp is generated and the assigner and the solution from above are
+    // The initial plan of the lsp is generated and the assigner and the chain from above are
     // added
     LSPPlan collectionPlan = LSPUtils.createLSPPlan();
     InitialShipmentAssigner assigner = ResourceImplementationUtils.createSingleLogisticChainShipmentAssigner();
     collectionPlan.setInitialShipmentAssigner(assigner);
-    collectionPlan.addLogisticChain(collectionSolution);
+    collectionPlan.addLogisticChain(collectionChain);
 
-    // The exogenous list of Resources for the SolutionScheduler is compiled and the Scheduler is
+    // The exogenous list of Resources for the LogisticChainScheduler is compiled and the Scheduler is
     // added to the LSPBuilder
     ArrayList<LSPResource> resourcesList = new ArrayList<>();
     resourcesList.add(collectionResource);
@@ -150,6 +154,7 @@ import org.matsim.vehicles.VehicleUtils;
       TimeWindow startTimeWindow = TimeWindow.newInstance(0, (24 * 3600));
       builder.setStartTimeWindow(startTimeWindow);
       builder.setDeliveryServiceTime(capacityDemand * 60);
+      builder.setPickupServiceTime(capacityDemand * 60);
       shipmentList.add(builder.build());
     }
     return shipmentList;
@@ -179,7 +184,7 @@ import org.matsim.vehicles.VehicleUtils;
 
     // print the schedules for the assigned LSPShipments
     for (LspShipment lspShipment : lspShipments) {
-      System.out.println("Shipment: " + lspShipment.getId());
+      log.info("Shipment: {}", lspShipment.getId());
       ArrayList<LspShipmentPlanElement> scheduleElements =
           new ArrayList<>(
               LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), lspShipment.getId())
@@ -194,9 +199,8 @@ import org.matsim.vehicles.VehicleUtils;
           LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), lspShipment.getId())
               .getPlanElements()
               .values()) {
-        System.out.println(
-            //					"Solution Id: " + element.getSolutionElement().getEmbeddingContainer().getId() +
-            " SolutionElement Id: "
+        log.info(
+            " LogisticChainElement Id: "
                 + element.getLogisticChainElement().getId()
                 + " Resource Id: "
                 + element.getResourceId()
@@ -207,7 +211,7 @@ import org.matsim.vehicles.VehicleUtils;
                 + " End Time: "
                 + element.getEndTime());
       }
-      System.out.println();
+      log.info("");
     }
   }
 }

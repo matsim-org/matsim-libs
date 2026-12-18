@@ -144,10 +144,10 @@ public class LSPPlanXmlWriter extends MatsimXmlWriter {
 					createTuple(FROM, lspShipment.getFrom().toString()),
 					createTuple(TO, lspShipment.getTo().toString()),
 					createTuple(SIZE, lspShipment.getSize()),
-					createTuple(START_PICKUP, lspShipment.getPickupTimeWindow().getStart()),
-					createTuple(END_PICKUP, lspShipment.getPickupTimeWindow().getEnd()),
-					createTuple(START_DELIVERY, lspShipment.getDeliveryTimeWindow().getStart()),
-					createTuple(END_DELIVERY, lspShipment.getDeliveryTimeWindow().getEnd()),
+					createTuple(EARLIEST_START_PICKUP, lspShipment.getPickupTimeWindow().getStart()),
+					createTuple(LATEST_START_PICKUP, lspShipment.getPickupTimeWindow().getEnd()),
+					createTuple(EARLIEST_START_DELIVERY, lspShipment.getDeliveryTimeWindow().getStart()),
+					createTuple(LATEST_START_DELIVERY, lspShipment.getDeliveryTimeWindow().getEnd()),
 					createTuple(PICKUP_SERVICE_TIME, lspShipment.getPickupServiceTime()),
 					createTuple(DELIVERY_SERVICE_TIME, lspShipment.getDeliveryServiceTime())),
 				true);
@@ -205,7 +205,7 @@ public class LSPPlanXmlWriter extends MatsimXmlWriter {
 							ELEMENT,
 							List.of(
 								createTuple(ID, elementId.toString()),
-								createTuple(TYPE, element.getElementType()),
+								createTuple(TYPE, element.getElementType().toString()),
 								createTuple(START_TIME, element.getStartTime()),
 								createTuple(END_TIME, element.getEndTime()),
 								createTuple(RESOURCE_ID, element.getResourceId().toString())),
