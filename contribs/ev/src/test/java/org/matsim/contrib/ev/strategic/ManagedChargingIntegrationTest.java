@@ -52,7 +52,7 @@ class ManagedChargingIntegrationTest {
     }
 
     private void run(ResolutionAlgorithm algorithm, boolean constrained, String mobsim) {
-        var builder = new TestScenarioBuilder(utils).enableStrategicCharging(1)
+        var builder = TestScenarioBuilder.forParameterizedTest(utils).enableStrategicCharging(1)
                 .setMobsim(mobsim).setNumberOfThreads(2)
                 .addWorkCharger(4, 4, 2, 2.0 / 3.0, "default")
                 .addWorkCharger(8, 8, 2, 2.0 / 3.0, "default").setElectricVehicleRange(10000.0);
