@@ -8,17 +8,14 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.matsim.contrib.drt.optimizer.StopWaypointFactory;
-import org.matsim.contrib.drt.optimizer.VehicleDataEntryFactoryImpl;
 import org.matsim.contrib.drt.prebooking.PrebookingTestEnvironment.RequestInfo;
-import org.matsim.contrib.dvrp.load.DvrpLoadType;
-import org.matsim.contrib.dvrp.run.AbstractDvrpModeQSimModule;
+import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.core.controler.Controler;
 import org.matsim.testcases.MatsimTestUtils;
 
 /**
  * A prebooked pickup stop that waits for a later passenger can begin later and still depart on time. The insertion of new
- * requests may use that waiting time as slack.
+ * requests may use that waiting time as slack, if stop compression is switched on ({@link DrtConfigGroup#isStopCompression()}).
  */
 public class StopCompressionPrebookingTest {
 	@RegisterExtension
@@ -44,15 +41,8 @@ public class StopCompressionPrebookingTest {
 		Controler controller = environment.build();
 		PrebookingTest.installPrebooking(controller);
 
-		if (!useWaitingInStops) {
-			controller.addOverridingQSimModule(new AbstractDvrpModeQSimModule("drt") {
-				@Override
-				protected void configureQSim() {
-					bindModal(VehicleDataEntryFactoryImpl.class).toProvider(modalProvider(
-							getter -> new VehicleDataEntryFactoryImpl(getter.getModal(DvrpLoadType.class),
-									getter.getModal(StopWaypointFactory.class))));
-				}
-			});
+		if (useWaitingInStops) { // read when the QSim builds the vehicle entries; off by default
+			DrtConfigGroup.getSingleModeDrtConfig(controller.getConfig()).setStopCompression(true);
 		}
 
 		controller.run();
@@ -78,7 +68,7 @@ public class StopCompressionPrebookingTest {
 	}
 
 	@Test
-	void withoutWaitingInsideStops_newRequestIsDroppedOffAfterThePrebookedStop() {
+	void byDefault_newRequestIsDroppedOffAfterThePrebookedStop() {
 		Map<String, RequestInfo> info = run(false).getRequestInfo();
 
 		info.values().forEach(r -> assertFalse(r.rejected));

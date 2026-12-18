@@ -130,8 +130,9 @@ public class DrtModeOptimizerQSimModule extends AbstractDvrpModeQSimModule {
 
 		bindModal(VehicleDataEntryFactoryImpl.class).toProvider(modalProvider(getter -> {
 			DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
+			// without stop compression the entries get no calculator: no stop is compressible, nothing extra is computed
 			return new VehicleDataEntryFactoryImpl(loadType, getter.getModal(StopWaypointFactory.class),
-					getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class));
+					drtCfg.isStopCompression() ? getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class) : null);
 		}));
 
 		bindModal(VehicleEntry.EntryFactory.class).to(modalKey(VehicleDataEntryFactoryImpl.class)).in(Singleton.class);

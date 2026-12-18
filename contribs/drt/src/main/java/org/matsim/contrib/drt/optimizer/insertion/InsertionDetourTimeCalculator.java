@@ -99,7 +99,8 @@ public class InsertionDetourTimeCalculator {
 			}
 
 			// the stop calculator keeps the planned duration of the shifted stop; the schedule timing updater compresses it
-			// first (by up to the compressible duration), then the dropoff may extend it
+			// first (by up to the compressible duration), then the dropoff may extend it. This relies on the shape of
+			// StopTimeCalculator#shiftEndTime documented there (flat up to a threshold, then slope 1)
 			double compressedDepartureTime = Math.max(stopTask.getEndTime(),
 					Math.max(arrivalTime + initialStopDuration - compressible, dropoffTime.dropoffTime()));
 			// time loss on top of the remaining pickup loss after this stop, which counts its compression already
