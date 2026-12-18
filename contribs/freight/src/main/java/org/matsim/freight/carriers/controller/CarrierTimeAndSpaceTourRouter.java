@@ -137,6 +137,17 @@ public class CarrierTimeAndSpaceTourRouter{
 	}
 
 	private void route(Leg prevLeg, Id<Link> fromLinkId, Id<Link> toLinkId, Vehicle vehicle) {
+		Link fromLink = network.getLinks().get(fromLinkId);
+		Link toLink = network.getLinks().get(toLinkId);
+		if (!vehicle.getType().hasNetworkMode() || vehicle.getType().getNetworkMode().isBlank()) {
+			throw new IllegalStateException("Vehicle '" + vehicle.getId() + "' of type '" + vehicle.getType().getId()
+				+ "' must have a nonblank networkMode.");
+		}
+		String mode = vehicle.getType().getNetworkMode();
+		if (!fromLink.getAllowedModes().contains(mode) || !toLink.getAllowedModes().contains(mode)) {
+			throw new IllegalStateException("Start or destination link does not allow network mode " + mode
+				+ " for vehicle " + vehicle.getId() + ": " + fromLinkId + " -> " + toLinkId);
+		}
 		if(fromLinkId.equals(toLinkId)){
 			prevLeg.setExpectedTransportTime(0);
 			NetworkRoute route = RouteUtils.createLinkNetworkRouteImpl(fromLinkId, toLinkId);
@@ -146,7 +157,11 @@ public class CarrierTimeAndSpaceTourRouter{
 			prevLeg.setRoute(route);
 			return;
 		}
-		Path path = router.calcLeastCostPath(network.getLinks().get(fromLinkId), network.getLinks().get(toLinkId), prevLeg.getExpectedDepartureTime(), null, vehicle);
+		Path path = router.calcLeastCostPath(fromLink, toLink, prevLeg.getExpectedDepartureTime(), null, vehicle);
+		if (path == null) {
+			throw new IllegalStateException("No allowed route from " + fromLinkId + " to " + toLinkId
+				+ " for vehicle " + vehicle.getId() + " with network mode " + mode);
+		}
 		double travelTime = path.travelTime;
 
 		/*

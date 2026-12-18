@@ -44,14 +44,12 @@ import org.matsim.contrib.ev.infrastructure.ImmutableChargerSpecification;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup.SelectionStrategy;
 import org.matsim.contrib.ev.strategic.StrategicChargingScenarioConfigurator.Settings.PublicChargerSettings;
 import org.matsim.contrib.ev.strategic.analysis.ChargerTypeAnalysisListener;
-import org.matsim.contrib.ev.strategic.costs.TariffBasedChargingCostCalculator;
-import org.matsim.contrib.ev.strategic.costs.TariffBasedChargingCostsParameters;
-import org.matsim.contrib.ev.strategic.costs.TariffBasedChargingCostsParameters.TariffParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters.ConstraintErrorMode;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters.ConstraintFallbackBehavior;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters.ChargerTypeParams;
+import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTariffParameters;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
 import org.matsim.contrib.ev.withinday.WithinDayEvUtils;
 import org.matsim.core.config.CommandLine;
@@ -797,20 +795,17 @@ public class StrategicChargingScenarioConfigurator {
     public void configureCosts(Config config) {
         StrategicChargingConfigGroup sevcConfig = StrategicChargingConfigGroup.get(config);
 
-        ConfigGroup existing = (ConfigGroup) sevcConfig.getCostParameters();
+        ConfigGroup existing = (ConfigGroup) sevcConfig.getUniformTariffParameters();
         if (existing != null) {
             sevcConfig.removeParameterSet(existing);
             logger.info("Costs: removing existing cost parameters");
         }
 
-        TariffBasedChargingCostsParameters tariffs = new TariffBasedChargingCostsParameters();
-        sevcConfig.addParameterSet(tariffs);
-
         // we create the home tariff
-        TariffParameters homeTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters homeTariff = new ConfigBasedChargingTariffParameters();
         homeTariff.setTariffName("home");
-        homeTariff.setCostPerEnergy_kWh(settings.homeChargers.costPerEnergy_EUR_kWh);
-        tariffs.addParameterSet(homeTariff);
+        homeTariff.setChargingPrice_kWh(settings.homeChargers.costPerEnergy_EUR_kWh);
+        sevcConfig.addParameterSet(homeTariff);
 
         // add tariff to all chargers with the right type
         for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {
@@ -820,10 +815,10 @@ public class StrategicChargingScenarioConfigurator {
         }
 
         // we create the work tariff
-        TariffParameters workTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters workTariff = new ConfigBasedChargingTariffParameters();
         workTariff.setTariffName("work");
-        workTariff.setCostPerEnergy_kWh(settings.workChargers.costPerEnergy_EUR_kWh);
-        tariffs.addParameterSet(workTariff);
+        workTariff.setChargingPrice_kWh(settings.workChargers.costPerEnergy_EUR_kWh);
+        sevcConfig.addParameterSet(workTariff);
 
         // add tariff to all chargers with the right type
         for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {
@@ -834,25 +829,25 @@ public class StrategicChargingScenarioConfigurator {
 
         if (settings.workChargers.withoutCostRate > 0.0) {
             // some work places get a free tariff
-            TariffParameters freeTariff = new TariffParameters(); // keep "for free"
+            ConfigBasedChargingTariffParameters freeTariff = new ConfigBasedChargingTariffParameters(); // keep "for free"
             freeTariff.setTariffName("work:free");
-            tariffs.addParameterSet(freeTariff);
+            sevcConfig.addParameterSet(freeTariff);
 
             // we make sure that x% of the plugs are free
             for (ChargerSpecification charger : getFreeWorkChargers()) {
-                charger.getAttributes().removeAttribute(TariffBasedChargingCostCalculator.TARIFFS_CHARGER_ATTRIBUTE);
+                StrategicChargingUtils.clearTariffs(charger);
                 StrategicChargingUtils.addTariff(charger, "work:free");
             }
         }
 
         // we create the public tariffs
-        TariffParameters slowPublicTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters slowPublicTariff = new ConfigBasedChargingTariffParameters();
         slowPublicTariff.setTariffName("public:slow");
         slowPublicTariff.setCostPerDuration_min(settings.slowPublicChargers.costPerDuration_EUR_h / 60.0);
-        slowPublicTariff.setCostPerEnergy_kWh(settings.slowPublicChargers.costPerEnergy_EUR_kWh);
+        slowPublicTariff.setChargingPrice_kWh(settings.slowPublicChargers.costPerEnergy_EUR_kWh);
         slowPublicTariff.setBlockingDuration_min(settings.slowPublicChargers.blockingDuration_min);
         slowPublicTariff.setCostPerBlockingDuration_min(settings.slowPublicChargers.blockingFee_EUR_min);
-        tariffs.addParameterSet(slowPublicTariff);
+        sevcConfig.addParameterSet(slowPublicTariff);
 
         // add tariff to all chargers with the right type
         for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {
@@ -861,13 +856,13 @@ public class StrategicChargingScenarioConfigurator {
             }
         }
 
-        TariffParameters fastPublicTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters fastPublicTariff = new ConfigBasedChargingTariffParameters();
         fastPublicTariff.setTariffName("public:fast");
         fastPublicTariff.setCostPerDuration_min(settings.fastPublicChargers.costPerDuration_EUR_h / 60.0);
-        fastPublicTariff.setCostPerEnergy_kWh(settings.fastPublicChargers.costPerEnergy_EUR_kWh);
+        fastPublicTariff.setChargingPrice_kWh(settings.fastPublicChargers.costPerEnergy_EUR_kWh);
         fastPublicTariff.setBlockingDuration_min(settings.fastPublicChargers.blockingDuration_min);
         fastPublicTariff.setCostPerBlockingDuration_min(settings.fastPublicChargers.blockingFee_EUR_min);
-        tariffs.addParameterSet(fastPublicTariff);
+        sevcConfig.addParameterSet(fastPublicTariff);
 
         // add tariff to all chargers with the right type
         for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {
@@ -930,28 +925,26 @@ public class StrategicChargingScenarioConfigurator {
 
         // get the tariffs
         StrategicChargingConfigGroup sevcConfig = StrategicChargingConfigGroup.get(scenario.getConfig());
-        TariffBasedChargingCostsParameters tariffs = (TariffBasedChargingCostsParameters) sevcConfig
-                .getCostParameters();
 
         // we add a new special tariff for slow public chargers
-        TariffParameters slowTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters slowTariff = new ConfigBasedChargingTariffParameters();
         slowTariff.setTariffName("public:slow:subscription");
-        slowTariff.setCostPerEnergy_kWh(
+        slowTariff.setChargingPrice_kWh(
                 settings.slowPublicChargers.costPerEnergy_EUR_kWh + settings.subscriptions.specialTariffDelta_EUR_kWh);
         slowTariff.setBlockingDuration_min(settings.slowPublicChargers.blockingDuration_min);
         slowTariff.setCostPerBlockingDuration_min(settings.slowPublicChargers.blockingFee_EUR_min);
         slowTariff.setSubscriptions(Set.of("subscription")); // only accessible with this subscription
-        tariffs.addParameterSet(slowTariff);
+        sevcConfig.addParameterSet(slowTariff);
 
         // we add a new special tariff for fast public chargers
-        TariffParameters fastTariff = new TariffParameters();
+        ConfigBasedChargingTariffParameters fastTariff = new ConfigBasedChargingTariffParameters();
         fastTariff.setTariffName("public:fast:subscription");
-        fastTariff.setCostPerEnergy_kWh(
+        fastTariff.setChargingPrice_kWh(
                 settings.fastPublicChargers.costPerEnergy_EUR_kWh + settings.subscriptions.specialTariffDelta_EUR_kWh);
         fastTariff.setBlockingDuration_min(settings.fastPublicChargers.blockingDuration_min);
         fastTariff.setCostPerBlockingDuration_min(settings.fastPublicChargers.blockingFee_EUR_min);
         fastTariff.setSubscriptions(Set.of("subscription")); // only accessible with this subscription
-        tariffs.addParameterSet(fastTariff);
+        sevcConfig.addParameterSet(fastTariff);
 
         // add tariff to all chargers with the right type (for public fast chargers)
         for (ChargerSpecification charger : infrastructure.getChargerSpecifications().values()) {

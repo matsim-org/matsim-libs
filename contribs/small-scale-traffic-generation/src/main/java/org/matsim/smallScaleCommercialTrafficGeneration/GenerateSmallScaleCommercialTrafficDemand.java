@@ -1010,8 +1010,8 @@ public class GenerateSmallScaleCommercialTrafficDemand implements MATSimAppComma
 					selectedStopCategory = carrierAttributes.odMatrixEntry.stopCategoryDistribution.sample();
 				}
 				int serviceTimePerStop = getServiceTimePerStop(carrierAttributes);
-				TimeWindow serviceTimeWindow = TimeWindow.newInstance(0, 24 * 3600 - serviceTimePerStop); // the service should be finished until 24:00
-				createAndAddService(newCarrier, carrierAttributes.vehicleDepots, selectedStopCategory, stopZone, serviceTimePerStop, serviceTimeWindow, countedServices );
+				TimeWindow serviceStartingTimeWindow = TimeWindow.newInstance(0, 24 * 3600 - serviceTimePerStop); // the service should be finished until 24:00
+				createAndAddService(newCarrier, carrierAttributes.vehicleDepots, selectedStopCategory, stopZone, serviceTimePerStop, serviceStartingTimeWindow, countedServices );
 				countedServices++;
 			}
 		}
@@ -1050,7 +1050,7 @@ public class GenerateSmallScaleCommercialTrafficDemand implements MATSimAppComma
 	 * Adds a service with the given attributes to the carrier.
 	 */
 	private void createAndAddService( Carrier newCarrier, ArrayList<String> possibleLInks, ZoneAttribute selectedStopCategory, String stopZone,
-	                                  Integer serviceTimePerStop, TimeWindow serviceStartTimeWindow, int i ) {
+	                                  Integer serviceTimePerStop, TimeWindow serviceStartingTimeWindow, int i ) {
 
 		Id<Link> linkId = findPossibleLink(stopZone, selectedStopCategory, possibleLInks);
 		// (this typically finds a link (how) even if possibleLinks is empty)
@@ -1060,7 +1060,7 @@ public class GenerateSmallScaleCommercialTrafficDemand implements MATSimAppComma
 
 		CarrierService thisService = CarrierService.Builder.newInstance(idNewService, linkId, 0)
 			.setServiceDuration(serviceTimePerStop)
-			.setServiceStartingTimeWindow(serviceStartTimeWindow)
+			.setServiceStartingTimeWindow(serviceStartingTimeWindow)
 			.build();
 		CarriersUtils.addService(newCarrier, thisService);
 	}

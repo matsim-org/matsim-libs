@@ -24,6 +24,8 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.Network;
 import org.matsim.freight.carriers.*;
 import org.matsim.vehicles.Vehicle;
 
@@ -69,18 +71,28 @@ public class CarrierConsistencyCheckers {
 	}
 
 	/**
-	 * this method will run through both vehicleCapacityCheck and vehicleScheduleCheck to check, if all carriers are able to handle given jobs.
-	 * Run this check BEFORE the tour planning process.
-	 * @param carriers Carriers to check
-	 * @param lvl level of log messages / errors
-	 * @return CheckResult 'CHECK_SUCCESSFUL' or 'CHECK_FAILED'
+	 * Checks vehicle capacities, operating windows, and permitted depot and job links before tour planning.
+	 * Every vehicle type must have a nonblank network mode.
+	 * Each job requires a vehicle whose network mode is allowed on its depot and all job links.
+	 * Connections between these links are not checked.
+	 *
+	 * @param carriers carriers to check
+	 * @param network network containing the vehicle depots and job locations
+	 * @param lvl level of log messages
+	 * @return {@code CHECK_SUCCESSFUL} if all checks pass, otherwise {@code CHECK_FAILED}
 	 */
-	public static CheckResult checkBeforePlanning(Carriers carriers, Level lvl) {
+	public static CheckResult checkBeforePlanning(Carriers carriers, Network network, Level lvl) {
 		int nuOfChecksFailed = 0;
 		if (vehicleCapacityCheck(carriers, lvl) == CheckResult.CHECK_FAILED) {
 			nuOfChecksFailed++;
 		}
 		if (vehicleScheduleCheck(carriers, lvl) == CheckResult.CHECK_FAILED) {
+			nuOfChecksFailed++;
+		}
+		CheckResult networkModes = vehicleNetworkModeCheck(carriers, lvl);
+		if (networkModes == CheckResult.CHECK_FAILED) {
+			nuOfChecksFailed++;
+		} else if (networkModes == CheckResult.CHECK_SUCCESSFUL && networkLinkCheck(carriers, network, lvl) == CheckResult.CHECK_FAILED) {
 			nuOfChecksFailed++;
 		}
 		if (nuOfChecksFailed == 0) {
@@ -90,6 +102,67 @@ public class CarrierConsistencyCheckers {
 				"Please check the log for details. To avoid this, please check your input files before running jsprit.");
 			return CheckResult.CHECK_FAILED;
 		}
+	}
+
+	/**
+	 * Checks that every vehicle has a nonblank network mode, independently of its depot and jobs.
+	 */
+	/*package-private*/ static CheckResult vehicleNetworkModeCheck(Carriers carriers, Level lvl) {
+		Level level = setInternalLogLevel(lvl);
+		boolean successful = true;
+		for (Carrier carrier : carriers.getCarriers().values()) {
+			for (CarrierVehicle vehicle : carrier.getCarrierCapabilities().getCarrierVehicles().values()) {
+				if (!vehicle.getType().hasNetworkMode() || vehicle.getType().getNetworkMode().isBlank()) {
+					log.log(level, "Carrier '{}': Vehicle '{}' of type '{}' has no networkMode. Set a nonblank networkMode explicitly on its vehicle type.",
+						carrier.getId(), vehicle.getId(), vehicle.getType().getId());
+					successful = false;
+				}
+			}
+		}
+		return successful ? CheckResult.CHECK_SUCCESSFUL : CheckResult.CHECK_FAILED;
+	}
+
+	/**
+	 * Checks that depot and job links exist and allow the vehicles' network modes.
+	 * For each job, at least one vehicle must have a permitted depot and a mode allowed on all job links.
+	 * Only link permissions are checked; the network is not filtered or routed.
+	 * Vehicle network modes must have passed {@link #vehicleNetworkModeCheck(Carriers, Level)} first.
+	 */
+	/*package-private*/ static CheckResult networkLinkCheck(Carriers carriers, Network network, Level lvl) {
+		Level level = setInternalLogLevel(lvl);
+		boolean successful = true;
+		for (Carrier carrier : carriers.getCarriers().values()) {
+			Set<String> availableModes = new HashSet<>();
+			for (CarrierVehicle vehicle : carrier.getCarrierCapabilities().getCarrierVehicles().values()) {
+				String mode = vehicle.getType().getNetworkMode();
+				if (isLinkAllowed(network, vehicle.getLinkId(), mode)) {
+					availableModes.add(mode);
+				} else {
+					log.log(level, "Carrier '{}': Depot link '{}' of vehicle '{}' is missing or does not allow network mode '{}'.",
+						carrier.getId(), vehicle.getLinkId(), vehicle.getId(), mode);
+					successful = false;
+				}
+			}
+			Map<CarrierJob, List<Id<Link>>> jobLocations = new LinkedHashMap<>();
+			carrier.getServices().values().forEach(service -> jobLocations.put(service, List.of(service.getServiceLinkId())));
+			carrier.getShipments().values().forEach(shipment -> jobLocations.put(shipment,
+				List.of(shipment.getPickupLinkId(), shipment.getDeliveryLinkId())));
+			for (var entry : jobLocations.entrySet()) {
+				boolean permitted = availableModes.stream().anyMatch(mode -> entry.getValue().stream()
+					.allMatch(linkId -> isLinkAllowed(network, linkId, mode)));
+				if (!permitted) {
+					log.log(level, "Carrier '{}': Job '{}' has missing links or no vehicle with a network mode allowed on its depot and all job links. Job links: {}.",
+						carrier.getId(), entry.getKey().getId(), entry.getValue());
+					successful = false;
+				}
+			}
+		}
+		return successful ? CheckResult.CHECK_SUCCESSFUL : CheckResult.CHECK_FAILED;
+	}
+
+	private static boolean isLinkAllowed(Network network, Id<Link> linkId, String mode) {
+		Link link = network.getLinks().get(linkId);
+		return link != null && link.getAllowedModes().contains(mode);
 	}
 
 	/**
@@ -265,7 +338,7 @@ public class CarrierConsistencyCheckers {
 			 */
 			//see for-loop above. This loop does the same but for services instead of shipments
 			for (CarrierService service : carrier.getServices().values()) {
-				serviceWindows.put(service.getId(), new ServiceInfo(service.getServiceStaringTimeWindow(), service.getCapacityDemand()));
+				serviceWindows.put(service.getId(), new ServiceInfo(service.getServiceStartingTimeWindow(), service.getCapacityDemand()));
 			}
 
 			for (Id<? extends CarrierJob> serviceID : serviceWindows.keySet()) {
@@ -296,9 +369,7 @@ public class CarrierConsistencyCheckers {
 				//if map is not empty, at least one job cannot be executed.
 				isCarrierCapable.put(carrier.getId(), false);
 				log.log(level,"Carrier '{}': there is at least one job without feasible vehicle available (operation time of the vehicle does not fit to the time-windows of the job)", carrier.getId().toString());
-				nonFeasibleJob.forEach((jobId, reason) -> {
-					log.log(level,"Job '{}' can not be handled by carrier '{}'. Reason: {}", jobId.toString(), carrier.getId().toString(), reason);
-				});
+				nonFeasibleJob.forEach((jobId, reason) -> log.log(level,"Job '{}' can not be handled by carrier '{}'. Reason: {}", jobId.toString(), carrier.getId().toString(), reason));
 			}
 		}
 

@@ -219,6 +219,53 @@ public class TinyAccessibilityTest {
 	/**
 	 * Tests offline accessibility, based on events file. In this case, the events file contains congestion.
 	 */
+	/**
+	 * With includeDailyMonetaryConstant, the grid (non-person-based) car and freespeed accessibilities include the daily monetary constant
+	 * of car, weighted by the marginal utility of money. A constant utility shifts the logsum by exactly that constant.
+	 */
+	@Test
+	void testDailyMonetaryConstantOnGrid() {
+		Map<Coord, Map<String, Double>> without = runGridFromEvents(false);
+		Map<Coord, Map<String, Double>> with = runGridFromEvents(true);
+
+		double expectedShift = -5. * 2.; // dailyMonetaryConstant * marginalUtilityOfMoney
+		Assertions.assertFalse(without.isEmpty());
+		Assertions.assertEquals(without.keySet(), with.keySet());
+		for (Coord coord : without.keySet()) {
+			for (String mode : List.of(Modes4Accessibility.car.name(), Modes4Accessibility.freespeed.name())) {
+				Assertions.assertEquals(without.get(coord).get(mode) + expectedShift, with.get(coord).get(mode), MatsimTestUtils.EPSILON,
+					mode + " at " + coord);
+			}
+		}
+		// without the switch, the daily monetary constant is ignored: the same car values as in runFromEvents
+		for (Map<String, Double> values : without.values()) {
+			double car = values.get(Modes4Accessibility.car.name());
+			Assertions.assertTrue(Math.abs(car - (-0.017240250823867296)) < MatsimTestUtils.EPSILON
+				|| Math.abs(car - 0.27582980607476704) < MatsimTestUtils.EPSILON, "car accessibility " + car);
+		}
+	}
+
+	private Map<Coord, Map<String, Double>> runGridFromEvents(boolean includeDailyMonetaryConstant) {
+		final Config config = createTestConfig();
+		AccessibilityConfigGroup acg = ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class);
+		acg.setAreaOfAccessibilityComputation(AreaOfAccesssibilityComputation.fromBoundingBox);
+		acg.setBoundingBoxBottom(0.).setBoundingBoxTop(200.).setBoundingBoxLeft(0.).setBoundingBoxRight(200.);
+		acg.setUseParallelization(false);
+		acg.setIncludeDailyMonetaryConstant(includeDailyMonetaryConstant);
+		config.scoring().getOrCreateDefaultModeParams(TransportMode.car).setDailyMonetaryConstant(-5.);
+		config.scoring().setDefaultMarginalUtilityOfMoney(2.);
+
+		final Scenario scenario = createTestScenario(config);
+		AccessibilityFromEvents.Builder builder = new AccessibilityFromEvents.Builder(scenario, emptyEventsFileName);
+		ResultsComparator dataListener = new ResultsComparator();
+		builder.addDataListener(dataListener);
+		builder.build().run();
+
+		Map<Coord, Map<String, Double>> results = new HashMap<>();
+		dataListener.getAccessibilitiesMap().forEach((key, values) -> results.put(key.getFirst().getCoord(), values));
+		return results;
+	}
+
 	@Test
 	void runFromEventsCongested() {
 

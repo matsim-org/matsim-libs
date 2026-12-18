@@ -114,7 +114,7 @@ public class NetworkTrafficEngine implements DistributedMobsimEngine {
 			for (var veh : link.removeAllVehicles()) {
 				em.processEvent(new PersonStuckEvent(now, veh.getDriver().getId(), veh.getCurrentLinkId(), veh.getDriver().getMode()));
 				for (var passenger : veh.getPassengers()) {
-					em.processEvent(new PersonStuckEvent(now, passenger.getId(), veh.getCurrentLinkId(), veh.getDriver().getMode()));
+					em.processEvent(new PersonStuckEvent(now, passenger.getId(), veh.getCurrentLinkId(), passenger.getMode()));
 				}
 			}
 		}
