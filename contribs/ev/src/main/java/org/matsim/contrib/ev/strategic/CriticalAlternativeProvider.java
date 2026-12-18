@@ -16,6 +16,7 @@ import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider.ChargerRequest;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffChooser;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
@@ -53,17 +54,19 @@ public class CriticalAlternativeProvider implements ChargingAlternativeProvider 
 	private final ChargerProvider chargerProvider;
 	private final double minimumDuration;
 	private final Netsim netsim;
+	private final ChargingTariffChooser tariffChooser;
 
 
 	@Inject
 	public CriticalAlternativeProvider(Network network, @Named("car") TravelTime travelTime,
 	                                   ChargerProvider chargerProvider,
-	                                   StrategicChargingConfigGroup config, Netsim netsim) {
+	                                   StrategicChargingConfigGroup config, Netsim netsim, ChargingTariffChooser tariffChooser) {
 		this.network = network;
 		this.travelTime = travelTime;
 		this.chargerProvider = chargerProvider;
 		this.minimumDuration = config.getMinimumEnrouteChargingDuration();
 		this.netsim = netsim;
+		this.tariffChooser = tariffChooser;
 	}
 
 	@Override
@@ -113,20 +116,18 @@ public class CriticalAlternativeProvider implements ChargingAlternativeProvider 
 				Collection<ChargerSpecification> chargers = chargerProvider.findChargers(person, plan,
 					new ChargerRequest(leg));
 
-				if (!chargers.isEmpty()) {
-					final double fixedDeltaCharge = deltaCharge;
-
-					ChargerSpecification selected = chargers.stream().min((a, b) -> {
-						double durationA = calculator.calcChargingTime(a, fixedDeltaCharge);
-						double durationB = calculator.calcChargingTime(b, fixedDeltaCharge);
-						return Double.compare(durationA, durationB);
-					}).get();
-
-					double duration = calculator.calcChargingTime(selected, fixedDeltaCharge);
-					duration = Math.max(minimumDuration, duration);
-
-					return new ChargingAlternative(selected.getId(), duration);
+				ChargingAlternative best = null;
+				double bestChargingTime = Double.POSITIVE_INFINITY;
+				for (ChargerSpecification charger : chargers) {
+					double chargingTime = calculator.calcChargingTime(charger, deltaCharge);
+					double duration = Math.max(minimumDuration, chargingTime);
+					var tariff = tariffChooser.chooseTariff(now, person, electricVehicle, charger, now + duration);
+					if (tariff.isPresent() && chargingTime < bestChargingTime) {
+						bestChargingTime = chargingTime;
+						best = new StrategicChargingAlternative(charger.getId(), duration, tariff.get().getId());
+					}
 				}
+				return best;
 			}
 		}
 

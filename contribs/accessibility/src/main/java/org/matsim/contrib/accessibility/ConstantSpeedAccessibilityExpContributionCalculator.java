@@ -29,6 +29,7 @@ import org.matsim.contrib.accessibility.utils.AggregationObject;
 import org.matsim.contrib.accessibility.utils.Distances;
 import org.matsim.contrib.accessibility.utils.NetworkUtil;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ScoringConfigGroup;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
@@ -57,13 +58,11 @@ final class ConstantSpeedAccessibilityExpContributionCalculator implements Acces
 
 	private double logitScaleParameter;
 
-	private double betaModeTT;	// in MATSim this is [utils/h]: cnScoringGroup.getTravelingBike_utils_hr() - cnScoringGroup.getPerforming_utils_hr()
-	private double betaModeTD;	// in MATSim this is 0 !!! since getMonetaryDistanceCostRateBike doesn't exist:
-	private double constMode;
+	// default (non-person-based) utility parameters of the mode and of the walk to the network
+	private ModeUtilityParams modeParams;
+	private ModeUtilityParams walkParams;
+	private boolean includeDailyMonetaryConstant;
 	private double modeSpeed_m_h = -1;
-
-	private double betaWalkTT;
-	private double betaWalkTD;
 	private double walkSpeed_m_h;
 
 	private Node fromNode = null;
@@ -79,10 +78,6 @@ final class ConstantSpeedAccessibilityExpContributionCalculator implements Acces
 		this.config = scenario.getConfig();
 		final ScoringConfigGroup scoringConfigGroup = config.scoring() ;
 
-		if (scoringConfigGroup.getOrCreateDefaultModeParams(mode).getMonetaryDistanceRate() != 0.) {
-			LOG.error("Monetary distance cost rate for " + mode + " different from zero, but not used in accessibility computations");
-		}
-
 		logitScaleParameter = scoringConfigGroup.getBrainExpBeta();
 
 		if (config.routing().getTeleportedModeSpeeds().get(mode) == null) {
@@ -90,13 +85,9 @@ final class ConstantSpeedAccessibilityExpContributionCalculator implements Acces
 		}
 		this.modeSpeed_m_h = config.routing().getTeleportedModeSpeeds().get(mode) * 3600.;
 
-		final ScoringConfigGroup.ModeParams modeParams = scoringConfigGroup.getOrCreateDefaultModeParams(mode);
-		betaModeTT = modeParams.getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		betaModeTD = modeParams.getMarginalUtilityOfDistance();
-		constMode = modeParams.getConstant();
-
-		betaWalkTT = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		betaWalkTD = scoringConfigGroup.getDefaultModeParams().get(TransportMode.walk).getMarginalUtilityOfDistance();
+		this.includeDailyMonetaryConstant = ConfigUtils.addOrGetModule(config, AccessibilityConfigGroup.class).isIncludeDailyMonetaryConstant();
+		this.modeParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
+		this.walkParams = ModeUtilityParams.fromConfig(scoringConfigGroup, TransportMode.walk, false);
 		this.walkSpeed_m_h = config.routing().getTeleportedModeSpeeds().get(TransportMode.walk) * 3600;
 	}
 
@@ -136,6 +127,13 @@ final class ConstantSpeedAccessibilityExpContributionCalculator implements Acces
 	public double computeContributionOfOpportunity(ActivityFacility origin,
 			Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, Double departureTime) {
 		double expSum = 0.;
+		final ModeUtilityParams modeParams = ModeUtilityParams.forOrigin(origin, mode, this.modeParams, includeDailyMonetaryConstant);
+		final ModeUtilityParams walkParams = ModeUtilityParams.forOrigin(origin, TransportMode.walk, this.walkParams, false);
+		final double betaModeTT = modeParams.betaTravelTime_h();
+		final double betaModeTD = modeParams.betaDistance_m();
+		final double constMode = modeParams.constant() + modeParams.fixedUtility();
+		final double betaWalkTT = walkParams.betaTravelTime_h();
+		final double betaWalkTD = walkParams.betaDistance_m();
 
 		for (final AggregationObject destination : aggregatedOpportunities.values()) {
 			// TODO departure time is not used, dz, apr'17

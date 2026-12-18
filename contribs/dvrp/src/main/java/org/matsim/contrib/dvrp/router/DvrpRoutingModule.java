@@ -70,6 +70,18 @@ public class DvrpRoutingModule implements RoutingModule {
 		default Optional<AccessEgressFacilityCandidates> findCandidates(RoutingRequest request) {
 			return findFacilities(request).map(pair -> AccessEgressFacilityCandidates.of(pair.getLeft(), pair.getRight()));
 		}
+
+		/**
+		 * Finds the access/egress facility (e.g. the closest stop, or the link itself for door-to-door services) for a
+		 * single location, independent of a concrete trip. Used e.g. by DRT accessibility calculations. Not used for
+		 * routing.
+		 *
+		 * @return the facility, or {@code null} if no facility can be used for this location
+		 * @throws UnsupportedOperationException if the finder does not support single-location lookups
+		 */
+		default Facility findClosestStop(Facility facility) {
+			throw new UnsupportedOperationException(getClass().getName() + " does not implement findClosestStop()");
+		}
 	}
 
 	private final AccessEgressFacilityFinder stopFinder;

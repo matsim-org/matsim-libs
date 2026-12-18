@@ -70,8 +70,8 @@ public class EmptyVehicleChargingScheduler {
 			// Empty charger or at least smallest queue charger
 			Charger charger = freeCharger.orElseGet(() -> chargers.stream().min(Comparator.comparingInt(e -> e.getLogic().getQueuedVehicles().size())).orElseThrow());
 			ElectricVehicle ev = ((EvDvrpVehicle)vehicle).getElectricVehicle();
-			ChargingStrategy strategy = chargingStrategyFactory.createStrategy(charger.getSpecification(), ev);
-			if (!strategy.isChargingCompleted()) {
+			ChargingStrategy strategy = chargingStrategyFactory.createStrategy(timer.getTimeOfDay(), charger.getSpecification(), ev);
+			if (!strategy.isChargingCompleted(timer.getTimeOfDay())) {
 				chargeVehicleImpl(vehicle, ev, charger, strategy);
 			}
 		}
@@ -89,9 +89,9 @@ public class EmptyVehicleChargingScheduler {
 
 		// add CHARGING TASK
 		double beginTime = stayTask.getEndTime();
-		double totalEnergy = -strategy.calcRemainingEnergyToCharge();
+		double totalEnergy = -strategy.calcRemainingEnergyToCharge(beginTime);
 
-		double chargingDuration = Math.min(strategy.calcRemainingTimeToCharge(),
+		double chargingDuration = Math.min(strategy.calcRemainingTimeToCharge(beginTime),
 				vehicle.getServiceEndTime() - beginTime);
 		if (chargingDuration <= 0) {
 			return;// no charging

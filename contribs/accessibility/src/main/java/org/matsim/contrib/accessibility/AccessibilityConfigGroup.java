@@ -52,7 +52,9 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	public static final String GROUP_NAME = "accessibility";
 
 	private static final String ACCESSIBILITY_MEASURE_TYPE = "accessibilityMeasureType";
-	public static enum AccessibilityMeasureType{logSum, rawSum, gravity}
+	private static final String PERSON_BASED = "personBased";
+
+	public enum AccessibilityMeasureType{logSum, rawSum, gravity}
 	private AccessibilityMeasureType accessibilityMeasureType = AccessibilityMeasureType.logSum;
 
 	private static final String USE_OPPORTUNITY_WEIGHTS = "useOpportunityWeights";
@@ -62,12 +64,16 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 
 	private static final String USE_PARALLELIZATION = "useParallelization";
 	private boolean useParallelization = true;
+	private static final String WRITE_DRT_STOP_PAIRS = "writeDrtStopPairs";
+	private boolean writeDrtStopPairs = false;
+	private static final String INCLUDE_DAILY_MONETARY_CONSTANT = "includeDailyMonetaryConstant";
+	private boolean includeDailyMonetaryConstant = false;
 
 //	private static final String ACCESSIBILITY_DESTINATION_SAMPLING_RATE = "accessibilityDestinationSamplingRate";
 //	private Double accessibilityDestinationSamplingRate;
 
 	private static final String MEASURE_POINT_GEOMETRY_PROVISION = "measurePointGeometryProvision";
-	public static enum MeasurePointGeometryProvision{autoCreate, fromShapeFile}
+	public enum MeasurePointGeometryProvision{autoCreate, fromShapeFile}
 	private MeasurePointGeometryProvision measurePointGeometryProvision = MeasurePointGeometryProvision.autoCreate;
 
 	private double boundingBoxTop;
@@ -75,11 +81,36 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
     private double boundingBoxRight;
     private double boundingBoxBottom;
 
+	private boolean personBased = false;
+
+	/**
+	 * @return whether results are reported per person (one row per person and time of day, keyed by person id) instead of per
+	 * measure point. Requires {@link AreaOfAccesssibilityComputation#fromPopulation}.
+	 */
+	@StringGetter(PERSON_BASED)
+	public boolean isPersonBased(){
+		return this.personBased;
+	}
+
+	/**
+	 * @param personBased if true, results are reported per person (to {@link PersonDataExchangeInterface} listeners and as one
+	 * CSV row per person and time of day) instead of per measure point. Requires {@link AreaOfAccesssibilityComputation#fromPopulation}.
+	 */
+	@StringSetter(PERSON_BASED)
+	public void setPersonBased(boolean personBased){
+		this.personBased = personBased;
+	}
+
 	private Integer tileSize_m;
 	private String shapeFileCellBasedAccessibility;
 
 	private static final String AREA_OF_ACC_COMP = "areaOfAccessibilityComputation";
-	public static enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject}
+	public enum AreaOfAccesssibilityComputation{fromNetwork, fromBoundingBox, fromBoundingBoxHexagons, fromShapeFile, fromFacilitiesFile, fromFacilitiesObject,
+		/**
+		 * One measure point per person, at the coordinate given by the numeric person attributes {@code home_x} and {@code home_y}.
+		 * Persons without these attributes are skipped. Geoserver and QGis output and additional facility data are not supported.
+		 */
+		fromPopulation}
 	private AreaOfAccesssibilityComputation areaOfAccessibilityComputation = AreaOfAccesssibilityComputation.fromNetwork;
 	private Set<Modes4Accessibility> isComputingMode = EnumSet.noneOf(Modes4Accessibility.class);
 
@@ -97,11 +128,11 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	}
 
 	@StringGetter(OUTPUT_CRS)
-	public final String getOutputCrs() {
+	public String getOutputCrs() {
 		return this.outputCrs;
 	}
 	@StringSetter(OUTPUT_CRS)
-	public final void setOutputCrs(String outputCrs) {
+	public void setOutputCrs(String outputCrs) {
 		this.outputCrs = outputCrs;
 	}
 
@@ -149,7 +180,17 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 			stb.append(val.toString() ) ;
 			stb.append( " " ) ;
 		}
-		map.put(AREA_OF_ACC_COMP, "method to determine the area for which the accessibility will be computed; possible values: " + stb);
+		map.put(AREA_OF_ACC_COMP, "method to determine the area for which the accessibility will be computed; possible values: " + stb
+				+ "; fromPopulation uses one measure point per person at the numeric person attributes home_x/home_y (persons without them are skipped) "
+				+ "and does not support Geoserver/QGis output or additional facility data");
+
+		map.put(PERSON_BASED, "if true, accessibilities are reported per person (CSV rows keyed by person id instead of measure point id and coordinates). "
+				+ "Requires " + AREA_OF_ACC_COMP + "=" + AreaOfAccesssibilityComputation.fromPopulation + ". "
+				+ "Utilities are then computed with each person's scoring parameters (ScoringParametersForPerson), e.g. an income-dependent "
+				+ "marginal utility of money.");
+
+		map.put(INCLUDE_DAILY_MONETARY_CONSTANT, "if true, the mode's dailyMonetaryConstant (scoring modeParams), weighted by the "
+				+ "(person's) marginal utility of money, is added to the utility of every trip to an opportunity. Default: false");
 
 		map.put(MEASURING_POINTS_FILE, "if the accibility is computed using the `fromFile` option, " +
 				"the this must be the file containing the measuring points' coordinates. ");
@@ -275,6 +316,33 @@ public final class AccessibilityConfigGroup extends ReflectiveConfigGroup{
 	@StringSetter(USE_PARALLELIZATION)
 	public AccessibilityConfigGroup setUseParallelization(Boolean useParallelization) {
 		this.useParallelization = useParallelization;
+		return this;
+	}
+
+	@StringGetter(WRITE_DRT_STOP_PAIRS)
+	public boolean isWriteDrtStopPairs() {
+		return writeDrtStopPairs;
+	}
+
+	/** Export queried stop/link pairs; door-to-door services leave stop-ID columns empty. */
+	@StringSetter(WRITE_DRT_STOP_PAIRS)
+	public AccessibilityConfigGroup setWriteDrtStopPairs(boolean writeDrtStopPairs) {
+		this.writeDrtStopPairs = writeDrtStopPairs;
+		return this;
+	}
+
+	@StringGetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public boolean isIncludeDailyMonetaryConstant() {
+		return includeDailyMonetaryConstant;
+	}
+
+	/**
+	 * @param includeDailyMonetaryConstant if true, the mode's daily monetary constant, weighted by the (person's) marginal utility of
+	 * money, is added to the utility of every trip. The constant is a per-day cost, so this treats each trip as the only trip of the day.
+	 */
+	@StringSetter(INCLUDE_DAILY_MONETARY_CONSTANT)
+	public AccessibilityConfigGroup setIncludeDailyMonetaryConstant(boolean includeDailyMonetaryConstant) {
+		this.includeDailyMonetaryConstant = includeDailyMonetaryConstant;
 		return this;
 	}
     @StringGetter(WEIGHT_EXPONENT)

@@ -24,23 +24,21 @@ public class TeleportedModeContributionCalculator implements AccessibilityContri
 
 
 	private final String mode;
-	private final double betaTT_h;
-	private final double betaDist_m;
-	private final double asc;
+	private final ModeUtilityParams defaultParams;
+	private final boolean includeDailyMonetaryConstant;
 	TripRouter tripRouter ;
 	private Map<Id<? extends BasicLocation>, ArrayList<ActivityFacility>> aggregatedMeasurePoints;
 	private Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities;
 	private ScoringConfigGroup scoringConfigGroup;
 
-	TeleportedModeContributionCalculator(String mode, TripRouter tripRouter, ScoringConfigGroup scoringConfigGroup) {
+	TeleportedModeContributionCalculator(String mode, TripRouter tripRouter, ScoringConfigGroup scoringConfigGroup, boolean includeDailyMonetaryConstant) {
 
 		this.tripRouter = tripRouter;
 		this.mode = mode;
 		this.scoringConfigGroup = scoringConfigGroup;
 
-		this.betaTT_h = scoringConfigGroup.getDefaultModeParams().get(mode).getMarginalUtilityOfTraveling() - scoringConfigGroup.getDefaultPerforming_utils_hr();
-		this.betaDist_m = scoringConfigGroup.getDefaultModeParams().get(mode).getMarginalUtilityOfDistance();
-		this.asc = scoringConfigGroup.getDefaultModeParams().get(mode).getConstant();
+		this.includeDailyMonetaryConstant = includeDailyMonetaryConstant;
+		this.defaultParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
 
 	}
 
@@ -72,6 +70,7 @@ public class TeleportedModeContributionCalculator implements AccessibilityContri
 	public double computeContributionOfOpportunity(ActivityFacility origin, Map<Id<? extends BasicLocation>, AggregationObject> aggregatedOpportunities, Double departureTime) {
 		// initialize sum of utilities
 		double expSum = 0.;
+		ModeUtilityParams params = ModeUtilityParams.forOrigin(origin, mode, defaultParams, includeDailyMonetaryConstant);
 
 		for (AggregationObject destination : aggregatedOpportunities.values()) {
 
@@ -81,7 +80,8 @@ public class TeleportedModeContributionCalculator implements AccessibilityContri
 			Leg walkLeg = extractLeg(planElements, mode);
 			double teleportTime_h = walkLeg.getTravelTime().seconds() / 3600;
 			double teleportDist_m = walkLeg.getRoute().getDistance();
-			double utilityTeleport = teleportTime_h * betaTT_h + teleportDist_m * betaDist_m + asc;
+			double utilityTeleport = teleportTime_h * params.betaTravelTime_h() + teleportDist_m * params.betaDistance_m()
+				+ params.constant() + params.fixedUtility();
 			expSum += Math.exp(this.scoringConfigGroup.getBrainExpBeta() * utilityTeleport);
 		}
 
@@ -102,7 +102,7 @@ public class TeleportedModeContributionCalculator implements AccessibilityContri
 
 	@Override
 	public AccessibilityContributionCalculator duplicate() {
-		TeleportedModeContributionCalculator copy = new TeleportedModeContributionCalculator(mode, tripRouter, scoringConfigGroup);
+		TeleportedModeContributionCalculator copy = new TeleportedModeContributionCalculator(mode, tripRouter, scoringConfigGroup, includeDailyMonetaryConstant);
 		copy.aggregatedOpportunities = this.aggregatedOpportunities;
 		copy.aggregatedMeasurePoints = this.aggregatedMeasurePoints;
 		return copy;

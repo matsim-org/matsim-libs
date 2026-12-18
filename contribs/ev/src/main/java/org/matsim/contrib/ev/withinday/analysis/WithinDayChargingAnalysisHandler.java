@@ -1,8 +1,6 @@
 package org.matsim.contrib.ev.withinday.analysis;
 
 import com.google.common.base.Preconditions;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.population.Person;
@@ -29,7 +27,6 @@ public class WithinDayChargingAnalysisHandler implements //
 	ChargingStartEventHandler,
 	ChargingEndEventHandler, QueuedAtChargerEventHandler, QuitQueueAtChargerEventHandler,
 	EnergyChargedEventHandler {
-	private static final Logger log = LogManager.getLogger(WithinDayChargingAnalysisHandler.class);
 	private final List<ChargingProcessItem> chargingItems = new LinkedList<>();
 	private final List<ChargingAttemptItem> chargingAttemptItems = new LinkedList<>();
 	private boolean finished = false;
@@ -46,9 +43,8 @@ public class WithinDayChargingAnalysisHandler implements //
 
 	@Override
 	public void handleEvent(StartChargingProcessEvent event) {
-		//Preconditions.checkState(!active.containsKey(event.getVehicleId()));
-		//TODO this needs to handle cross partition charging attempts
-		log.warn("Found active charging process for {}. Probably, the process was finished on another partition. TODO: Fix this event handler.", event.getVehicleId());
+		Preconditions.checkState(!active.containsKey(event.getVehicleId()),
+			"Found active charging process for %s", event.getVehicleId());
 		active.put(event.getVehicleId(), new ChargingProcessTracker(event));
 	}
 

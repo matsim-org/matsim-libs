@@ -206,10 +206,10 @@ class DrtPickupDropoffRestrictionTest {
 		return finder.findFacilities(DefaultRoutingRequest.withoutAttributes(pickupFacility, dropoffFacility, 0, null));
 	}
 
-	private static DrtPickupDropoffRestriction restriction(RequiredInArea requiredInArea) {
+	private static AreaDrtPickupDropoffRestriction restriction(RequiredInArea requiredInArea) {
 		var square = new GeometryFactory().createPolygon(new Coordinate[] { new Coordinate(0, 0), new Coordinate(1000, 0),
 				new Coordinate(1000, 1000), new Coordinate(0, 1000), new Coordinate(0, 0) });
-		return new DrtPickupDropoffRestriction(List.of(PreparedGeometryFactory.prepare(square)), requiredInArea);
+		return new AreaDrtPickupDropoffRestriction(List.of(PreparedGeometryFactory.prepare(square)), requiredInArea);
 	}
 
 	private static DrtRequest request(Link fromLink, Link toLink) {

@@ -35,9 +35,7 @@ public class PersonSocWriter implements IterationEndsListener {
 
             String outputPath = outputDirectoryHierarchy.getOutputFilename(OUTPUT_FILE, compressionType);
 
-            try {
-                BufferedWriter writer = IOUtils.getBufferedWriter(outputPath);
-
+            try (BufferedWriter writer = IOUtils.getBufferedWriter(outputPath)) {
                 writer.write(String.join(";", new String[] {
                         "person_id", "minimum_soc", "minimum_end_soc", "target_soc"
                 }) + "\n");
