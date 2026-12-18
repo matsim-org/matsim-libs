@@ -33,6 +33,9 @@
  * ({@code PersonContinuesInVehicleEvent}) continues the same ride.</li>
  * <li>Means are over completed trips. Stuck trips count only in {@code stuck}, {@code stuckRate}, {@code deniedBoardings}
  * and {@code deniedBoardingRate}.</li>
+ * <li><b>Denied boardings</b> exist as events only with {@code vspExperimental.isGeneratingBoardingDeniedEvent=true}
+ * (default false). Without it {@code deniedBoardings} and {@code deniedBoardingRate} are NaN, not 0, and a warning is
+ * logged. The {@code pt-stats} command reads the flag from the run's config.</li>
  * <li><b>Fare</b> is the negated sum of {@code PersonMoneyEvent} amounts whose transaction partner is in
  * {@code transit.farePartners}, refunds included. Empty (default) means the transit modes. The vsp pt fare module charges
  * under its configured partner but refunds under {@code pt}, so configure both, e.g. {@code Deutschlandtarif,pt}.</li>

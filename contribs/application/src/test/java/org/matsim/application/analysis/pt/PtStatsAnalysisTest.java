@@ -40,10 +40,19 @@ class PtStatsAnalysisTest {
 
 	@Test
 	void postProcessing_reproducesTheLastIterationRowOfTheRun() {
+		assertReproducesLastIterationRow("pt-tutorial");
+	}
+
+	@Test
+	void postProcessing_runWithoutRunId_reproducesTheLastIterationRowOfTheRun() {
+		assertReproducesLastIterationRow(null);
+	}
+
+	private void assertReproducesLastIterationRow(String runId) {
 		Config config = utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
 		config.controller().setLastIteration(0);
-		// the run directory inputs are only matched with a run id prefix
-		config.controller().setRunId("pt-tutorial");
+		config.controller().setRunId(runId);
+		config.vspExperimental().setGeneratingBoardingDeniedEvent(true);
 		// the run routes its last iteration by default and the command is asked to, so the routed columns are compared too
 		Controler controler = new Controler(config);
 		controler.run();

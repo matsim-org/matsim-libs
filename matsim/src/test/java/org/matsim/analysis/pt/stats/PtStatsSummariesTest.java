@@ -132,6 +132,17 @@ class PtStatsSummariesTest {
 	}
 
 	@Test
+	void deniedBoardingEventsNotGenerated_deniedColumnsAreNaNNotZero() {
+		PtStatsData data = data(List.of(completedTrip(0, 900, leg(100, 160, 400, 1))), List.of(), 0);
+
+		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, null, null, false);
+
+		assertThat(rows.customerStats().get(DENIED_BOARDINGS)).isNaN();
+		assertThat(rows.customerStats().get(DENIED_BOARDING_RATE)).isNaN();
+		assertThat(rows.customerStats().get(RIDES)).isEqualTo(1);
+	}
+
+	@Test
 	void stuckTrip_countsForStuckAndDeniedButNotForMeans() {
 		PtTripRecord completed = completedTrip(0, 900, leg(100, 160, 400, 1000));
 		PtTripRecord stuck = new PtTripRecord(Id.createPersonId("stuck"), 0, Double.NaN, Id.createLinkId("a"), null, false,
@@ -198,7 +209,7 @@ class PtStatsSummariesTest {
 		StatsRow<PtCustomerStats> routed = PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000);
 		StatsRow<PtVehicleStats> routedVehicles = PtStatsSummaries.vehicleStats(data, routed);
 
-		PtStatsSummaries.Rows off = PtStatsSummaries.summarize(data, null, new FreeSpeedTravelTime());
+		PtStatsSummaries.Rows off = PtStatsSummaries.summarize(data, null, new FreeSpeedTravelTime(), true);
 
 		assertThat(off.customerStats().get(DIRECT_DISTANCE_M_MEAN)).isNaN();
 		assertThat(off.vehicleStats().get(L_DET)).isNaN();

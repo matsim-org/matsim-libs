@@ -82,18 +82,21 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 
 	@Override
 	public Integer call() throws Exception {
-		Config config = PublicTransitAnalysis.prepareConfig(input.getRunDirectory());
-		Scenario scenario = ScenarioUtils.loadScenario(config);
+		Config config = PublicTransitAnalysis.prepareConfig(input.getRunDirectory());		Scenario scenario = ScenarioUtils.loadScenario(config);
 
 		PtStatsCollector collector = new PtStatsCollector(scenario.getNetwork(), scenario.getTransitVehicles(),
 			scenario.getTransitSchedule(), new DefaultAnalysisMainModeIdentifier(), config.transit().getTransitModes(),
 			config.transit().getFarePartners());
-		TravelTimeCalculator carTravelTimes = TravelTimeCalculator.createAsBoundForMode(scenario.getNetwork(), config.travelTimeCalculator(),
-			TransportMode.car);
+		// car travel times are only used by the direct distance, so car events are not processed without it
+		TravelTimeCalculator carTravelTimes = directDistance
+			? TravelTimeCalculator.createAsBoundForMode(scenario.getNetwork(), config.travelTimeCalculator(), TransportMode.car)
+			: null;
 
 		EventsManager eventsManager = EventsUtils.createEventsManager();
 		eventsManager.addHandler(collector);
-		eventsManager.addHandler(carTravelTimes);
+		if (carTravelTimes != null) {
+			eventsManager.addHandler(carTravelTimes);
+		}
 		eventsManager.initProcessing();
 		new MatsimEventsReader(eventsManager).readFile(ApplicationUtils.matchInput("events", input.getRunDirectory()).toString());
 		eventsManager.finishProcessing();
@@ -103,7 +106,8 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads())
 			: null;
 		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(collector.getData(), carDirectDistance,
-			carTravelTimes.getLinkTravelTimes());
+			carTravelTimes == null ? null : carTravelTimes.getLinkTravelTimes(),
+			config.vspExperimental().isGeneratingBoardingDeniedEvents());
 
 		Path customerStats = output.getPath(PtStatsCsv.CUSTOMER_STATS_FILE);
 		Path vehicleStats = output.getPath(PtStatsCsv.VEHICLE_STATS_FILE);

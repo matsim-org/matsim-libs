@@ -51,12 +51,16 @@ public final class PtStatsSummaries {
 	 *                       ({@code transit.ptStatsDirectDistance}), which leaves {@code directDistance_m_mean} and
 	 *                       {@code l_det} NaN
 	 * @param carTravelTime  the iteration's car travel times; null if the scenario has none, which leaves the direct distance NaN
+	 * @param deniedBoardingEvents whether the run generated {@code BoardingDeniedEvent}s
+	 *                       ({@code vspExperimental.isGeneratingBoardingDeniedEvent}); if not, {@code deniedBoardings} and
+	 *                       {@code deniedBoardingRate} are NaN (unavailable) rather than a misleading zero
 	 */
-	public static Rows summarize(PtStatsData data, @Nullable CarDirectDistance directDistance, @Nullable TravelTime carTravelTime) {
+	public static Rows summarize(PtStatsData data, @Nullable CarDirectDistance directDistance, @Nullable TravelTime carTravelTime,
+								 boolean deniedBoardingEvents) {
 		ToDoubleFunction<PtTripRecord> tripDirectDistance = directDistance == null
 			? trip -> Double.NaN
 			: directDistance.forTrips(data.trips(), carTravelTime);
-		StatsRow<PtCustomerStats> customerStats = customerStats(data, tripDirectDistance);
+		StatsRow<PtCustomerStats> customerStats = customerStats(data, tripDirectDistance, deniedBoardingEvents);
 		return new Rows(customerStats, vehicleStats(data, customerStats));
 	}
 
@@ -64,6 +68,14 @@ public final class PtStatsSummaries {
 	 * @param directDistance car shortest-path distance of a completed trip; NaN if switched off or not routable
 	 */
 	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance) {
+		return customerStats(data, directDistance, true);
+	}
+
+	/**
+	 * @param deniedBoardingEvents false: the denied-boarding columns are NaN, as no events were generated to count
+	 */
+	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance,
+												   boolean deniedBoardingEvents) {
 		List<PtTripRecord> completed = data.trips().stream().filter(PtTripRecord::completed).toList();
 
 		DescriptiveStatistics waits = new DescriptiveStatistics();
@@ -121,8 +133,8 @@ public final class PtStatsSummaries {
 		row.put(TOTAL_TRAVEL_TIME_MEAN, travelTimes.getMean());
 		// as in DRT: all fare income, divided by served rides (by 1 without rides)
 		row.put(FARE_ALL_REFERENCES_MEAN, data.fareSum() / (rides == 0 ? 1 : rides));
-		row.put(DENIED_BOARDINGS, (double) denied);
-		row.put(DENIED_BOARDING_RATE, (double) denied / (boardings + denied));
+		row.put(DENIED_BOARDINGS, deniedBoardingEvents ? denied : Double.NaN);
+		row.put(DENIED_BOARDING_RATE, deniedBoardingEvents ? (double) denied / (boardings + denied) : Double.NaN);
 		row.put(STUCK, (double) stuck);
 		row.put(STUCK_RATE, (double) stuck / (rides + stuck));
 		return StatsRow.of(PtCustomerStats.class, row);

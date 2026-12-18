@@ -98,7 +98,7 @@ public enum PtCustomerStats implements StatsColumn {
 	 * {@code pt} needs both partners configured, else fares or refunds are missed.
 	 */
 	FARE_ALL_REFERENCES_MEAN("fareAllReferences_mean"),
-	/** BoardingDeniedEvents in all transit trips, stuck ones included. */
+	/** BoardingDeniedEvents in all transit trips, stuck ones included; NaN unless vspExperimental.isGeneratingBoardingDeniedEvent. */
 	DENIED_BOARDINGS("deniedBoardings"),
 	/** deniedBoardings / (boardings + deniedBoardings), all transit trips. */
 	DENIED_BOARDING_RATE("deniedBoardingRate"),

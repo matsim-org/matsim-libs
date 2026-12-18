@@ -52,6 +52,8 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	@Nullable
 	private CarDirectDistance directDistance;
 	private final Map<String, TravelTime> travelTimes;
+	/** Without {@code vspExperimental.isGeneratingBoardingDeniedEvent} no denial is ever seen, so the columns are NaN, not 0. */
+	private final boolean deniedBoardingEvents;
 	/** One per run, so its first write, in the run's first iteration, starts the files anew. */
 	private final PtStatsCsv.Writer writer;
 	/** The missing car input is the same in every iteration, so it is warned about once per run. */
@@ -65,6 +67,11 @@ final class PtStatsControllerListener implements IterationEndsListener {
 		this.directDistanceFactory = () -> new CarDirectDistance(network, routerFactory,
 			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads());
 		this.travelTimes = travelTimes;
+		this.deniedBoardingEvents = config.vspExperimental().isGeneratingBoardingDeniedEvents();
+		if (!deniedBoardingEvents) {
+			log.warn("vspExperimental.isGeneratingBoardingDeniedEvent is false: deniedBoardings and deniedBoardingRate are NaN. "
+				+ "Set it to true to count denied boardings.");
+		}
 		this.writer = new PtStatsCsv.Writer(controllerIO.getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE),
 			controllerIO.getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE), config.global().getDefaultDelimiter(),
 			config.controller().getRunId());
@@ -85,7 +92,8 @@ final class PtStatsControllerListener implements IterationEndsListener {
 			warnedMissingInput = true;
 		}
 		PtStatsData data = collector.getData();
-		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, routes ? directDistance : null, carTravelTime);
+		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(data, routes ? directDistance : null, carTravelTime,
+			deniedBoardingEvents);
 		// with the direct distance on, the time is almost all its routing; logged so the overhead on large scenarios is visible
 		log.info("PT stats for {} trips and {} vehicles took {} s", data.trips().size(), data.vehicles().size(),
 			(System.nanoTime() - start) / 1e9);
