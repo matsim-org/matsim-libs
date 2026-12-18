@@ -219,6 +219,9 @@ public class InsertionDetourTimeCalculator {
 
 		for (int i = insertion.pickup.index; i < insertion.dropoff.index; i++) {
 			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getPrecedingStayTime(i), 0.0);
+			if (remainingPickupTimeLoss == 0) {
+				break; // stay times are not negative: the loss stays absorbed
+			}
 		}
 
 		return remainingPickupTimeLoss;
