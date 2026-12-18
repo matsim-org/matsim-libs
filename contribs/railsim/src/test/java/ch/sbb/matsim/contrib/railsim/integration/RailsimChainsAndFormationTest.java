@@ -6,16 +6,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
 import org.matsim.api.core.v01.events.PersonContinuesInVehicleEvent;
-import org.matsim.pt.transitSchedule.TransitScheduleFactoryImpl;
 import org.matsim.pt.transitSchedule.api.*;
 import org.matsim.testcases.MatsimTestUtils;
 
 import java.io.File;
 import java.util.List;
-import java.util.function.Consumer;
 
 public class RailsimChainsAndFormationTest extends AbstractIntegrationTest {
 
@@ -72,27 +69,9 @@ public class RailsimChainsAndFormationTest extends AbstractIntegrationTest {
 	@Test
 	void runSimpleDelayed() {
 
-		Consumer<Scenario> f = scenario -> {
-
-			TransitSchedule schedule = scenario.getTransitSchedule();
-
-			TransitLine line = schedule.getTransitLines().get(Id.create("lineA_to_junction", TransitLine.class));
-			TransitRoute route = line.getRoutes().get(Id.create("routeA_to_junction", TransitRoute.class));
-
-			Departure departure = route.getDepartures().get(Id.create("dep_A_1", Departure.class));
-
-			route.removeDeparture(departure);
-
-			TransitScheduleFactoryImpl factory = new TransitScheduleFactoryImpl();
-			// Delay initial departure
-			Departure newDeparture = factory.createDeparture(departure.getId(), departure.getDepartureTime() + 600);
-			newDeparture.setVehicleId(departure.getVehicleId());
-			newDeparture.setChainedDepartures(departure.getChainedDepartures());
-
-			route.addDeparture(newDeparture);
-		};
-
-		SimulationResult result = runSimulation(new File(utils.getPackageInputDirectory(), "simpleFormation"), f);
+		// Delay train_A_1 by a temporary track closure, keeping the schedule consistent
+		SimulationResult result = runSimulation(new File(utils.getPackageInputDirectory(), "simpleFormation"),
+			useEvents("delayA1"), null);
 
 		assertThat(result)
 			.trainHasLastArrival("train_A_1", 30042)
