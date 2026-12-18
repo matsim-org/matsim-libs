@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.config.Config;
@@ -99,6 +100,7 @@ public class CarrierControllerUtilsTest{
 		//Create vehicle for Carriers
 		final Id<VehicleType> vehicleTypeId = Id.create( "gridType", VehicleType.class );
 		VehicleType carrierVehType = VehicleUtils.getFactory().createVehicleType( vehicleTypeId );
+		carrierVehType.setNetworkMode(TransportMode.car);
 		VehicleUtils.setHbefaTechnology(carrierVehType.getEngineInformation(), "diesel");
 		VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType.getEngineInformation(), 0.015);
 		VehicleCapacity vehicleCapacity = carrierVehType.getCapacity();
@@ -466,6 +468,22 @@ public class CarrierControllerUtilsTest{
 			Assertions.fail();
 		}
 		Assertions.assertNull(ConfigUtils.addOrGetModule(scenario.getConfig(), FreightCarriersConfigGroup.class).getVehicleRoutingAlgorithmFile());
+	}
+
+	/** Checks that a missing vehicle network mode stops jsprit before tour optimization starts. */
+	@Test
+	void testRunJsprit_MissingNetworkMode() {
+		Config config = prepareConfig();
+		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		Scenario scenario = ScenarioUtils.loadScenario(config);
+		CarriersUtils.loadCarriersAccordingToFreightConfig(scenario);
+		var carrier = CarriersUtils.getCarriers(scenario).getCarriers().values().iterator().next();
+		var type = carrier.getCarrierCapabilities().getCarrierVehicles().values().iterator().next().getType();
+		type.setNetworkMode(null);
+
+		IllegalStateException exception = assertThrows(IllegalStateException.class, () -> CarriersUtils.runJsprit(scenario));
+		Assertions.assertTrue(exception.getMessage().contains(type.getId().toString()));
+		Assertions.assertTrue(exception.getMessage().contains("networkMode"));
 	}
 
 	private Config prepareConfig(){

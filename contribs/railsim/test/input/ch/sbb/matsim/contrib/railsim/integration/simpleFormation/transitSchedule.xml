@@ -145,8 +145,8 @@
 				<link refId="A2_3_to_A2_end"/>
 			</route>
 			<departures>
-				<departure id="dep_train_A_1" departureTime="08:20:00" vehicleRefId="train_A_1b"/>
-				<departure id="dep_train_A_2" departureTime="09:20:00" vehicleRefId="train_A_2b"/>
+				<departure id="dep_train_A_1" departureTime="08:26:00" vehicleRefId="train_A_1b"/>
+				<departure id="dep_train_A_2" departureTime="09:26:00" vehicleRefId="train_A_2b"/>
 			</departures>
 		</transitRoute>
 	</transitLine>

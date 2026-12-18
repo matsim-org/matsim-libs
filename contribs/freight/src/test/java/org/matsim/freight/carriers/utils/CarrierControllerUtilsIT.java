@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
@@ -84,7 +85,7 @@ public class CarrierControllerUtilsIT{
 
 		//Create vehicle for Carriers
 		final Id<VehicleType> vehTypeId = Id.create( "gridType", VehicleType.class );
-		VehicleType carrierVehType = VehicleUtils.getFactory().createVehicleType( vehTypeId );
+		VehicleType carrierVehType = VehicleUtils.createVehicleType(vehTypeId, TransportMode.car);
 		EngineInformation engineInformation = carrierVehType.getEngineInformation() ;
 		VehicleUtils.setHbefaTechnology(engineInformation, "diesel");
 		VehicleUtils.setFuelConsumptionLitersPerMeter(engineInformation, 0.015);
