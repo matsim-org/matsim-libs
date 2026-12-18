@@ -127,8 +127,8 @@ public class ChargingActivityEngine implements DistributedActivityHandler, Distr
 			if (electricFleet.hasVehicle(vehicleId)) {
 				var ev = electricFleet.getVehicle(vehicleId);
 				var charger = getSuitableCharger(currentAct.getLinkId(), ev);
-				var strategy = strategyFactory.createStrategy(charger.getSpecification(), ev);
 				var now = internalInterface.getMobsim().getSimTimer().getTimeOfDay();
+				var strategy = strategyFactory.createStrategy(now, charger.getSpecification(), ev);
 				charger.getLogic().addVehicle(ev, strategy, this, now);
 				var chargingActivity = new ChargingActivity(charger.getId(), vehicleId, ma);
 				personsCharging.put(ma.getId(), chargingActivity);

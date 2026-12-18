@@ -43,7 +43,7 @@ import com.google.common.base.Preconditions;
 /**
  * Rewrites the access and egress part of an agent's trip to the pickup/dropoff stops chosen by the insertion search,
  * among the stop candidates routed into the {@link StopCandidatesRoute} of its DRT leg (see
- * {@link DrtStopCandidatesFactory}). The rewritten legs use the routed walk duration and distance of the chosen
+ * {@link RequestStopCandidatesFactory}). The rewritten legs use the routed walk duration and distance of the chosen
  * candidate. In the routed candidates, access candidates are the possible pickup stops and egress candidates the
  * possible dropoff stops.
  * <p>

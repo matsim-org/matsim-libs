@@ -93,7 +93,8 @@ public class NetworkLegEmulator extends OnlyDepartureArrivalLegEmulator {
 
 			// Last link of a network route. Vehicle departs downstream (i.e. does need to traverse) but does not join the queue.
 			this.eventsManager.processEvent(new LinkEnterEvent(time_s, vehicleId, networkRoute.getEndLinkId()));
-			time_s += link.getLength() / link.getFreespeed(time_s);
+			final Link endLink = this.scenario.getNetwork().getLinks().get(networkRoute.getEndLinkId());
+			time_s += endLink.getLength() / endLink.getFreespeed(time_s);
 			this.eventsManager.processEvent(new VehicleLeavesTrafficEvent(time_s, person.getId(),
 					networkRoute.getEndLinkId(), vehicleId, leg.getMode(), 1.0));
 

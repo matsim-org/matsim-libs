@@ -59,9 +59,15 @@
                     <xs:attribute name="from" type="xs:string" use="required"/>
                     <xs:attribute name="to" type="xs:string" use="required"/>
                     <xs:attribute name="size" type="xs:string" use="required"/>
+                    <xs:attribute name="earliestStartPickup" />
+                    <xs:attribute name="latestStartPickup" />
+                    <!-- Legacy aliases for earliestStartPickup and latestStartPickup. -->
                     <xs:attribute name="startPickup" />
                     <xs:attribute name="endPickup"/>
                     <xs:attribute name="pickupServiceTime" />
+                    <xs:attribute name="earliestStartDelivery" />
+                    <xs:attribute name="latestStartDelivery" />
+                    <!-- Legacy aliases for earliestStartDelivery and latestStartDelivery. -->
                     <xs:attribute name="startDelivery" />
                     <xs:attribute name="endDelivery" />
                     <xs:attribute name="deliveryServiceTime" />

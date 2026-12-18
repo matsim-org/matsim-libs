@@ -38,7 +38,7 @@ import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.router.TripStructureUtils;
 
 /**
- * Plans and routes with stop candidates for {@link DrtStopCandidatesFactoryTest} and
+ * Plans and routes with stop candidates for {@link RequestStopCandidatesFactoryTest} and
  * {@link StopCandidatesTripMaterializerTest}.
  *
  * @author nkuehnel / MOIA

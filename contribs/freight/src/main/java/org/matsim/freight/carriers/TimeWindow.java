@@ -37,9 +37,9 @@ import org.matsim.core.utils.misc.Time;
  * next activity. missed operation is then penalized in the scoring part (which
  * is - I think - far from reality)
  * <li> agent (un)loads at arr_time and late
- * arrTime is penalyzed in the scoring part
+ * arrTime is penalized in the scoring part
  * <li> agent gets an extra waiting_time
- * before (un)loading. optionally, late arr_time is then penalyzed in the
+ * before (un)loading. optionally, late arr_time is then penalized in the
  * scoring part additionally.
  * </ol>
  * I guess that it depends on the freight sector. In last mile of the CEP market

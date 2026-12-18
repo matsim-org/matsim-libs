@@ -44,6 +44,7 @@ import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSe
 import org.matsim.contrib.drt.optimizer.insertion.DrtInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.extensive.ExtensiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.parallel.DrtParallelInserterParams;
+import org.matsim.contrib.drt.optimizer.servicequality.DrtServiceQualityProbeParams;
 import org.matsim.contrib.drt.optimizer.insertion.repeatedselective.RepeatedSelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.selective.SelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingParams;
@@ -202,6 +203,14 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		this.updateRoutes = updateRoutes;
 	}
 
+	public boolean isStopCompression() {
+		return stopCompression;
+	}
+
+	public void setStopCompression(boolean stopCompression) {
+		this.stopCompression = stopCompression;
+	}
+
 	public enum OperationalScheme {
 		stopbased, door2door, serviceAreaBased
 	}
@@ -260,6 +269,12 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Comment("Defines whether routes along schedules are updated regularly")
 	private boolean updateRoutes = false;
 
+	@Parameter
+	@Comment("If true, the insertion search counts the waiting inside a planned stop (a vehicle that waits there, e.g. for a"
+			+ " prebooked passenger's earliest departure) as slack: a later arrival shortens the wait instead of delaying the"
+			+ " following stops. False by default.")
+	private boolean stopCompression = false;
+
 	@NotNull
 	private DrtInsertionSearchParams drtInsertionSearchParams;
 
@@ -289,6 +304,9 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	@Nullable
 	private DrtParallelInserterParams drtParallelInserterParams;
+
+	@Nullable
+	private DrtServiceQualityProbeParams drtServiceQualityProbeParams;
 
 	@Nullable
 	private DrtServiceRegimesParams serviceRegimesParams;
@@ -352,6 +370,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		addDefinition(DrtParallelInserterParams.SET_NAME, DrtParallelInserterParams::new,
 			() -> drtParallelInserterParams,
 			params -> drtParallelInserterParams = (DrtParallelInserterParams)params);
+
+		addDefinition(DrtServiceQualityProbeParams.SET_NAME, DrtServiceQualityProbeParams::new,
+			() -> drtServiceQualityProbeParams,
+			params -> drtServiceQualityProbeParams = (DrtServiceQualityProbeParams) params);
 
 		// estimator (optional)
 		addDefinition(DrtEstimatorParams.SET_NAME, DrtEstimatorParams::new,
@@ -492,6 +514,11 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			Verify.verify(drtSpeedUpParams == null, "Simulation type is estimateAndTeleport, but drtSpeedUpParams is set. " +
 				"Please remove drtSpeedUpParams from the config, as these two functionalities are not compatible.");
 		}
+
+		if (drtServiceQualityProbeParams != null && drtServiceQualityProbeParams.isEnabled()) {
+			Verify.verify(!(drtInsertionSearchParams instanceof RepeatedSelectiveInsertionSearchParams),
+				"The side-effect-free DRT service quality probe is not supported with repeated-selective insertion search.");
+		}
 	}
 
 	@Override
@@ -519,6 +546,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	public Optional<DrtParallelInserterParams> getDrtParallelInserterParams() {
 		return Optional.ofNullable(drtParallelInserterParams);
+	}
+
+	public Optional<DrtServiceQualityProbeParams> getDrtServiceQualityProbeParams() {
+		return Optional.ofNullable(drtServiceQualityProbeParams);
 	}
 
 	public Optional<DrtFareParams> getDrtFareParams() {

@@ -21,7 +21,6 @@
 package org.matsim.freight.logistics.resourceImplementations;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.matsim.freight.logistics.LSPConstants.*;
 import static org.matsim.freight.logistics.shipment.LspShipmentPlanElement.ElementType.*;
 
 import java.util.ArrayList;
@@ -52,8 +51,11 @@ import org.matsim.freight.logistics.shipment.LspShipmentUtils;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class MainRunLSPSchedulingTest {
+	private static final Logger log = LogManager.getLogger(MainRunLSPSchedulingTest.class);
 	private LSP lsp;
 	private LSPResource collectionResource;
 	private LogisticChainElement collectionElement;
@@ -229,11 +231,10 @@ public class MainRunLSPSchedulingTest {
 			ArrayList<LspShipmentPlanElement> scheduleElements = new ArrayList<>(LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), shipment.getId()).getPlanElements().values());
 			scheduleElements.sort(LspShipmentUtils.createShipmentPlanElementComparator());
 
-			System.out.println();
+			log.info("Shipment: {}", shipment.getId());
 			for (int i = 0; i < LspShipmentUtils.getOrCreateShipmentPlan(lsp.getSelectedPlan(), shipment.getId()).getPlanElements().size(); i++) {
-				System.out.println("Scheduled: " + scheduleElements.get(i).getLogisticChainElement().getId() + "  " + scheduleElements.get(i).getResourceId() + "  " + scheduleElements.get(i).getElementType() + " Start: " + scheduleElements.get(i).getStartTime() + " End: " + scheduleElements.get(i).getEndTime());
-			}
-			System.out.println();
+				log.info("Scheduled: " + scheduleElements.get(i).getLogisticChainElement().getId() + "  " + scheduleElements.get(i).getResourceId() + "  " + scheduleElements.get(i).getElementType() + " Start: " + scheduleElements.get(i).getStartTime() + " End: " + scheduleElements.get(i).getEndTime());			}
+
 		}
 
 
@@ -357,8 +358,8 @@ public class MainRunLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
 				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(endHandler.getLogisticChainElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(endHandler.getLogisticChainElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(endHandler.getLogisticChainElement(), planElements.get(2).getLogisticChainElement());
@@ -377,8 +378,8 @@ public class MainRunLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), shipment.getFrom());
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
 				assertEquals(carrierService.getServiceDuration(), shipment.getPickupServiceTime(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
-				assertEquals(carrierService.getServiceStaringTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getStart(), shipment.getPickupTimeWindow().getStart(), 0.0);
+				assertEquals(carrierService.getServiceStartingTimeWindow().getEnd(), shipment.getPickupTimeWindow().getEnd(), 0.0);
 				assertSame(serviceHandler.getElement(), planElements.get(0).getLogisticChainElement());
 				assertSame(serviceHandler.getElement(), planElements.get(1).getLogisticChainElement());
 				assertSame(serviceHandler.getElement(), planElements.get(2).getLogisticChainElement());
@@ -397,8 +398,8 @@ public class MainRunLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), toLinkId);
 				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(0, carrierService.getServiceStaringTimeWindow().getStart(), 0.0);
-				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStaringTimeWindow().getEnd(), 0.0);
+				assertEquals(0, carrierService.getServiceStartingTimeWindow().getStart(), 0.0);
+				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStartingTimeWindow().getEnd(), 0.0);
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunStartHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());
@@ -417,8 +418,8 @@ public class MainRunLSPSchedulingTest {
 				assertSame(carrierService.getServiceLinkId(), toLinkId);
 				assertEquals(carrierService.getServiceDuration(), shipment.getDeliveryServiceTime(), 0.0);
 				assertEquals(carrierService.getCapacityDemand(), shipment.getSize());
-				assertEquals(0, carrierService.getServiceStaringTimeWindow().getStart(), 0.0);
-				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStaringTimeWindow().getEnd(), 0.0);
+				assertEquals(0, carrierService.getServiceStartingTimeWindow().getStart(), 0.0);
+				assertEquals(Integer.MAX_VALUE, carrierService.getServiceStartingTimeWindow().getEnd(), 0.0);
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(4).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(5).getLogisticChainElement());
 				assertSame(mainRunEndHandler.getLogisticChainElement(), planElements.get(6).getLogisticChainElement());

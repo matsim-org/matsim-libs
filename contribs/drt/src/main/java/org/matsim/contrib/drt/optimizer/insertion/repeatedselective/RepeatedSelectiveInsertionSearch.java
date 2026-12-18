@@ -21,6 +21,7 @@ package org.matsim.contrib.drt.optimizer.insertion.repeatedselective;
 
 import com.opencsv.CSVWriter;
 import org.apache.commons.math3.stat.descriptive.SummaryStatistics;
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.drt.optimizer.VehicleEntry;
 import org.matsim.contrib.drt.optimizer.insertion.*;
@@ -28,6 +29,7 @@ import org.matsim.contrib.drt.optimizer.insertion.selective.SingleInsertionDetou
 import org.matsim.contrib.drt.passenger.DrtRequest;
 import org.matsim.contrib.drt.run.DrtConfigGroup;
 import org.matsim.contrib.drt.stops.StopTimeCalculator;
+import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.path.OneToManyPathSearch;
 import org.matsim.contrib.zone.skims.AdaptiveTravelTimeMatrix;
 import org.matsim.contrib.zone.skims.TravelTimeMatrix;
@@ -91,33 +93,89 @@ final class RepeatedSelectiveInsertionSearch implements DrtInsertionSearch, Mobs
 		if (sortedInsertions.isEmpty()) {
 			return Optional.empty();
 		}
-		return validateInsertionWithPathCalculation(sortedInsertions, drtRequest, insertionSearchParams.getRetryInsertion());
+		int retryInsertion = insertionSearchParams.getRetryInsertion();
+		// the slot options only apply to requests with stop candidates; everything else is checked top down as before
+		boolean slotOptions = drtRequest.getStopCandidates().isPresent()
+			&& (insertionSearchParams.getSlotRoundRobin() > 0 || insertionSearchParams.getRefineVariants() > 0);
+		if (!slotOptions) {
+			return validateInsertionWithPathCalculation(sortedInsertions, drtRequest, retryInsertion);
+		}
+		return findBestInsertionOverSlots(sortedInsertions, drtRequest, retryInsertion);
 	}
 
 	Optional<InsertionWithDetourData> validateInsertionWithPathCalculation(List<InsertionWithDetourData> selectedInsertionList,
 																		   DrtRequest drtRequest, int tryKBest) {
 		int n = Math.min(selectedInsertionList.size(), tryKBest);
 		for (int i = 0; i < n; i++) {
-			var selectedInsertion = selectedInsertionList.get(i);
-			var insertion = selectedInsertion.insertion;
-			var insertionDetourData = detourPathCalculator.calculatePaths(insertion.getRequest(), insertion);
-			var insertionWithDetourData = new InsertionWithDetourData(insertion, insertionDetourData,
-				detourTimeCalculator.calculateDetourTimeInfo(insertion, insertionDetourData, insertion.getRequest()));
-
-			collectDifferences(selectedInsertion.detourTimeInfo, insertionWithDetourData.detourTimeInfo);
-
-			double insertionCost = insertionCostCalculator.calculate(insertion.getRequest(), insertion,
-				insertionWithDetourData.detourTimeInfo);
-
-			// For each realized routing, we update the adaptiveTravelTimeMatrix
-			// The idea is to get a passively updated travel time estimation, without additional routing costs
-			storeUpdateRecords(drtRequest, adaptiveTravelTimeMatrix, insertionWithDetourData);
-
-			if (insertionCost < INFEASIBLE_SOLUTION_COST) {
-				return Optional.of(insertionWithDetourData);
+			var checked = check(selectedInsertionList.get(i), drtRequest);
+			if (checked.cost() < INFEASIBLE_SOLUTION_COST) {
+				return Optional.of(checked.insertion());
 			}
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * For a request with stop candidates: checks the insertions in the order given by the slot round robin (top down if
+	 * it is off) until one is feasible, then checks up to {@code refineVariants} further variants of that slot and
+	 * returns the one with the lowest real cost.
+	 */
+	private Optional<InsertionWithDetourData> findBestInsertionOverSlots(List<InsertionWithDetourData> sortedInsertions,
+																		 DrtRequest drtRequest, int tryKBest) {
+		List<SlotKey> slotKeys = slotKeys(sortedInsertions);
+		Map<Integer, CheckedInsertion> checked = new LinkedHashMap<>();
+		int chosen = -1;
+		for (int position : SlotCheckOrder.forRequest(true, slotKeys, insertionSearchParams.getSlotRoundRobin(), tryKBest)) {
+			CheckedInsertion result = check(sortedInsertions.get(position), drtRequest);
+			checked.put(position, result);
+			if (result.cost() < INFEASIBLE_SOLUTION_COST) {
+				chosen = position;
+				break;
+			}
+		}
+		if (chosen < 0) {
+			return Optional.empty();
+		}
+		CheckedInsertion best = checked.get(chosen);
+		for (int position : SlotCheckOrder.sameSlotUnchecked(slotKeys, chosen, checked.keySet(), insertionSearchParams.getRefineVariants())) {
+			CheckedInsertion candidate = check(sortedInsertions.get(position), drtRequest);
+			checked.put(position, candidate);
+			if (candidate.cost() < best.cost()) {
+				best = candidate;
+			}
+		}
+		return Optional.of(best.insertion());
+	}
+
+	/** The slot of each list position: equal keys are variants of the same slot. */
+	private static List<SlotKey> slotKeys(List<InsertionWithDetourData> insertions) {
+		return insertions.stream()
+			.map(i -> new SlotKey(i.insertion.vehicleEntry.vehicle.getId(), i.insertion.pickup.index, i.insertion.dropoff.index))
+			.toList();
+	}
+
+	private record SlotKey(Id<DvrpVehicle> vehicle, int pickupIndex, int dropoffIndex) {
+	}
+
+	private record CheckedInsertion(InsertionWithDetourData insertion, double cost) {
+	}
+
+	/** Checks an insertion with real paths and returns it with its real cost. */
+	private CheckedInsertion check(InsertionWithDetourData selectedInsertion, DrtRequest drtRequest) {
+		var insertion = selectedInsertion.insertion;
+		var insertionDetourData = detourPathCalculator.calculatePaths(insertion.getRequest(), insertion);
+		var insertionWithDetourData = new InsertionWithDetourData(insertion, insertionDetourData,
+			detourTimeCalculator.calculateDetourTimeInfo(insertion, insertionDetourData, insertion.getRequest()));
+
+		collectDifferences(selectedInsertion.detourTimeInfo, insertionWithDetourData.detourTimeInfo);
+
+		double insertionCost = insertionCostCalculator.calculate(insertion.getRequest(), insertion,
+			insertionWithDetourData.detourTimeInfo);
+
+		// For each realized routing, we update the adaptiveTravelTimeMatrix
+		// The idea is to get a passively updated travel time estimation, without additional routing costs
+		storeUpdateRecords(drtRequest, adaptiveTravelTimeMatrix, insertionWithDetourData);
+		return new CheckedInsertion(insertionWithDetourData, insertionCost);
 	}
 
 	private final Map<Integer, SummaryStatistics> pickupTimeLossStats = new LinkedHashMap<>();

@@ -38,7 +38,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 import javax.management.InvalidAttributeValueException;
 
 import org.apache.commons.csv.CSVFormat;
@@ -53,7 +52,8 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.contrib.roadpricing.*;
+import org.matsim.contrib.roadpricing.RoadPricingScheme;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.network.TimeDependentNetwork;
 import org.matsim.core.utils.io.IOUtils;
@@ -92,7 +92,7 @@ public class CarriersUtils {
 	public enum CarrierSelectionForSolution {
 		solveForAllCarriersAndOverrideExistingPlans, //Overwrite all existing plans of the carriers and create new solutions.
 		solveOnlyForCarrierWithoutPlans, //Create new solutions only for carriers with no plans. Existing plans of other carriers are not changed.
-		solveForAllCarriersAndAddPLans // Add new plans to existing plans of carriers. The new plans are set as selected plans.
+		solveForAllCarriersAndAddPlans // Add new plans to existing plans of carriers. The new plans are set as selected plans.
 	}
 
 	public static Carrier createCarrier(Id<Carrier> id) {
@@ -271,7 +271,7 @@ public class CarriersUtils {
 						continue;
 					}
 				}
-				case solveForAllCarriersAndAddPLans -> carrier.setSelectedPlan(null); // Keep existing plan(s), but make them not selected.
+				case solveForAllCarriersAndAddPlans -> carrier.setSelectedPlan(null); // Keep existing plan(s), but make them not selected.
 				default -> throw new IllegalStateException("Unexpected value: " + carriersSolutionType);
 			}
 			carrierActivityCounterMap.put(carrier.getId(), carrierActivityCounterMap.getOrDefault(carrier.getId(), 0) + carrier.getServices().size());
@@ -285,8 +285,9 @@ public class CarriersUtils {
 		String analysisOutputFolder = scenario.getConfig().controller().getOutputDirectory() + "/analysis/freight";
 		new CarriersAnalysis(getCarriers(scenario), analysisOutputFolder).runCarrierAnalysis(
 			CarriersAnalysis.CarrierAnalysisType.carriersStats_unsolvedVRP);
-		Path jspritAnalysisPerCarrierCSVPath = Path.of(analysisOutputFolder).resolve("VRP_Solution_Stats_perCarrier.csv");
-		Path aggegatedJspritAnalysisCSVPath = Path.of(analysisOutputFolder).resolve("VRP_Solution_Stats.csv");
+		final Path path = Path.of(analysisOutputFolder);
+		Path jspritAnalysisPerCarrierCSVPath = path.resolve("VRP_Solution_Stats_perCarrier.csv");
+		Path aggregatedJspritAnalysisCSVPath = path.resolve("VRP_Solution_Stats.csv");
 
 		if (!Files.exists(jspritAnalysisPerCarrierCSVPath))
 			initJspritAnalysisPerCarrierCsv(jspritAnalysisPerCarrierCSVPath);
@@ -304,6 +305,9 @@ public class CarriersUtils {
 			log.debug("Was not able to get a RoadPricingScheme from scenario. Tolls cannot be considered.", e);
 		}
 
+		//Check if the inputs of the carrier(s) are consistent before starting the planning
+		CarrierConsistencyCheckers.checkBeforePlanning(carriers, scenario.getNetwork(), Level.ERROR);
+
 		NetworkBasedTransportCosts.Builder netBasedCostsBuilder = NetworkBasedTransportCosts.Builder.newInstance(scenario.getNetwork(), getOrAddCarrierVehicleTypes(scenario).getVehicleTypes().values())
 			.setRoadPricingScheme(roadPricingScheme);
 
@@ -313,9 +317,6 @@ public class CarriersUtils {
 
 		final NetworkBasedTransportCosts netBasedCosts = netBasedCostsBuilder.build();
 
-		//Check if the inputs of the carrier(s) are consistent before starting the planning
-		CarrierConsistencyCheckers.checkBeforePlanning(carriers, Level.ERROR);
-
 		AtomicInteger startedVRPCounter = new AtomicInteger(0);
 		AtomicInteger finishedVRPCounter = new AtomicInteger(0);
 
@@ -324,7 +325,7 @@ public class CarriersUtils {
 
 		BestJspritSolutionCollector bestJspritSolutionCollector = new BestJspritSolutionCollector();
 		List<Future<?>> futures;
-		try (ThreadPoolExecutor executor = new JspritTreadPoolExecutor(new PriorityBlockingQueue<>(), nThreads)) {
+		try (ThreadPoolExecutor executor = new JspritThreadPoolExecutor(new PriorityBlockingQueue<>(), nThreads)) {
 			futures = new ArrayList<>();
 			List<Map.Entry<Id<Carrier>, Integer>> sorted = carrierActivityCounterMap.entrySet().stream()
 				.sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
@@ -342,7 +343,7 @@ public class CarriersUtils {
 			future.get();
 		}
 		writeCarriers(carriers, scenario.getConfig().controller().getOutputDirectory() + "/jsprit_output_carriers.xml.gz");
-		writeAggregatedResultsForAllRunVRPs(carriers, aggegatedJspritAnalysisCSVPath, bestJspritSolutionCollector.snapshot());
+		writeAggregatedResultsForAllRunVRPs(carriers, aggregatedJspritAnalysisCSVPath, bestJspritSolutionCollector.snapshot());
 		// checks the consistency of the carriers after planning. This is especially important, because we want to check if there are unplanned jobs after the VRP solution and if the selected plans are consistent with the carrier's jobs.
 		CarrierConsistencyCheckers.checkAfterResults(carriers, Level.INFO);
 		log.info("#### Finished VRP solving with Jsprit for all {} carriers. ####", carrierActivityCounterMap.size());
@@ -352,10 +353,10 @@ public class CarriersUtils {
 	 * Writes the aggregated results for all run VRPs to a csv file and creates a related graphic.
 	 *
 	 * @param carriers 					 the carriers
-	 * @param aggegatedJspritAnalysisCSVPath path of the output csv file
+	 * @param aggregatedJspritAnalysisCSVPath path of the output csv file
 	 * @param bestJspritSolutionCollector    the selected series of all solved VRPs
 	 */
-	public static void writeAggregatedResultsForAllRunVRPs(Carriers carriers, Path aggegatedJspritAnalysisCSVPath,
+	public static void writeAggregatedResultsForAllRunVRPs(Carriers carriers, Path aggregatedJspritAnalysisCSVPath,
 														   Map<Id<Carrier>, NavigableMap<Integer, VehicleRoutingProblemSolution>> bestJspritSolutionCollector) {
 		JspritIterationHistogram histogram = new JspritIterationHistogram(carriers, bestJspritSolutionCollector, "VRP aggregated statistics");
 
@@ -363,11 +364,11 @@ public class CarriersUtils {
 		// An example is the generation of the small-scale commercial traffic demand. Here we have a loop of solving the VRPs again if not all jobs have been assigned. In this case, we want to have one aggregated jsprit analysis CSV file that contains the results of all iterations of the loop and not one file per iteration of the loop.
 		NavigableMap<Integer, Double> sumSelectedCostBefore = new TreeMap<>();
 		NavigableMap<Integer, Integer> runCarrierCountBefore = new TreeMap<>();
-		if (Files.exists(aggegatedJspritAnalysisCSVPath)) {
+		if (Files.exists(aggregatedJspritAnalysisCSVPath)) {
 			log.warn(
 				"Aggregated jsprit analysis CSV already exists at {}. The file will be extended and the number of iterations will adjusted, because we assume that this is a VRP solving loop.",
-				aggegatedJspritAnalysisCSVPath);
-			try (BufferedReader reader = IOUtils.getBufferedReader(aggegatedJspritAnalysisCSVPath.toString())) {
+				aggregatedJspritAnalysisCSVPath);
+			try (BufferedReader reader = IOUtils.getBufferedReader(aggregatedJspritAnalysisCSVPath.toString())) {
 				CSVParser parse = CSVFormat.Builder.create(CSVFormat.DEFAULT).setDelimiter('\t').setHeader()
 					.setSkipHeaderRecord(true).get().parse(reader);
 				for (CSVRecord record : parse) {
@@ -383,8 +384,8 @@ public class CarriersUtils {
 			}
 		}
 
-		histogram.writeAggregatedCsv(aggegatedJspritAnalysisCSVPath, sumSelectedCostBefore, delimiter);
-		histogram.writeGraphic(aggegatedJspritAnalysisCSVPath, sumSelectedCostBefore, runCarrierCountBefore);
+		histogram.writeAggregatedCsv(aggregatedJspritAnalysisCSVPath, sumSelectedCostBefore, delimiter);
+		histogram.writeGraphic(aggregatedJspritAnalysisCSVPath, sumSelectedCostBefore, runCarrierCountBefore);
 	}
 
 
@@ -438,79 +439,25 @@ public class CarriersUtils {
 			log.warn("Carrier {}: No selected plan available!", carrier.getId());
 			return false;
 		}
-		int planedJobs;
+		int plannedJobs;
 		int handledJobs;
 		if (!carrier.getServices().isEmpty()) {
-			planedJobs = carrier.getServices().size();
+			plannedJobs = carrier.getServices().size();
 			handledJobs = carrier.getSelectedPlan().getScheduledTours().stream().mapToInt(
 				tour -> (int) tour.getTour().getTourElements().stream().filter(element -> element instanceof Tour.ServiceActivity).count()).sum();
 		} else {
-			planedJobs = carrier.getShipments().size();
+			plannedJobs = carrier.getShipments().size();
 			handledJobs = carrier.getSelectedPlan().getScheduledTours().stream().mapToInt(
 				tour -> (int) tour.getTour().getTourElements().stream().filter(
 					element -> element instanceof Tour.ShipmentBasedActivity).count()).sum();
 			handledJobs = handledJobs / 2; // Shipment has two activities
 		}
-		if (planedJobs != handledJobs) {
-			log.warn("Carrier {}: {} of {} jobs were not handled!", carrier.getId(), planedJobs - handledJobs, planedJobs);
+		if (plannedJobs != handledJobs) {
+			log.warn("Carrier {}: {} of {} jobs were not handled!", carrier.getId(), plannedJobs - handledJobs, plannedJobs);
 			return false;
 		} else {
 			return true;
 		}
-	}
-
-	/**
-	 * Adds a roadPricing scheme (RoadPricingSchemeUsingTollFactor) to the scenario that adds a toll for all vehicles on a link that are not networkMode on this link.
-	 * This is needed to ensure that VRP solutions consider the network modes defined on links.
-	 *
-	 * @param scenario scenario to which the roadPricing scheme is added
-	 */
-	public static void addRoadPricingForVRPToEnsureSolutionsBasedOnNetworkModes(Scenario scenario) {
-
-		Map<Id<Carrier>, Carrier> carries = CarriersUtils.getCarriers(scenario).getCarriers();
-		Map<Id<Vehicle>, CarrierVehicle> carrierVehicles = carries.values().stream()
-			.flatMap(carrier -> carrier.getCarrierCapabilities().getCarrierVehicles().values().stream())
-			.collect(Collectors.toMap(CarrierVehicle::getId, cv -> cv, (a, b) -> a, HashMap::new));
-
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.createRoadPricingSchemeImpl();
-		List <String> usedModesByCarriers = carrierVehicles.values().stream()
-			.map(cv -> cv.getType().getNetworkMode())
-			.distinct()
-			.toList();
-
-		RoadPricingUtils.setName(scheme, "PricingForVRP");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Adds a toll for all vehicles on a link that are not networkMode on this link.");
-		for (Link link : scenario.getNetwork().getLinks().values()) {
-			for (String mode : usedModesByCarriers) {
-				if (!link.getAllowedModes().contains(mode)) {
-					RoadPricingUtils.addLink(scheme, link.getId());
-				}
-			}
-		}
-
-		RoadPricingUtils.createAndAddGeneralCost(scheme,
-			Time.parseTime("00:00:00"),
-			Time.parseTime("72:00:00"),
-			1000); // high value to ensure that by solving a VRP a vehicle which is tolled avoids tolled links (e.g. forbitten zones or restrictions for specific trucks
-
-		TollFactor tollFactor =
-			(personId, vehicleId, linkId, time) -> {
-				if (!scheme.getTolledLinkIds().contains(linkId))
-					return 0;
-				var veh = carrierVehicles.get(vehicleId);
-				if (veh == null) {
-					return 0;
-				}
-				var vehType = veh.getType();
-				Link link = scenario.getNetwork().getLinks().get(linkId);
-				if (!link.getAllowedModes().contains(vehType.getNetworkMode())) {
-					return 1;
-				} else {
-					return 0;
-				} // no toll for allowed vehicles
-			};
-		RoadPricingUtils.addRoadPricingScheme(scenario, new RoadPricingSchemeUsingTollFactor(scheme, tollFactor));
 	}
 
 	/**
@@ -573,14 +520,6 @@ public class CarriersUtils {
 			carriersWithShipments.addCarrier(carrierWS);
 		}
 		return carriersWithShipments;
-	}
-
-	/**
-	 * @deprecated -- please inline.  Reason: move syntax closer to how it is done in {@link ConfigUtils}.
-	 */
-	@Deprecated
-	public static Carriers getOrCreateCarriers(Scenario scenario) {
-		return addOrGetCarriers(scenario);
 	}
 
 	/**
@@ -723,9 +662,9 @@ public class CarriersUtils {
 				.setDeliveryDuration(carrierService.getServiceDuration())
 				// .setPickupServiceTime(pickupServiceTime) //Not set yet, because in service we
 				// have now time for that. Maybe change it later, kmt sep18
-				.setDeliveryStartingTimeWindow(carrierService.getServiceStaringTimeWindow())
+				.setDeliveryStartingTimeWindow(carrierService.getServiceStartingTimeWindow())
 				// Limited to end of delivery timeWindow (pickup later than the latest delivery is not useful).
-				.setPickupStartingTimeWindow(TimeWindow.newInstance(0.0, carrierService.getServiceStaringTimeWindow().getEnd()))
+				.setPickupStartingTimeWindow(TimeWindow.newInstance(0.0, carrierService.getServiceStartingTimeWindow().getEnd()))
 				.build();
 			addShipment(carrierWS, carrierShipment);
 		}
@@ -1107,7 +1046,7 @@ public class CarriersUtils {
 				netBasedCosts, problem);
 
 			algorithm.getAlgorithmListeners().addListener(new StopWatch(), VehicleRoutingAlgorithmListeners.Priority.HIGH);
-			JspritStrategyAnalyzer iterationsAnalyzer = new JspritStrategyAnalyzer(carrier);
+			JspritStrategyAnalyzer iterationsAnalyzer = new JspritStrategyAnalyzer();
 			algorithm.getAlgorithmListeners().addListener(iterationsAnalyzer, VehicleRoutingAlgorithmListeners.Priority.HIGH);
 			algorithm.getSearchStrategyManager().addSearchStrategyModuleListener(iterationsAnalyzer);
 			int jspritIterations = getJspritIterations(carrier);
@@ -1212,8 +1151,8 @@ public class CarriersUtils {
 	}
 	// we need this class because otherwise there is a runtime error in the PriorityBlockingQueue
 	// https://jvmaware.com/priority-queue-and-threadpool/
-	private static class JspritTreadPoolExecutor extends ThreadPoolExecutor {
-		public JspritTreadPoolExecutor(BlockingQueue<Runnable> workQueue, int nThreads) {
+	private static class JspritThreadPoolExecutor extends ThreadPoolExecutor {
+		public JspritThreadPoolExecutor(BlockingQueue<Runnable> workQueue, int nThreads) {
 			super(nThreads, nThreads, 0, TimeUnit.SECONDS, workQueue);
 		}
 
