@@ -203,6 +203,14 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		this.updateRoutes = updateRoutes;
 	}
 
+	public boolean isStopCompression() {
+		return stopCompression;
+	}
+
+	public void setStopCompression(boolean stopCompression) {
+		this.stopCompression = stopCompression;
+	}
+
 	public enum OperationalScheme {
 		stopbased, door2door, serviceAreaBased
 	}
@@ -260,6 +268,12 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Parameter
 	@Comment("Defines whether routes along schedules are updated regularly")
 	private boolean updateRoutes = false;
+
+	@Parameter
+	@Comment("If true, the insertion search counts the waiting inside a planned stop (a vehicle that waits there, e.g. for a"
+			+ " prebooked passenger's earliest departure) as slack: a later arrival shortens the wait instead of delaying the"
+			+ " following stops. False by default.")
+	private boolean stopCompression = false;
 
 	@NotNull
 	private DrtInsertionSearchParams drtInsertionSearchParams;
