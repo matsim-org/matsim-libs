@@ -22,6 +22,7 @@ package org.matsim.contrib.drt.optimizer.insertion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.AbstractList;
 import java.util.Collections;
 import java.util.List;
 
@@ -258,6 +259,39 @@ public class InsertionDetourTimeCalculatorTest {
 
 	private double timeBetween(Waypoint from, Waypoint to) {
 		return to.getArrivalTime() - from.getDepartureTime();
+	}
+
+	/**
+	 * Once a stay absorbs the whole pickup loss, the stops after it cannot change the result (stay times are not negative),
+	 * so they are not read: the remaining loss is computed for every pickup and dropoff pair, and schedules with many
+	 * prebooked or timetabled stops hold hundreds of stops. The stay times fail on any read past the absorbing stop.
+	 */
+	@Test
+	void calculateRemainingPickupTimeLossAtDropoff_stopsReadingOnceTheLossIsAbsorbed() {
+		Waypoint.Start start = start(null, 5, link("start"));
+		int n = 1000;
+		ImmutableList.Builder<StopWaypoint> stops = ImmutableList.builder();
+		for (int i = 0; i < n; i++) {
+			stops.add(stop(50 + 100 * i, link("stop" + i)));
+		}
+		List<Double> stays = new AbstractList<>() {
+			@Override
+			public Double get(int index) {
+				if (index > 1) {
+					throw new AssertionError("read past the absorbing stop: " + index);
+				}
+				return index == 0 ? 0.0 : 80.0;
+			}
+
+			@Override
+			public int size() {
+				return n;
+			}
+		};
+		VehicleEntry entry = new VehicleEntry(null, start, stops.build(), null, stays, 0);
+
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(new Insertion(drtRequest, entry, 0, n),
+				new PickupDetourInfo(25, 25, 70))).isEqualTo(0);
 	}
 
 	@Test
