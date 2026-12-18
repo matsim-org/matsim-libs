@@ -311,6 +311,48 @@ public class InsertionDetourTimeCalculatorTest {
 				+ lateDropoff.dropoffTimeLoss).isEqualTo(60);
 	}
 
+	/**
+	 * Once a compressible stop absorbs the whole pickup loss, the stops after it cannot change the result (stays and
+	 * compressible durations are not negative), so they are not read: schedules of a whole day hold about 1,000 stops,
+	 * and the remaining loss is computed for every pickup and dropoff pair. The lists fail on any read past the absorbing
+	 * stop.
+	 */
+	@Test
+	void calculateRemainingPickupTimeLossAtDropoff_stopsReadingOnceTheLossIsAbsorbed() {
+		Waypoint.Start start = start(null, 5, link("start"));
+		int n = 1000;
+		ImmutableList.Builder<StopWaypoint> stops = ImmutableList.builder();
+		for (int i = 0; i < n; i++) {
+			stops.add(stop(50 + 100 * i, link("stop" + i)));
+		}
+		// the first stop waits 80 s: its compression absorbs the 70 s loss
+		List<Double> stays = readableUpTo(0, 0.0);
+		List<Double> compressible = readableUpTo(0, 80.0);
+		VehicleEntry entry = new VehicleEntry(null, start, stops.build(), null, stays, compressible, 0);
+		var insertion = new Insertion(drtRequest, entry, 0, n);
+
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(insertion,
+				new PickupDetourInfo(25, 25, 70))).isEqualTo(0);
+	}
+
+	/** The given values at the first indices; any read past {@code lastReadable} fails. */
+	private static List<Double> readableUpTo(int lastReadable, Double... values) {
+		return new java.util.AbstractList<>() {
+			@Override
+			public Double get(int index) {
+				if (index > lastReadable) {
+					throw new AssertionError("read past the absorbing stop: " + index);
+				}
+				return values[index];
+			}
+
+			@Override
+			public int size() {
+				return 1000;
+			}
+		};
+	}
+
 	@Test
 	void calculateRemainingPickupTimeLossAtDropoff_withPrecedingStayTimes() {
 		// Test that preceding stay times between pickup and dropoff correctly reduce the pickup time loss

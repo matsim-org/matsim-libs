@@ -235,6 +235,9 @@ public class InsertionDetourTimeCalculator {
 			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getPrecedingStayTime(i), 0.0);
 			// a compressible stop (it waits) departs on time if it begins up to that much later
 			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getCompressibleStopDuration(i), 0.0);
+			if (remainingPickupTimeLoss == 0) {
+				break; // stay times and compressible durations are not negative: the loss stays absorbed
+			}
 		}
 
 		return remainingPickupTimeLoss;
@@ -249,6 +252,9 @@ public class InsertionDetourTimeCalculator {
 			remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getPrecedingStayTime(i), 0.0);
 			if (i < stopIndex) {
 				remainingPickupTimeLoss = Math.max(remainingPickupTimeLoss - vEntry.getCompressibleStopDuration(i), 0.0);
+			}
+			if (remainingPickupTimeLoss == 0) {
+				break; // stay times and compressible durations are not negative: the loss stays absorbed
 			}
 		}
 
