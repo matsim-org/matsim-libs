@@ -187,7 +187,28 @@ class FlexRouteSpecTest {
 		chain(r1, "d", "d2");
 
 		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("d2").hasMessageContaining("may not leave its last mandatory stop m1 before 4500");
+				.hasMessageContaining("Mandatory stop m0 of departure d2").hasMessageContaining("holds the vehicle until 4500");
+	}
+
+	/** An awaitDeparture holds the vehicle at later stops too: here m2 cannot be reached by its latest arrival 0. */
+	@Test
+	void awaitDepartureAtAnEarlierStopThatMakesALaterOneUnreachableIsRejected() {
+		TransitRoute route = route("r1", awaiting(m0, 1, 1), stop(m1, 1, 0, 1),
+				f.createTransitRouteStopBuilder(m2).departureOffset(0).latestDepartureOffset(1).build(), onDemand(o1));
+
+		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("Mandatory stop m2").hasMessageContaining("awaitDeparture at m0 holds the vehicle until 1");
+	}
+
+	/** Not only the last mandatory stop: an awaitDeparture before it delays the end of the service, and so the chained one. */
+	@Test
+	void chainedDepartureAfterAnAwaitedStopBeforeTheLastIsRejected() {
+		TransitRoute r1 = route("r1", stop(m0, 0, 0, 300), awaiting(m1, 900, 1200), stop(m2, 1000, 1000, 1300));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 3600 + 500));
+		chain(r1, "d", "d2");
+
+		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("Mandatory stop m0 of departure d2").hasMessageContaining("holds the vehicle until 4500");
 	}
 
 	/** Starting at the latest departure of the next one right when the previous one may leave is fine. */
