@@ -23,6 +23,7 @@ import org.matsim.contrib.ev.strategic.analysis.ChargingPlanScoringListener;
 import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
 import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.PersonSocWriter;
+import org.matsim.contrib.ev.strategic.estimation.ChargerWaitingTimeModule;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.DefaultChargerProvidersModule;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
@@ -178,6 +179,8 @@ public class StrategicChargingModule extends AbstractModule {
 		bind(ChargingSlotFactory.class).to(StrategicChargingSlotFactory.class);
 
 		install(new V2GModule());
+
+		install(new ChargerWaitingTimeModule());
 	}
 
 	@Provides

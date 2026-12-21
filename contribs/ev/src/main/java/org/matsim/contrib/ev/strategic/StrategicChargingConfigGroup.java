@@ -4,6 +4,7 @@ import java.util.stream.Stream;
 
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
 import org.matsim.contrib.ev.EvConfigGroup;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.RandomChargerSelector;
@@ -66,16 +67,24 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 					innovation = (RandomChargingPlanInnovator.Parameters) i;
 				});
 
+		addDefinition(ChargerEstimationParameters.SET_NAME, //
+				ChargerEstimationParameters::new, //
+				() -> (ChargerEstimationParameters) estimation, //
+				e -> {
+					estimation = (ChargerEstimationParameters) e;
+				});
+
 		addMultiDefinition(ConfigBasedChargingTariffParameters.SET_NAME, //
-			ConfigBasedChargingTariffParameters::new);
+				ConfigBasedChargingTariffParameters::new);
 
 		addMultiDefinition(V2GOperatorParameters.SET_NAME, //
-			V2GOperatorParameters::new);
+				V2GOperatorParameters::new);
 	}
 
 	private ChargingPlanScoringParameters scoring;
 	private UniformChargingTariffParameters uniformTariff;
 	private ChargingInnovationParameters innovation;
+	private ChargerEstimationParameters estimation;
 
 	@Parameter
 	@Comment("Minimum duration of the activity-based charging slots")
@@ -220,6 +229,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public ChargingInnovationParameters getInnovationParameters() {
 		return innovation;
+	}
+
+	public ChargerEstimationParameters getEstimationParameters() {
+		return estimation;
 	}
 
 	public double getMinimumActivityChargingDuration() {
@@ -391,7 +404,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public Stream<ConfigBasedChargingTariffParameters> getTariffs() {
 		return getParameterSets(ConfigBasedChargingTariffParameters.SET_NAME).stream().map(
-			ConfigBasedChargingTariffParameters.class::cast);
+				ConfigBasedChargingTariffParameters.class::cast);
 	}
 
 	public void clearChargingTariffs() {
@@ -406,7 +419,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 		this.fallbackEndTime = val;
 	}
 
-	/** Planning horizon: the explicit QSim end time takes precedence over the fallback. */
+	/**
+	 * Planning horizon: the explicit QSim end time takes precedence over the
+	 * fallback.
+	 */
 	public double getPlanningEndTime(QSimConfigGroup qsimConfig) {
 		return qsimConfig.getEndTime().orElse(fallbackEndTime);
 	}
