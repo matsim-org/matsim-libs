@@ -178,7 +178,7 @@ class ChargingStatePersistenceTest {
             var file = temp.resolve("config-" + enabled + ".xml");
             new ConfigWriter(config).write(file.toString());
             var raw = ConfigUtils.loadConfig(file.toString()).getModules().get(StrategicChargingConfigGroup.GROUP_NAME);
-            assertEquals(Boolean.toString(enabled), raw.getValue("persistChargingState"));
+            assertEquals(Boolean.toString(enabled), raw.getValue("propagateChargingState"));
             assertTrue(raw.getParameterSets("statePersistence").isEmpty());
             var restored = ConfigUtils.loadConfig(file.toString(), new StrategicChargingConfigGroup());
             assertEquals(enabled, StrategicChargingConfigGroup.get(restored).getPropagateChargingState());

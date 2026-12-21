@@ -10,8 +10,14 @@ import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 import org.matsim.facilities.ActivityFacility;
 import org.matsim.vehicles.Vehicle;
 
-/** Controller-scoped snapshot; contains IDs only, never live QSim objects or plans. */
+/**
+ * Controller-scoped, in-memory snapshot of eligible plugged sessions from the
+ * preceding iteration. Contains IDs only, never live QSim objects or plans; it is
+ * not a restart/checkpoint format. Battery SoC is propagated separately by the EV
+ * fleet. Each capture replaces the snapshot rather than accumulating sessions.
+ */
 public final class ChargingStateStore {
+    /** Saved identity and activity location, keyed by vehicle ID in the snapshot. */
     public record Session(Id<Person> personId, Id<Charger> chargerId, Id<ChargingTariff> tariffId,
             Id<Link> activityLinkId, Id<ActivityFacility> activityFacilityId) {
     }

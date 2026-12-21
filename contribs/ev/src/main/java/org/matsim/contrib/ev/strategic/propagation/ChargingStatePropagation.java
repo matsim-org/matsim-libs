@@ -27,7 +27,14 @@ import org.matsim.vehicles.Vehicle;
 import com.google.inject.Inject;
 import com.google.common.base.Preconditions;
 
-/** Optional QSim-scoped collaborator for strategic charging's session restoration and capture. */
+/**
+ * Optional QSim-scoped collaborator for strategic charging's session restoration
+ * and capture. The normal slot provider restores eligible first-opportunity slots;
+ * the strategy provider records live attempts, including online alternatives.
+ * Before cleanup, only actually plugged vehicles with matching attempt metadata
+ * and a person performing a non-stage activity enter the controller-scoped store.
+ * No live charging strategy, bill, reservation or queue state is propagated.
+ */
 public final class ChargingStatePropagation implements MobsimBeforeCleanupListener {
     private record Attempt(Id<Person> personId, ChargingSlot slot) {
     }
@@ -54,7 +61,13 @@ public final class ChargingStatePropagation implements MobsimBeforeCleanupListen
         attempts.put(vehicle.getId(), new Attempt(person.getId(), slot));
     }
 
-    /** Augments normal planned slots without changing charging-plan memory. */
+    /**
+     * Restores the saved charger and tariff only for the same person, matching
+     * activity location, compatible vehicle, and currently valid access/tariff.
+     * Replaces slots starting at or before the first opportunity's end without
+     * changing charging-plan memory. Reserved plans are rejected when restoration
+     * would otherwise apply.
+     */
     public void restoreSession(Person person, Plan plan, ElectricVehicle vehicle, List<ChargingSlot> slots,
             ChargingSlotFinder candidateFinder) {
         var session = store.getSession(vehicle.getId());

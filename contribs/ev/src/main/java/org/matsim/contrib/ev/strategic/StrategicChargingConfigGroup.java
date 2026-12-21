@@ -185,7 +185,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	private boolean ignoreMissingPowerStrategy = true;
 
 	@Parameter
-	@Comment("Vehicles that are plugged at the end of an iteration will be plugged to the same charger in the beginning of the next iteration")
+	@Comment("Continue eligible plugged vehicles at the same charger and tariff in the next iteration, after location/access/compatibility checks. QSim only; requires ev.initialSocBehavior = UpdateAfterIteration.")
 	private boolean propagateChargingState = false;
 
 	@Override
