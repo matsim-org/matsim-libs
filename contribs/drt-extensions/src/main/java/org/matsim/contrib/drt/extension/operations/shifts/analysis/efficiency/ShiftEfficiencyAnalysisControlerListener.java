@@ -29,7 +29,7 @@ import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.utils.io.IOUtils;
 
 import java.io.BufferedWriter;
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -200,8 +200,8 @@ public final class ShiftEfficiencyAnalysisControlerListener implements Iteration
                 ((BoxAndWhiskerRenderer) chartRides.getCategoryPlot().getRenderer()).setMeanVisible(false);
                 ((BoxAndWhiskerRenderer) chartRevenue.getCategoryPlot().getRenderer()).setMeanVisible(false);
 
-                ChartUtils.writeChartAsPNG(new FileOutputStream(shiftRidesPerVrh), chartRides, 1500, 1500);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(shiftRevenue), chartRevenue, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(shiftRidesPerVrh), chartRides, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(shiftRevenue), chartRevenue, 1500, 1500);
             }
         } catch (
                 IOException e) {

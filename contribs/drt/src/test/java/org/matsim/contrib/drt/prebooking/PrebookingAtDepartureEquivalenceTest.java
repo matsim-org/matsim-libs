@@ -107,6 +107,8 @@ public class PrebookingAtDepartureEquivalenceTest {
 		}
 
 		Controler controller = environment.build();
+		controller.getConfig().controller()
+				.setOutputDirectory(utils.getOutputDirectory() + (prebooked ? "prebookedAtDeparture" : "adHoc"));
 		if (prebooked) {
 			PrebookingTest.installPrebooking(controller);
 		}
