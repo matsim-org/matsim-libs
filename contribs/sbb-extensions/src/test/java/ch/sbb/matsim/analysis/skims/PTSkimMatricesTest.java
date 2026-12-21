@@ -94,6 +94,40 @@ public class PTSkimMatricesTest {
 		assertTrue(combined.get(0).travelTimeMatrix.get("z0", "z4") < Float.POSITIVE_INFINITY);
 	}
 
+	@Test
+	void originsWithTheSameStopsKeepTheirOwnAccessTimes() {
+		Scenario scenario = createCorridor();
+		Config config = scenario.getConfig();
+		RaptorStaticConfig staticConfig = RaptorUtils.createStaticConfig(config);
+		staticConfig.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		SwissRailRaptorData data = SwissRailRaptorData.create(scenario.getTransitSchedule(), scenario.getTransitVehicles(), staticConfig, scenario.getNetwork(), null);
+		RaptorParameters parameters = RaptorUtils.createParameters(config);
+		parameters.setSearchRadius(400);
+
+		// two coordinates near stop 0 at different distances: same stop candidates, different access times
+		Coord near = new Coord(30, 20);
+		Coord far = new Coord(-250, 200);
+		Map<String, Coord[]> coordsPerZone = new LinkedHashMap<>();
+		coordsPerZone.put("both", new Coord[]{near, far});
+		coordsPerZone.put("near", new Coord[]{near});
+		coordsPerZone.put("far", new Coord[]{far});
+		for (int i = 2; i < STOPS; i++) {
+			coordsPerZone.put("z" + i, new Coord[]{new Coord(i * STOP_SPACING + 40, 30)});
+		}
+
+		PtIndicators<String> pti = PTSkimMatrices.calculateSkimMatrices(data, coordsPerZone, 7 * 3600, 8 * 3600, 120, parameters, 1,
+				(line, route) -> "rail".equals(route.getTransportMode()), new PTSkimMatrices.CoordAggregator() {});
+
+		for (int i = 2; i < STOPS; i++) {
+			String to = "z" + i;
+			float nearTime = pti.accessTimeMatrix.get("near", to);
+			float farTime = pti.accessTimeMatrix.get("far", to);
+			assertTrue(farTime > nearTime, "the far coordinate must have the longer access time");
+			assertEquals((nearTime + farTime) / 2, pti.accessTimeMatrix.get("both", to), 1e-3, "access time to " + to);
+			assertEquals((pti.travelTimeMatrix.get("near", to) + pti.travelTimeMatrix.get("far", to)) / 2, pti.travelTimeMatrix.get("both", to), 1e-3, "travel time to " + to);
+		}
+	}
+
 	private static void assertSameMatrices(PtIndicators<String> expected, PtIndicators<String> actual, Map<String, Coord[]> coordsPerZone, String message) {
 		Map<String, FloatMatrix<String>> expectedMatrices = expected.getMatrices();
 		Map<String, FloatMatrix<String>> actualMatrices = actual.getMatrices();

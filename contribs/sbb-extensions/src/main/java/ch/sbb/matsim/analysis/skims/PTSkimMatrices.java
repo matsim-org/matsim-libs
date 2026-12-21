@@ -227,24 +227,41 @@ public class PTSkimMatrices {
                 this.counter.incCounter();
                 Coord[] fromCoords = this.coordsPerZone.get(fromZoneId);
                 if (fromCoords != null) {
-				var weightedRelevantFromCoords = coordAggregator.aggregateCoords(fromCoords);
-					for (var fromCoord : weightedRelevantFromCoords) {
-                        calcForRow(fromZoneId, fromCoord.coord(),fromCoord.weight());
-                    }
+					for (OriginGroup group : groupByStops(coordAggregator.aggregateCoords(fromCoords))) {
+						calcForRow(fromZoneId, group);
+					}
                 }
             }
         }
 
-        private void calcForRow(T fromZoneId, Coord fromCoord, double fromCoordWeight) {
-            double walkSpeed = this.parameters.getBeelineWalkSpeed();
+        /** An origin coordinate with its weight and the access times to its stop candidates. */
+        private record Origin(double weight, Map<Id<TransitStopFacility>, Double> accessTimes) {
+        }
 
-            Collection<TransitStopFacility> fromStops = findStopCandidates(fromCoord, this.raptor, this.parameters);
-            Map<Id<TransitStopFacility>, Double> accessTimes = new HashMap<>();
-            for (TransitStopFacility stop : fromStops) {
-                double distance = CoordUtils.calcEuclideanDistance(fromCoord, stop.getCoord());
-                double accessTime = distance / walkSpeed;
-                accessTimes.put(stop.getId(), accessTime);
+        /** Origin coordinates with the same set of stop candidates: their trees are the same, as trees start at the stops without access times. */
+        private record OriginGroup(Collection<TransitStopFacility> fromStops, List<Origin> origins) {
+        }
+
+        /** Groups the coordinates by their set of stop candidates, in the order in which the sets first occur. */
+        private List<OriginGroup> groupByStops(List<CalculateSkimMatrices.WeightedCoord> coords) {
+            double walkSpeed = this.parameters.getBeelineWalkSpeed();
+            Map<Set<Id<TransitStopFacility>>, OriginGroup> groups = new LinkedHashMap<>();
+            for (CalculateSkimMatrices.WeightedCoord weightedCoord : coords) {
+                Coord coord = weightedCoord.coord();
+                Collection<TransitStopFacility> stops = findStopCandidates(coord, this.raptor, this.parameters);
+                Map<Id<TransitStopFacility>, Double> accessTimes = new HashMap<>();
+                for (TransitStopFacility stop : stops) {
+                    double distance = CoordUtils.calcEuclideanDistance(coord, stop.getCoord());
+                    accessTimes.put(stop.getId(), distance / walkSpeed);
+                }
+                groups.computeIfAbsent(Set.copyOf(accessTimes.keySet()), k -> new OriginGroup(stops, new ArrayList<>()))
+                        .origins().add(new Origin(weightedCoord.weight(), accessTimes));
             }
+            return new ArrayList<>(groups.values());
+        }
+
+        private void calcForRow(T fromZoneId, OriginGroup group) {
+            Collection<TransitStopFacility> fromStops = group.fromStops();
 
             // Trees by departure time, shared by all windows that search this departure time. The windows are handled in
             // the order of their first searched departure time, and trees no later window needs are dropped, so that only
@@ -260,11 +277,13 @@ public class PTSkimMatrices {
                     trees.add(treesByTime.computeIfAbsent(time, t -> this.raptor.calcTree(fromStops, t, this.parameters, null)));
                 }
 
-                for (T toZoneId : this.destinationZones) {
-                    Coord[] toCoords = this.coordsPerZone.get(toZoneId);
-                    if (toCoords != null) {
-                        for (Coord toCoord : toCoords) {
-                            calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, accessTimes, trees, (float) fromCoordWeight);
+                for (Origin origin : group.origins()) {
+                    for (T toZoneId : this.destinationZones) {
+                        Coord[] toCoords = this.coordsPerZone.get(toZoneId);
+                        if (toCoords != null) {
+                            for (Coord toCoord : toCoords) {
+                                calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, origin.accessTimes(), trees, (float) origin.weight());
+                            }
                         }
                     }
                 }
