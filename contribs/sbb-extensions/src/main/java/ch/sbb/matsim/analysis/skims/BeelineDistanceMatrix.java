@@ -66,6 +66,7 @@ public final class BeelineDistanceMatrix {
         }
 
         matrix.multiply((float) (1.0 / numberOfPointsPerZone / numberOfPointsPerZone));
+        NetworkSkimMatrices.withoutSelfPairsOnDiagonal(matrix, zoneIds, numberOfPointsPerZone);
         return matrix;
     }
 
@@ -96,12 +97,17 @@ public final class BeelineDistanceMatrix {
                 this.counter.incCounter();
                 Coord[] fromCoords = this.coordsPerZone.get(fromZoneId);
                 if (fromCoords != null) {
-                    for (Coord fromCoord : fromCoords) {
+                    for (int i = 0; i < fromCoords.length; i++) {
+                        Coord fromCoord = fromCoords[i];
 
                         for (T toZoneId : this.destinationZones) {
                             Coord[] toCoords = this.coordsPerZone.get(toZoneId);
                             if (toCoords != null) {
-                                for (Coord toCoord : toCoords) {
+                                for (int j = 0; j < toCoords.length; j++) {
+                                    if (NetworkSkimMatrices.isSelfPair(fromZoneId, toZoneId, i, j, toCoords.length)) {
+                                        continue;
+                                    }
+                                    Coord toCoord = toCoords[j];
                                     double dist = CoordUtils.calcEuclideanDistance(fromCoord, toCoord);
                                     this.matrix.add(fromZoneId, toZoneId, (float) dist);
                                 }
