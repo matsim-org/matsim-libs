@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.function.ToDoubleFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.within;
 import static org.matsim.analysis.pt.stats.PtCustomerStats.*;
 import static org.matsim.analysis.pt.stats.PtVehicleStats.*;
 
@@ -162,12 +161,12 @@ class PtStatsSummariesTest {
 		PtStatsData data = data(List.of(completedTrip(0, 900, leg(100, 160, 400, 1)), completedTrip(0, 900, leg(100, 160, 400, 1))),
 			List.of(), 5);
 
-		assertThat(PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000).get(FARE_ALL_REFERENCES_MEAN)).isEqualTo(2.5);
+		assertThat(customerStatsOf(data).get(FARE_ALL_REFERENCES_MEAN)).isEqualTo(2.5);
 	}
 
 	@Test
 	void noTrips_meansAreNaNAndFareIsTheSum() {
-		StatsRow<PtCustomerStats> stats = PtStatsSummaries.customerStats(data(List.of(), List.of(), 3), DIRECT_DISTANCE_1000);
+		StatsRow<PtCustomerStats> stats = customerStatsOf(data(List.of(), List.of(), 3));
 
 		assertThat(stats.get(RIDES)).isZero();
 		assertThat(stats.get(WAIT_AVERAGE)).isNaN();
@@ -179,11 +178,11 @@ class PtStatsSummariesTest {
 	void vehicleStats_distancesAndRatios() {
 		PtStatsData data = data(List.of(completedTrip(0, 900, leg(100, 160, 400, 1)), completedTrip(0, 900, leg(100, 160, 400, 1))),
 			List.of(
-				vehicle(0, 3600, 3000, 2, 1000, 1000, 0, 50_000),
-				vehicle(0, 7200, 6000, 3, 2000, 500, 3000, 100_000)),
+				vehicle(0, 3600, 3000, 2, 1000, 1000, 0),
+				vehicle(0, 7200, 6000, 3, 2000, 500, 3000)),
 			0);
 
-		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, customerStatsOf(data));
 
 		assertThat(stats.get(VEHICLES)).isEqualTo(2);
 		assertThat(stats.get(DEPARTURES)).isEqualTo(5);
@@ -196,17 +195,15 @@ class PtStatsSummariesTest {
 		assertThat(stats.get(AVERAGE_DRIVEN_DISTANCE)).isEqualTo(1500);
 		assertThat(stats.get(AVERAGE_EMPTY_DISTANCE)).isEqualTo(750);
 		assertThat(stats.get(AVERAGE_PASSENGER_DISTANCE_TRAVELED)).isEqualTo(1500);
-		assertThat(stats.get(TOTAL_SEAT_DISTANCE)).isEqualTo(150_000);
 		assertThat(stats.get(D_P_D_T)).isEqualTo(1);
 		assertThat(stats.get(L_DET)).as("driven / (rides * direct mean) = 3000 / (2 * 1000)").isEqualTo(1.5);
-		assertThat(stats.get(LOAD_FACTOR)).isCloseTo(3000.0 / 150_000, within(1e-12));
 	}
 
 	@Test
 	void summarize_directDistanceSwitchedOff_isNaNOnlyInItsColumns() {
 		PtStatsData data = data(List.of(completedTrip(0, 900, leg(100, 160, 400, 1))),
-			List.of(vehicle(0, 3600, 3000, 2, 1000, 1000, 0, 50_000)), 0);
-		StatsRow<PtCustomerStats> routed = PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000);
+			List.of(vehicle(0, 3600, 3000, 2, 1000, 1000, 0)), 0);
+		StatsRow<PtCustomerStats> routed = customerStatsOf(data);
 		StatsRow<PtVehicleStats> routedVehicles = PtStatsSummaries.vehicleStats(data, routed);
 
 		PtStatsSummaries.Rows off = PtStatsSummaries.summarize(data, null, new FreeSpeedTravelTime(), true);
@@ -226,7 +223,7 @@ class PtStatsSummariesTest {
 	void vehicleStats_delayMeans() {
 		PtStatsData data = new PtStatsData(List.of(), List.of(), 0, delays(60, -30, 90), delays(-40, 10));
 
-		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, customerStatsOf(data));
 
 		assertThat(stats.get(ARRIVAL_DELAY_MEAN)).isEqualTo(40);
 		assertThat(stats.get(DEPARTURE_DELAY_MEAN)).isEqualTo(-15);
@@ -237,7 +234,7 @@ class PtStatsSummariesTest {
 		// 60 is not above 60, 180 is not above 180; early arrivals count as 0 lateness
 		PtStatsData data = new PtStatsData(List.of(), List.of(), 0, delays(-100, 0, 60, 61, 180, 181, 300, -20), delays(5));
 
-		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, customerStatsOf(data));
 
 		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_60S)).as("61, 180, 181, 300 of 8").isEqualTo(0.5);
 		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_180S)).as("181, 300 of 8").isEqualTo(0.25);
@@ -249,7 +246,7 @@ class PtStatsSummariesTest {
 	void vehicleStats_punctuality_isNaNWithoutArrivals() {
 		PtStatsData data = data(List.of(), List.of(), 0);
 
-		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, customerStatsOf(data));
 
 		assertThat(stats.get(ARRIVAL_DELAY_SHARE_ABOVE_60S)).isNaN();
 		assertThat(stats.get(ARRIVAL_DELAY_POSITIVE_MEAN)).isNaN();
@@ -264,7 +261,12 @@ class PtStatsSummariesTest {
 	}
 
 	private static StatsRow<PtCustomerStats> customerStats(PtTripRecord... trips) {
-		return PtStatsSummaries.customerStats(data(List.of(trips), List.of(), 0), DIRECT_DISTANCE_1000);
+		return customerStatsOf(data(List.of(trips), List.of(), 0));
+	}
+
+	/** With a direct distance of 1000 m per trip and denied-boarding events generated. */
+	private static StatsRow<PtCustomerStats> customerStatsOf(PtStatsData data) {
+		return PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000, true);
 	}
 
 	private static PtStatsData data(List<PtTripRecord> trips, List<PtVehicleRecord> vehicles, double fareSum) {
@@ -285,19 +287,19 @@ class PtStatsSummariesTest {
 	}
 
 	private static PtVehicleRecord vehicle(double firstStart, double lastEnd, double revenue, int departures, double distance,
-										   double empty, double passengerDistance, double seatDistance) {
+										   double empty, double passengerDistance) {
 		return new PtVehicleRecord(Id.createVehicleId("v"), firstStart, lastEnd, revenue, departures, 0, distance, empty,
-			passengerDistance, seatDistance);
+			passengerDistance);
 	}
 
 	@Test
 	void vehicleStats_sumsUnfinishedDepartures() {
 		PtStatsData data = data(List.of(), List.of(
-			new PtVehicleRecord(Id.createVehicleId("a"), 0, 100, 100, 1, 1, 0, 0, 0, 0),
-			new PtVehicleRecord(Id.createVehicleId("b"), 0, 100, 100, 1, 0, 0, 0, 0, 0),
-			new PtVehicleRecord(Id.createVehicleId("c"), 0, 100, 100, 2, 1, 0, 0, 0, 0)), 0);
+			new PtVehicleRecord(Id.createVehicleId("a"), 0, 100, 100, 1, 1, 0, 0, 0),
+			new PtVehicleRecord(Id.createVehicleId("b"), 0, 100, 100, 1, 0, 0, 0, 0),
+			new PtVehicleRecord(Id.createVehicleId("c"), 0, 100, 100, 2, 1, 0, 0, 0)), 0);
 
-		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, PtStatsSummaries.customerStats(data, DIRECT_DISTANCE_1000));
+		StatsRow<PtVehicleStats> stats = PtStatsSummaries.vehicleStats(data, customerStatsOf(data));
 
 		assertThat(stats.get(UNFINISHED_DEPARTURES)).isEqualTo(2);
 		assertThat(stats.get(TOTAL_SERVICE_DURATION)).isEqualTo(300);

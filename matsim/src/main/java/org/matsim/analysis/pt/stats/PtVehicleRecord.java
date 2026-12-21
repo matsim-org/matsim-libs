@@ -36,10 +36,9 @@ import org.matsim.vehicles.Vehicle;
  * @param distance_m          length of all links entered
  * @param emptyDistance_m     length of links entered without passengers
  * @param passengerDistance_m sum over entered links of length × passengers aboard
- * @param seatDistance_m      sum over entered links of length × capacity (seats + standing room)
  */
 public record PtVehicleRecord(Id<Vehicle> vehicleId, double firstStartTime, double lastEndTime, double revenueDuration, int departures,
-							  int unfinishedDepartures, double distance_m, double emptyDistance_m, double passengerDistance_m, double seatDistance_m) {
+							  int unfinishedDepartures, double distance_m, double emptyDistance_m, double passengerDistance_m) {
 
 	/** Same meaning as DRT's service duration: the time the vehicle is in service, idle time included. */
 	public double serviceDuration() {

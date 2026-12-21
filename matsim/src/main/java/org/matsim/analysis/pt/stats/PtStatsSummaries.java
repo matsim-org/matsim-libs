@@ -65,13 +65,7 @@ public final class PtStatsSummaries {
 	}
 
 	/**
-	 * @param directDistance car shortest-path distance of a completed trip; NaN if switched off or not routable
-	 */
-	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance) {
-		return customerStats(data, directDistance, true);
-	}
-
-	/**
+	 * @param directDistance       car shortest-path distance of a completed trip; NaN if switched off or not routable
 	 * @param deniedBoardingEvents false: the denied-boarding columns are NaN, as no events were generated to count
 	 */
 	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance,
@@ -146,7 +140,6 @@ public final class PtStatsSummaries {
 		DescriptiveStatistics passengerDistance = new DescriptiveStatistics();
 		double serviceDuration = 0;
 		double revenueDuration = 0;
-		double seatDistance = 0;
 		int departures = 0;
 		int unfinishedDepartures = 0;
 		for (PtVehicleRecord vehicle : data.vehicles()) {
@@ -155,7 +148,6 @@ public final class PtStatsSummaries {
 			passengerDistance.addValue(vehicle.passengerDistance_m());
 			serviceDuration += vehicle.serviceDuration();
 			revenueDuration += vehicle.revenueDuration();
-			seatDistance += vehicle.seatDistance_m();
 			departures += vehicle.departures();
 			unfinishedDepartures += vehicle.unfinishedDepartures();
 		}
@@ -176,8 +168,6 @@ public final class PtStatsSummaries {
 		row.put(D_P_D_T, passengerDistance.getSum() / driven.getSum());
 		// l_det = totalDistance / Σ directDistance, written as in DRT: driven / (rides * directDistance_m_mean)
 		row.put(L_DET, driven.getSum() / (customerStats.get(RIDES) * customerStats.get(DIRECT_DISTANCE_M_MEAN)));
-		row.put(TOTAL_SEAT_DISTANCE, seatDistance);
-		row.put(LOAD_FACTOR, passengerDistance.getSum() / seatDistance);
 		row.put(ARRIVAL_DELAY_MEAN, data.arrivalDelays().mean());
 		row.put(ARRIVAL_DELAY_SHARE_ABOVE_60S, data.arrivalDelays().shareAbove60());
 		row.put(ARRIVAL_DELAY_SHARE_ABOVE_180S, data.arrivalDelays().shareAbove180());

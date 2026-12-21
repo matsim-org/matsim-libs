@@ -41,7 +41,7 @@ public final class PtStatsModule extends AbstractModule {
 	@Provides
 	@Singleton
 	PtStatsCollector provideCollector(Scenario scenario, AnalysisMainModeIdentifier mainModeIdentifier) {
-		return new PtStatsCollector(scenario.getNetwork(), scenario.getTransitVehicles(), scenario.getTransitSchedule(), mainModeIdentifier,
+		return new PtStatsCollector(scenario.getNetwork(), scenario.getTransitSchedule(), mainModeIdentifier,
 			getConfig().transit().getTransitModes(), getConfig().transit().getFarePartners());
 	}
 }

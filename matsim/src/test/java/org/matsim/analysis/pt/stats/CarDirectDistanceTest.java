@@ -27,7 +27,9 @@ import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.network.NetworkUtils;
+import org.matsim.core.router.SingleModeNetworksCache;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
@@ -43,10 +45,7 @@ class CarDirectDistanceTest {
 
 	private Network network;
 
-	/**
-	 * A car ring 0→1→2→0 of 100 m links, and a one-way car link 3→4 next to node 2 that cannot be left again: not
-	 * strongly connected.
-	 */
+	/** A car ring 0→1→2→0 of 100 m links, and a walk-only link 3→4 ending next to node 2. */
 	@BeforeEach
 	void setUp() {
 		network = NetworkUtils.createNetwork();
@@ -58,7 +57,7 @@ class CarDirectDistanceTest {
 		link("01", n0, n1, 100);
 		link("12", n1, n2, 100);
 		link("20", n2, n0, 100);
-		link("34", n3, n4, 100);
+		link("34", n3, n4, 100).setAllowedModes(Set.of(TransportMode.walk));
 	}
 
 	@Test
@@ -72,8 +71,8 @@ class CarDirectDistanceTest {
 	}
 
 	@Test
-	void linkOutsideTheConnectedPart_mapsToTheNearestConnectedLink() {
-		// 34 ends next to node 2, whose nearest connected link is 12 (or 20); routing from it must not fail
+	void linkNotOnTheCarNetwork_mapsToTheNearestCarLink() {
+		// 34 ends next to node 2, whose nearest car link is 12 (or 20); routing from it must not fail
 		assertThat(distance("34", "01")).isPositive();
 	}
 
@@ -123,7 +122,9 @@ class CarDirectDistanceTest {
 	}
 
 	private CarDirectDistance directDistance(int threads) {
-		return new CarDirectDistance(network, new SpeedyALTFactory(), 900, threads);
+		Network carNetwork = new SingleModeNetworksCache(network, ConfigUtils.createConfig().network())
+			.getOrCreateSingleModeNetwork(TransportMode.car);
+		return new CarDirectDistance(network, carNetwork, new SpeedyALTFactory(), 900, threads);
 	}
 
 	private static List<Double> distances(ToDoubleFunction<PtTripRecord> directDistance, List<PtTripRecord> trips) {
@@ -178,8 +179,9 @@ class CarDirectDistanceTest {
 		return NetworkUtils.createAndAddNode(network, Id.createNodeId(id), new Coord(x, y));
 	}
 
-	private void link(String id, Node from, Node to, double length) {
+	private Link link(String id, Node from, Node to, double length) {
 		Link link = NetworkUtils.createAndAddLink(network, Id.createLinkId(id), from, to, length, 10, 1000, 1);
 		link.setAllowedModes(Set.of(TransportMode.car));
+		return link;
 	}
 }

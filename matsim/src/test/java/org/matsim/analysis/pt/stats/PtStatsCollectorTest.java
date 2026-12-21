@@ -46,9 +46,6 @@ import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
-import org.matsim.vehicles.VehicleType;
-import org.matsim.vehicles.VehicleUtils;
-import org.matsim.vehicles.Vehicles;
 
 import java.util.List;
 import java.util.Set;
@@ -64,11 +61,9 @@ class PtStatsCollectorTest {
 	private static final Id<Vehicle> BUS = Id.createVehicleId("bus");
 	private static final Id<Vehicle> NEXT_BUS = Id.createVehicleId("next bus");
 	private static final Id<Person> DRIVER = Id.createPersonId("driver");
-	private static final int BUS_CAPACITY = 3;
 
 	private PtStatsCollector collector;
 	private Network network;
-	private Vehicles transitVehicles;
 
 	@BeforeEach
 	void setUp() {
@@ -82,22 +77,11 @@ class PtStatsCollectorTest {
 		NetworkUtils.createAndAddLink(network, STOP_B, n2, n3, 500, 10, 1000, 1);
 		NetworkUtils.createAndAddLink(network, WORK, n3, n0, 100, 10, 1000, 1);
 
-		transitVehicles = VehicleUtils.createVehiclesContainer();
-		VehicleType busType = VehicleUtils.createVehicleType(Id.create("bus", VehicleType.class));
-		busType.getCapacity().setSeats(2);
-		busType.getCapacity().setStandingRoom(BUS_CAPACITY - 2);
-		transitVehicles.addVehicleType(busType);
-		transitVehicles.addVehicle(VehicleUtils.createVehicle(BUS, busType));
-		transitVehicles.addVehicle(VehicleUtils.createVehicle(NEXT_BUS, busType));
-
-		this.network = network;
-		this.transitVehicles = transitVehicles;
 		collector = collectorWithFarePartners(Set.of(TransportMode.pt));
 	}
 
 	private PtStatsCollector collectorWithFarePartners(Set<String> farePartners) {
-		return new PtStatsCollector(network, transitVehicles, schedule(), new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt),
-			farePartners);
+		return new PtStatsCollector(network, schedule(), new DefaultAnalysisMainModeIdentifier(), Set.of(TransportMode.pt), farePartners);
 	}
 
 	/** Line "line" with route "line" stopping at facility "a" at 1000 (departure "d1") and 1600 (departure "d2"). */
@@ -244,7 +228,6 @@ class PtStatsCollectorTest {
 		assertThat(trip.legs()).containsExactly(new PtLegRecord(50, 160, 350, 1500));
 		assertThat(bus.passengerDistance_m()).isEqualTo(1500);
 		assertThat(bus.emptyDistance_m()).as("after the passenger alighted").isEqualTo(100);
-		assertThat(bus.seatDistance_m()).isEqualTo(1600 * BUS_CAPACITY);
 	}
 
 	@Test
@@ -316,36 +299,29 @@ class PtStatsCollectorTest {
 	}
 
 	@Test
-	void eventsWithoutTripInProgress_areSkippedAndCounted() {
+	void eventsWithoutTripInProgress_areSkipped() {
 		Id<Person> person = Id.createPersonId("lost");
 		startTransitDriver(0, "line");
 		process(
 			new BoardingDeniedEvent(10, person, BUS),
-			new BoardingDeniedEvent(20, person, BUS),
 			new PersonEntersVehicleEvent(30, person, BUS));
 
-		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.NO_TRIP_IN_PROGRESS)).isEqualTo(3);
-		assertThat(collector.getData().trips()).isEmpty();
+		PtStatsData data = collector.getData();
+		assertThat(data.trips()).isEmpty();
+		assertThat(data.vehicles().getFirst().passengerDistance_m()).isZero();
 	}
 
 	@Test
-	void leavingVehicleWithoutBeingInIt_isSkippedAndCounted() {
+	void leavingVehicleWithoutBeingInIt_isSkipped() {
 		Id<Person> passenger = Id.createPersonId("passenger");
 		startTransitDriver(0, "line");
 		process(
 			new PersonDepartureEvent(0, passenger, HOME, TransportMode.pt, TransportMode.pt),
-			new PersonLeavesVehicleEvent(10, passenger, BUS));
+			new PersonLeavesVehicleEvent(10, passenger, BUS),
+			new PersonArrivalEvent(20, passenger, WORK, TransportMode.pt),
+			new ActivityStartEvent(20, passenger, WORK, null, "work"));
 
-		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.LEFT_VEHICLE_NOT_IN_IT)).isEqualTo(1);
-		assertThat(collector.getData().trips()).isEmpty();
-	}
-
-	@Test
-	void anomalyCounts_resetWithTheIteration() {
-		process(new BoardingDeniedEvent(10, Id.createPersonId("lost"), BUS));
-		collector.reset(1);
-
-		assertThat(collector.anomalyCount(PtStatsCollector.Anomaly.NO_TRIP_IN_PROGRESS)).isZero();
+		assertThat(collector.getData().trips().getFirst().legs()).isEmpty();
 	}
 
 	@Test

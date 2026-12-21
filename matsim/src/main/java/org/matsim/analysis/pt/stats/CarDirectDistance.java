@@ -23,43 +23,33 @@ import jakarta.annotation.Nullable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
-import org.matsim.core.network.algorithms.NetworkCleaner;
-import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
 import org.matsim.core.population.routes.RouteUtils;
+import org.matsim.core.router.SingleModeNetworksCache;
 import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelTime;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SequencedSet;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ForkJoinPool;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
 
 /**
- * Distance of the fastest car path between two links, the PT counterpart of DRT's unshared ride distance. Paths are routed
- * at the start of the departure's travel time bin, once per distinct (from link, to link, bin).
+ * Distance of the fastest car path between two links, the PT counterpart of DRT's unshared ride distance (DRT routes it by
+ * travel time only, too). Paths are routed at the start of the departure's travel time bin, once per distinct
+ * (from link, to link, bin).
  * <p>
  * distance = Σ length of the path links + length of the destination link; 0 if origin and destination are the same link.
- * Routing uses the largest strongly connected part of the car network; links outside it are replaced by the link of that
- * part nearest to their end node.
- * <p>
- * Build one instance per run: it copies the car network once, and router factories cache their graph and landmarks per
- * network instance. Routing runs on {@code threads} worker threads, each with its own router.
+ * Routing runs on the car network of the car router ({@link SingleModeNetworksCache}), which the router's consistency check
+ * keeps strongly connected. Links not on it are replaced by the car link nearest to their end node.
  */
 public final class CarDirectDistance {
 
@@ -77,23 +67,18 @@ public final class CarDirectDistance {
 	}
 
 	/**
+	 * @param carNetwork  the car router's network, e.g. {@code singleModeNetworksCache.getOrCreateSingleModeNetwork(car)};
+	 *                    sharing the instance shares the router factory's cached graph and landmarks
 	 * @param timeBinSize the travel time calculator's bin size, so paths within one bin see the same travel times
 	 * @param threads     worker threads to route on, e.g. {@code global.numberOfThreads}; at least 1 is used
 	 */
-	public CarDirectDistance(Network network, LeastCostPathCalculatorFactory routerFactory, double timeBinSize, int threads) {
+	public CarDirectDistance(Network network, Network carNetwork, LeastCostPathCalculatorFactory routerFactory, double timeBinSize,
+							 int threads) {
 		this.network = network;
-		this.carNetwork = carNetwork(network);
+		this.carNetwork = carNetwork;
 		this.routerFactory = routerFactory;
 		this.timeBinSize = timeBinSize;
 		this.threads = Math.max(1, threads);
-	}
-
-	/** The largest strongly connected part of the car network, so that every pair of its links has a path. */
-	private static Network carNetwork(Network network) {
-		Network carNetwork = NetworkUtils.createNetwork();
-		new TransportModeNetworkFilter(network).filter(carNetwork, Set.of(TransportMode.car));
-		new NetworkCleaner().run(carNetwork);
-		return carNetwork;
 	}
 
 	/** What is missing to route the direct distance ("travel time" or "network"), or null if nothing. */
@@ -118,13 +103,13 @@ public final class CarDirectDistance {
 		if (missingInput(carTravelTime) != null) {
 			return trip -> Double.NaN;
 		}
-		SequencedSet<Key> keys = new LinkedHashSet<>();
+		Set<Key> keys = new LinkedHashSet<>();
 		for (PtTripRecord trip : trips) {
 			if (trip.completed()) {
 				keys.add(key(trip));
 			}
 		}
-		Map<Key, Double> distances = route(new ArrayList<>(keys), carTravelTime);
+		Map<Key, Double> distances = route(keys, carTravelTime);
 		return trip -> {
 			Double distance = distances.get(key(trip));
 			if (distance == null) {
@@ -139,51 +124,13 @@ public final class CarDirectDistance {
 		return new Key(carLink(trip.fromLinkId()), carLink(trip.toLinkId()), (int) (trip.departureTime() / timeBinSize));
 	}
 
-	/**
-	 * Routes all keys on {@link #threads} workers. Routers are not thread-safe, so each worker gets its own, created here on
-	 * the calling thread. Workers take the next unrouted key from a shared counter and write its distance to that key's own
-	 * array slot; the result does not depend on which worker routed a key.
-	 */
-	private Map<Key, Double> route(List<Key> keys, TravelTime travelTime) {
-		double[] distances = new double[keys.size()];
-		AtomicInteger next = new AtomicInteger();
-		int workers = Math.min(threads, Math.max(keys.size(), 1));
-		List<LeastCostPathCalculator> routers = new ArrayList<>(workers);
-		for (int i = 0; i < workers; i++) {
-			routers.add(routerFactory.createPathCalculator(carNetwork, new OnlyTimeDependentTravelDisutility(travelTime), travelTime));
-		}
-		try (ExecutorService executor = Executors.newFixedThreadPool(workers,
-			Thread.ofPlatform().name("pt-stats-direct-distance-", 0).daemon().factory())) {
-			List<Future<?>> futures = new ArrayList<>(workers);
-			for (LeastCostPathCalculator router : routers) {
-				futures.add(executor.submit(() -> {
-					for (int i = next.getAndIncrement(); i < keys.size(); i = next.getAndIncrement()) {
-						distances[i] = distance(router, keys.get(i));
-					}
-				}));
-			}
-			for (Future<?> future : futures) {
-				awaitWorker(future);
-			}
-		}
-		Map<Key, Double> byKey = new HashMap<>(keys.size() * 2);
-		for (int i = 0; i < keys.size(); i++) {
-			byKey.put(keys.get(i), distances[i]);
-		}
-		return byKey;
-	}
-
-	private static void awaitWorker(Future<?> future) {
-		try {
-			future.get();
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("Interrupted while routing the direct distances", e);
-		} catch (ExecutionException e) {
-			if (e.getCause() instanceof RuntimeException cause) {
-				throw cause;
-			}
-			throw new IllegalStateException("Routing the direct distances failed", e.getCause());
+	/** Routes all keys on {@link #threads} workers; routers are not thread-safe, so each worker thread creates its own. */
+	private Map<Key, Double> route(Set<Key> keys, TravelTime travelTime) {
+		ThreadLocal<LeastCostPathCalculator> routers = ThreadLocal.withInitial(
+			() -> routerFactory.createPathCalculator(carNetwork, new OnlyTimeDependentTravelDisutility(travelTime), travelTime));
+		try (ForkJoinPool pool = new ForkJoinPool(threads)) {
+			return pool.submit(() -> keys.parallelStream()
+				.collect(Collectors.toMap(key -> key, key -> distance(routers.get(), key)))).join();
 		}
 	}
 
@@ -193,7 +140,8 @@ public final class CarDirectDistance {
 		}
 		LeastCostPathCalculator.Path path = router.calcLeastCostPath(key.from(), key.to(), key.bin() * timeBinSize, null, null);
 		if (path == null) {
-			throw new IllegalStateException("No car path from link " + key.from().getId() + " to link " + key.to().getId());
+			throw new IllegalStateException("No car path from link " + key.from().getId() + " to link " + key.to().getId()
+				+ "; is routing.networkRouteConsistencyCheck disabled for a car network that is not strongly connected?");
 		}
 		return RouteUtils.calcDistance(path) + key.to().getLength();
 	}

@@ -66,14 +66,6 @@ public enum PtVehicleStats implements StatsColumn {
 	 * demand grows.
 	 */
 	L_DET("l_det"),
-	/** Σ over entered links of length × capacity (seats + standing room) [m]. */
-	TOTAL_SEAT_DISTANCE("totalSeatDistance"),
-	/**
-	 * totalPassengerDistanceTraveled / totalSeatDistance. The capacity counts seats plus standing room. Transit vehicle
-	 * capacities are usually not scaled to the population sample, so in a 10 % sample this (and seat distance relative to
-	 * passenger distance) reads about 1/sample of the real value; OpenBerlin 10 %: 0.01.
-	 */
-	LOAD_FACTOR("loadFactor"),
 	/**
 	 * Mean delay [s] of VehicleArrivesAtFacilityEvents against the schedule; undefined delays skipped. Signed: early and late
 	 * arrivals cancel out, so it is no punctuality measure; see the next three columns.

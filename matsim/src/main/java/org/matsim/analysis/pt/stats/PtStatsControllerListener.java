@@ -20,7 +20,6 @@
 package org.matsim.analysis.pt.stats;
 
 import com.google.inject.Inject;
-import jakarta.annotation.Nullable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.TransportMode;
@@ -29,12 +28,12 @@ import org.matsim.core.config.Config;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
+import org.matsim.core.router.SingleModeNetworksCache;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.pt.config.TransitConfigGroup;
 
 import java.util.Map;
-import java.util.function.Supplier;
 
 /** Appends one row per iteration to {@code pt_customer_stats.csv} and {@code pt_vehicle_stats.csv}. */
 final class PtStatsControllerListener implements IterationEndsListener {
@@ -43,14 +42,7 @@ final class PtStatsControllerListener implements IterationEndsListener {
 
 	private final PtStatsCollector collector;
 	private final TransitConfigGroup.PtStatsDirectDistance directDistanceIterations;
-	/** Builds the direct distance, copying the car network; called at most once per run. */
-	private final Supplier<CarDirectDistance> directDistanceFactory;
-	/**
-	 * Built in the first iteration that routes and reused, since the router factory caches its graph and landmarks per network
-	 * instance. With the default (last iteration only), the car-network copy is not held during the earlier iterations.
-	 */
-	@Nullable
-	private CarDirectDistance directDistance;
+	private final CarDirectDistance directDistance;
 	private final Map<String, TravelTime> travelTimes;
 	/** Without {@code vspExperimental.isGeneratingBoardingDeniedEvent} no denial is ever seen, so the columns are NaN, not 0. */
 	private final boolean deniedBoardingEvents;
@@ -60,11 +52,12 @@ final class PtStatsControllerListener implements IterationEndsListener {
 	private boolean warnedMissingInput;
 
 	@Inject
-	PtStatsControllerListener(PtStatsCollector collector, Network network, Map<String, TravelTime> travelTimes,
-							  LeastCostPathCalculatorFactory routerFactory, Config config, OutputDirectoryHierarchy controllerIO) {
+	PtStatsControllerListener(PtStatsCollector collector, Network network, SingleModeNetworksCache networks,
+							  Map<String, TravelTime> travelTimes, LeastCostPathCalculatorFactory routerFactory, Config config,
+							  OutputDirectoryHierarchy controllerIO) {
 		this.collector = collector;
 		this.directDistanceIterations = config.transit().getPtStatsDirectDistance();
-		this.directDistanceFactory = () -> new CarDirectDistance(network, routerFactory,
+		this.directDistance = new CarDirectDistance(network, networks.getOrCreateSingleModeNetwork(TransportMode.car), routerFactory,
 			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads());
 		this.travelTimes = travelTimes;
 		this.deniedBoardingEvents = config.vspExperimental().isGeneratingBoardingDeniedEvents();
@@ -82,9 +75,6 @@ final class PtStatsControllerListener implements IterationEndsListener {
 		long start = System.nanoTime();
 		TravelTime carTravelTime = travelTimes.get(TransportMode.car);
 		boolean routes = directDistanceIterations.routes(event.isLastIteration());
-		if (routes && directDistance == null) {
-			directDistance = directDistanceFactory.get();
-		}
 		// not routing by config is by design and not warned about; only missing input of a requested direct distance is
 		String missingInput = routes ? directDistance.missingInput(carTravelTime) : null;
 		if (missingInput != null && !warnedMissingInput) {

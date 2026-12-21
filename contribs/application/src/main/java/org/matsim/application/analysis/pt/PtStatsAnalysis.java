@@ -35,6 +35,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.core.router.DefaultAnalysisMainModeIdentifier;
+import org.matsim.core.router.SingleModeNetworksCache;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
@@ -82,11 +83,11 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 
 	@Override
 	public Integer call() throws Exception {
-		Config config = PublicTransitAnalysis.prepareConfig(input.getRunDirectory());		Scenario scenario = ScenarioUtils.loadScenario(config);
+		Config config = PublicTransitAnalysis.prepareConfig(input.getRunDirectory());
+		Scenario scenario = ScenarioUtils.loadScenario(config);
 
-		PtStatsCollector collector = new PtStatsCollector(scenario.getNetwork(), scenario.getTransitVehicles(),
-			scenario.getTransitSchedule(), new DefaultAnalysisMainModeIdentifier(), config.transit().getTransitModes(),
-			config.transit().getFarePartners());
+		PtStatsCollector collector = new PtStatsCollector(scenario.getNetwork(), scenario.getTransitSchedule(),
+			new DefaultAnalysisMainModeIdentifier(), config.transit().getTransitModes(), config.transit().getFarePartners());
 		// car travel times are only used by the direct distance, so car events are not processed without it
 		TravelTimeCalculator carTravelTimes = directDistance
 			? TravelTimeCalculator.createAsBoundForMode(scenario.getNetwork(), config.travelTimeCalculator(), TransportMode.car)
@@ -102,8 +103,10 @@ public class PtStatsAnalysis implements MATSimAppCommand {
 		eventsManager.finishProcessing();
 
 		CarDirectDistance carDirectDistance = directDistance
-			? new CarDirectDistance(scenario.getNetwork(), new SpeedyALTFactory(config.global(), config.routing()),
-			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads())
+			? new CarDirectDistance(scenario.getNetwork(),
+			new SingleModeNetworksCache(scenario.getNetwork(), config.network()).getOrCreateSingleModeNetwork(TransportMode.car),
+			new SpeedyALTFactory(config.global(), config.routing()), config.travelTimeCalculator().getTraveltimeBinSize(),
+			config.global().getNumberOfThreads())
 			: null;
 		PtStatsSummaries.Rows rows = PtStatsSummaries.summarize(collector.getData(), carDirectDistance,
 			carTravelTimes == null ? null : carTravelTimes.getLinkTravelTimes(),
