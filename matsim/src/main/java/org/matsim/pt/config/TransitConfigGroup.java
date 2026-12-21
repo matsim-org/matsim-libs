@@ -50,6 +50,9 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 
 	private static final String INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE = "insistingOnUsingDeprecatedAttributeFiles" ;
 	private static final String USING_TRANSIT_IN_MOBSIM = "usingTransitInMobsim" ;
+	private static final String WRITE_PT_STATS = "writePtStats";
+	private static final String FARE_PARTNERS = "farePartners";
+	private static final String PT_STATS_DIRECT_DISTANCE = "ptStatsDirectDistance";
 
 	public enum TransitRoutingAlgorithmType {@Deprecated DijkstraBased, SwissRailRaptor}
 
@@ -111,7 +114,16 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		comments.put(TRANSIT_STOPS_ATTRIBUTES, "Optional input file containing additional attributes for transit stop facilities, stored as ObjectAttributes.");
 		comments.put(USE_TRANSIT, "Set this parameter to true if transit should be simulated, false if not.");
 		comments.put(ROUTINGALGORITHM_TYPE, "The type of transit routing algorithm used, may have the values: " + Arrays.toString(TransitRoutingAlgorithmType.values()));
+		comments.put(WRITE_PT_STATS, "If true (default) and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
+				"get one row per iteration, the counterparts of the DRT stats files.");
+		comments.put(PT_STATS_DIRECT_DISTANCE, "In which iterations the pt stats route the fastest car path of every pt trip, one per " +
+				"distinct (from link, to link, travel time bin), on global.numberOfThreads threads, for directDistance_m_mean and l_det. " +
+				"This dominates the cost of the pt stats on large scenarios; in other iterations both columns are NaN. Values: " +
+				Arrays.toString(PtStatsDirectDistance.values()) + "; default lastIteration.");
 
+		comments.put(FARE_PARTNERS, "Comma-separated transaction partners of the PersonMoneyEvents that the pt stats count as fare, " +
+				"refunds included (fare = -sum of amounts). Empty (default) means the transit modes. A fare module that charges under its own " +
+				"partner but refunds under 'pt' needs both, e.g. 'Deutschlandtarif,pt'.");
 		comments.put( SCHEDULE_CRS , "The Coordinates Reference System in which the coordinates are expressed in the input file." +
 				" At import, the coordinates will be converted to the coordinate system defined in \"global\", and will" +
 				"be converted back at export. If not specified, no conversion happens." );
@@ -226,6 +238,52 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 	@StringGetter( USING_TRANSIT_IN_MOBSIM )
 	public final boolean isUsingTransitInMobsim(){
 		return usingTransitInMobsim ;
+	}
+
+	private boolean writePtStats = true;
+	@StringSetter( WRITE_PT_STATS )
+	public final void setWritePtStats( boolean val ) {
+		writePtStats = val;
+	}
+	@StringGetter( WRITE_PT_STATS )
+	public final boolean isWritePtStats() {
+		return writePtStats;
+	}
+
+	/** In which iterations the pt stats route the direct distance. */
+	public enum PtStatsDirectDistance {
+		never, lastIteration, everyIteration;
+
+		public boolean routes(boolean isLastIteration) {
+			return this == everyIteration || this == lastIteration && isLastIteration;
+		}
+	}
+
+	private PtStatsDirectDistance ptStatsDirectDistance = PtStatsDirectDistance.lastIteration;
+	@StringSetter( PT_STATS_DIRECT_DISTANCE )
+	public final void setPtStatsDirectDistance( PtStatsDirectDistance val ) {
+		ptStatsDirectDistance = val;
+	}
+	@StringGetter( PT_STATS_DIRECT_DISTANCE )
+	public final PtStatsDirectDistance getPtStatsDirectDistance() {
+		return ptStatsDirectDistance;
+	}
+
+	private Set<String> farePartners = Set.of();
+	@StringSetter( FARE_PARTNERS )
+	private void setFarePartnersString( final String value ) {
+		this.farePartners = Collections.unmodifiableSet(CollectionUtils.stringToSet(value));
+	}
+	@StringGetter( FARE_PARTNERS )
+	private String getFarePartnersString() {
+		return String.join(",", this.farePartners);
+	}
+	public void setFarePartners( final Set<String> partners ) {
+		this.farePartners = Collections.unmodifiableSet(new LinkedHashSet<>(partners));
+	}
+	/** The transaction partners whose money events count as pt fare in the pt stats; the transit modes if none is configured. */
+	public Set<String> getFarePartners() {
+		return farePartners.isEmpty() ? transitModes : farePartners;
 	}
 
 	@StringSetter(INSISTING_ON_USING_DEPRECATED_ATTRIBUTE_FILE)
