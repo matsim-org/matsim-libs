@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
@@ -47,6 +48,7 @@ import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.api.core.v01.events.VehicleEntersTrafficEvent;
 import org.matsim.api.core.v01.events.VehicleLeavesTrafficEvent;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -66,8 +68,12 @@ import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.core.config.groups.ScoringConfigGroup;
 import org.matsim.dsim.DSimConfigGroup;
 import org.matsim.dsim.NetworkDecomposition;
+import org.matsim.core.population.routes.NetworkRoute;
+import org.matsim.core.population.routes.RouteUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.DisabledOnGitHubWindowsCI;
 import org.matsim.testcases.MatsimTestUtils;
@@ -745,6 +751,50 @@ public class SBBTransitEngineTest {
 		assertEqualEvent(PersonLeavesVehicleEvent.class, 30720, allEvents.get(20));  // driver
 		assertEqualEvent(PersonArrivalEvent.class, 30720, allEvents.get(21));  // driver
 
+	}
+
+	/**
+	 * Chained departures of deterministic services must start on the partition where the arriving departure reaches its last stop, as passengers
+	 * can't be relocated across partitions.
+	 */
+	@Test
+	void testChainedDepartureAcrossPartitionsIsRejected() {
+		TestFixture f = new TestFixture();
+		TransitScheduleFactory sf = f.scenario.getTransitSchedule().getFactory();
+
+		// route1 ends at stop E on link 4, the chained route starts on link 1
+		NetworkRoute networkRoute = RouteUtils.createLinkNetworkRouteImpl(Id.createLinkId(1), List.of(), Id.createLinkId(2));
+		TransitRoute chainedRoute = sf.createTransitRoute(Id.create("A2C", TransitRoute.class), networkRoute, List.of(
+			sf.createTransitRouteStopBuilder(f.stopA).departureOffset(0.).build(),
+			sf.createTransitRouteStopBuilder(f.stopC).arrivalOffset(300.).build()), "train");
+		Departure chainedDeparture = sf.createDeparture(Id.create(2, Departure.class), 31000.);
+		chainedDeparture.setVehicleId(Id.createVehicleId("train1"));
+		chainedRoute.addDeparture(chainedDeparture);
+		f.line1.addRoute(chainedRoute);
+		f.route1.getDepartures().get(Id.create(1, Departure.class)).setChainedDepartures(List.of(
+			sf.createChainedDeparture(f.line1.getId(), chainedRoute.getId(), chainedDeparture.getId())));
+
+		// the engine simulates the partition containing links 3 and 4
+		Set<Id<Link>> localLinks = Set.of(Id.createLinkId(3), Id.createLinkId(4));
+		NoopMessageCollector partitionTransfer = new NoopMessageCollector() {
+			@Override
+			public boolean isLocal(Id<Link> linkId) {
+				return localLinks.contains(linkId);
+			}
+
+			@Override
+			public int getPartitionIndex(Id<Link> linkId) {
+				return localLinks.contains(linkId) ? 1 : 0;
+			}
+		};
+
+		EventsManager eventsManager = EventsUtils.createEventsManager(f.config);
+		var trEngine = new SBBTransitEngine(null, f.sbbConfig, f.config.transit(), partitionTransfer, new TransitStopAgentTracker(eventsManager),
+			f.scenario, eventsManager, TimeInterpretation.create(f.config), new SBBTransitDriverAgentFactory(f.sbbConfig),
+			new SimpleTransitStopHandlerFactory());
+
+		var e = Assertions.assertThrows(IllegalStateException.class, () -> trEngine.createAgentsAndVehicles(null, null));
+		Assertions.assertTrue(e.getMessage().contains("Chained departures across partitions are not supported"), e.getMessage());
 	}
 
 	/**

@@ -79,6 +79,13 @@ public class PersonContinuesInVehicleEvent extends Event implements HasPersonId,
 		return this.vehicleId;
 	}
 
+	/**
+	 * The vehicle the person was in before continuing in {@link #getVehicleId()}.
+	 */
+	public Id<Vehicle> getFromVehicleId() {
+		return this.fromVehicleId;
+	}
+
 	public Id<TransitStopFacility> getStopFacilityId() {
 		return stopFacilityId;
 	}

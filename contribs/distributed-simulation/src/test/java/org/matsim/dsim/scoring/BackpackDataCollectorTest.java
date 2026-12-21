@@ -268,6 +268,127 @@ class BackpackDataCollectorTest {
 		assertEquals(stop2.getId(), route.getEgressStopId());
 	}
 
+	/**
+	 * A passenger continues from bus1 into bus2 because of a chained departure and leaves the partition while sitting in bus2. Events of bus1
+	 * after the continue event must not reach the passenger, while events of bus2 must reach the passenger, also after the partition transfer.
+	 */
+	@Test
+	void testPtTripWithChainedDeparture() {
+
+		var pop = PopulationUtils.createPopulation(ConfigUtils.createConfig());
+		var pId = Id.createPersonId("p1");
+		pop.addPerson(pop.getFactory().createPerson(pId));
+
+		var bus1 = Id.createVehicleId("bus1");
+		var bus2 = Id.createVehicleId("bus2");
+		var link1 = Id.createLinkId("l1");
+		var link2 = Id.createLinkId("l2");
+		var link3 = Id.createLinkId("l3");
+
+		var distAgent = mock(DistributedMobsimAgent.class);
+		when(distAgent.getId()).thenReturn(pId);
+
+		var scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		var network = scenario.getNetwork();
+		var node1 = network.getFactory().createNode(Id.createNodeId("n1"), new Coord(0, 0));
+		var node2 = network.getFactory().createNode(Id.createNodeId("n2"), new Coord(1000, 0));
+		var node3 = network.getFactory().createNode(Id.createNodeId("n3"), new Coord(2000, 0));
+		var node4 = network.getFactory().createNode(Id.createNodeId("n4"), new Coord(3000, 0));
+		network.addNode(node1);
+		network.addNode(node2);
+		network.addNode(node3);
+		network.addNode(node4);
+		network.addLink(network.getFactory().createLink(link1, node1, node2));
+		network.addLink(network.getFactory().createLink(link2, node2, node3));
+		network.addLink(network.getFactory().createLink(link3, node3, node4));
+
+		var schedule = scenario.getTransitSchedule();
+		var stop1 = schedule.getFactory().createTransitStopFacility(Id.create("s1", TransitStopFacility.class), new Coord(0, 0), false);
+		stop1.setLinkId(link1);
+		var stop2 = schedule.getFactory().createTransitStopFacility(Id.create("s2", TransitStopFacility.class), new Coord(1000, 0), false);
+		stop2.setLinkId(link2);
+		var stop3 = schedule.getFactory().createTransitStopFacility(Id.create("s3", TransitStopFacility.class), new Coord(2000, 0), false);
+		stop3.setLinkId(link3);
+		schedule.addStopFacility(stop1);
+		schedule.addStopFacility(stop2);
+		schedule.addStopFacility(stop3);
+
+		var line1 = schedule.getFactory().createTransitLine(Id.create("line1", TransitLine.class));
+		var route1 = schedule.getFactory().createTransitRoute(Id.create("route1", TransitRoute.class),
+			RouteUtils.createNetworkRoute(List.of(link1, link2)), List.of(), "bus");
+		line1.addRoute(route1);
+		schedule.addTransitLine(line1);
+		var line2 = schedule.getFactory().createTransitLine(Id.create("line2", TransitLine.class));
+		var route2 = schedule.getFactory().createTransitRoute(Id.create("route2", TransitRoute.class),
+			RouteUtils.createNetworkRoute(List.of(link2, link3)), List.of(), "bus");
+		line2.addRoute(route2);
+		schedule.addTransitLine(line2);
+
+		var messaging = mock(PartitionTransfer.class);
+		var fbc = mock(FinishedBackpackCollector.class);
+		Map<String, BackpackRouteProvider> providers = new HashMap<>();
+		providers.put(TransportMode.pt, new BackpackTransitRouteProvider(network, schedule));
+		var collector = new BackpackDataCollector(messaging, network, pop, fbc, providers);
+
+		collector.handleEvent(new TransitDriverStartsEvent(0., Id.createPersonId("driver1"), bus1, line1.getId(), route1.getId(),
+			Id.create("dep1", Departure.class)));
+		collector.handleEvent(new TransitDriverStartsEvent(0., Id.createPersonId("driver2"), bus2, line2.getId(), route2.getId(),
+			Id.create("dep2", Departure.class)));
+
+		insert(collector, distAgent, link1);
+		collector.handleEvent(new ActivityEndEvent(100., pId, link1, null, "home", new Coord(0, 0)));
+		collector.handleEvent(new PersonDepartureEvent(100., pId, link1, "pt", "pt"));
+
+		// first part in bus1
+		collector.handleEvent(new VehicleArrivesAtFacilityEvent(105., bus1, stop1.getId(), 0.));
+		collector.handleEvent(new PersonEntersPtVehicleEvent(110., pId, bus1, line1.getId(), route1.getId()));
+		collector.handleEvent(new VehicleDepartsAtFacilityEvent(115., bus1, stop1.getId(), 0.));
+		collector.handleEvent(new LinkLeaveEvent(120., bus1, link1));
+		collector.handleEvent(new LinkEnterEvent(120., bus1, link2));
+		collector.handleEvent(new VehicleArrivesAtFacilityEvent(130., bus1, stop2.getId(), 0.));
+
+		// chained departure: the passenger continues in bus2
+		collector.handleEvent(new PersonContinuesInVehicleEvent(140., pId, bus1, bus2, stop2.getId(), line2.getId(), route2.getId()));
+
+		// the passenger leaves the partition while sitting in bus2 and arrives on another partition
+		collector.onAgentLeavesPartition(distAgent, 1);
+		var msgCaptor = ArgumentCaptor.forClass(Backpack.Msg.class);
+		verify(messaging).collect(msgCaptor.capture(), eq(1));
+		collector.getMessageHandlers().get(Backpack.Msg.class).handle(List.of(msgCaptor.getValue()), 140.);
+
+		// second part in bus2
+		collector.handleEvent(new VehicleDepartsAtFacilityEvent(145., bus2, stop2.getId(), 0.));
+		collector.handleEvent(new LinkLeaveEvent(150., bus2, link2));
+		collector.handleEvent(new LinkEnterEvent(150., bus2, link3));
+		collector.handleEvent(new VehicleArrivesAtFacilityEvent(160., bus2, stop3.getId(), 0.));
+		// bus1 is not relevant for the passenger anymore. This would override the egress stop otherwise.
+		collector.handleEvent(new VehicleArrivesAtFacilityEvent(161., bus1, stop1.getId(), 0.));
+		collector.handleEvent(new PersonLeavesPtVehicleEvent(165., pId, bus2, line2.getId(), route2.getId()));
+		collector.handleEvent(new PersonArrivalEvent(165., pId, link3, "pt"));
+		collector.handleEvent(new ActivityStartEvent(165., pId, link3, null, "work", new Coord(2000, 0)));
+		collector.afterMobsim();
+
+		var backPackCaptor = ArgumentCaptor.forClass(FinishedBackpack.class);
+		verify(fbc).addBackpack(backPackCaptor.capture());
+		var leg = (Leg) backPackCaptor.getValue().experiencedPlan().getPlanElements().get(1);
+		assertEquals(100., leg.getDepartureTime().seconds(), 1e-9);
+		assertEquals(65., leg.getTravelTime().seconds(), 1e-9);
+
+		var route = (TransitPassengerRoute) leg.getRoute();
+		assertEquals(line1.getId(), route.getLineId());
+		assertEquals(route1.getId(), route.getRouteId());
+		assertEquals(stop1.getId(), route.getAccessStopId());
+		assertEquals(stop3.getId(), route.getEgressStopId());
+
+		var chainedRoute = route.getChainedRoute();
+		assertNotNull(chainedRoute);
+		assertEquals(line2.getId(), chainedRoute.getLineId());
+		assertEquals(route2.getId(), chainedRoute.getRouteId());
+		assertEquals(stop2.getId(), chainedRoute.getAccessStopId());
+		assertEquals(stop3.getId(), chainedRoute.getEgressStopId());
+		assertNull(chainedRoute.getChainedRoute());
+	}
+
 	@Test
 	void testCarTripThreeLinks() {
 

@@ -223,6 +223,10 @@ class PassengerAccessEgressImpl implements PassengerAccessEgress {
 
 			// The next vehicle is waiting for its activity to end so that it can start departing
 			var nextVehicle = internalInterface.getMobsim().getVehicles().get(newVehicle);
+			if (nextVehicle == null) {
+				throw new IllegalStateException("Vehicle " + newVehicle + " of chained departure " + chain.getChainedDepartureId() +
+					" could not be found in the mobsim, while handling the end of departure " + vehicle.getDeparture().getId() + ".");
+			}
 			// The code I found below assumes that we have a transit driver. This means we can also assume that we have a TransitVehicle. janek feb' 26
 			assert nextVehicle instanceof TransitVehicle : "Expected TransitVehicle, but got " + nextVehicle.getClass().getSimpleName();
 			var nextTransitVehicle = (TransitVehicle) nextVehicle;

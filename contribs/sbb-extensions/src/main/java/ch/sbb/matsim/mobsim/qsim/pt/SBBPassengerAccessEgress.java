@@ -174,11 +174,15 @@ public class SBBPassengerAccessEgress implements PassengerAccessEgress {
 
 			Id<Person> newDriver = Id.createPersonId("pt_" + SBBTransitEngine.createId(line, route, departure));
 			Id<Vehicle> newVehicle = departure.getVehicleId();
-			boolean sameVehicle = newVehicle.equals(driver.getVehicle().getId());
 
 			// SAFETY: We expect a TransitDriverAgent, as the SBBTransitQSimEngine which is part of this package has registered an agent with
 			//         the 'newDriver' id.
 			var nextDriver = (TransitDriverAgent) internalInterface.getMobsim().getAgents().get(newDriver);
+			if (nextDriver == null) {
+				throw new IllegalStateException("Driver " + newDriver + " of chained departure " + chain.getChainedDepartureId() +
+					" could not be found in the mobsim, while handling the end of departure " + driver.getDeparture().getId() +
+					". In a distributed simulation, the chained departure must start on the partition where the arriving departure ends.");
+			}
 
 			Iterator<PTPassengerAgent> it = passengers.iterator();
 
@@ -194,11 +198,10 @@ public class SBBPassengerAccessEgress implements PassengerAccessEgress {
 					driver.getVehicle().getId(), newVehicle, route.getStops().getFirst().getStopFacility().getId(),
 					nextDriver.getTransitLine().getId(), nextDriver.getTransitRoute().getId()));
 
-				// Chains can be defined on the same vehicle, only need to move the passenger if vehicle is different
-				if (!sameVehicle) {
-					nextDriver.getVehicle().addPassenger(passenger);
-					passenger.setVehicle(nextDriver.getVehicle());
-				}
+				// Passengers were removed from the arriving vehicle in handlePassengerRelocating. Each departure has its own vehicle instance, even
+				// if the chained departure uses the same vehicle id, so the passengers always have to be added to the vehicle of the next driver.
+				nextDriver.getVehicle().addPassenger(passenger);
+				passenger.setVehicle(nextDriver.getVehicle());
 
 				it.remove();
 			}

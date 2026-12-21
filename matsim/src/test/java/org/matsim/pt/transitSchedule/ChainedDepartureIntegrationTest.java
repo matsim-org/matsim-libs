@@ -41,7 +41,7 @@ public class ChainedDepartureIntegrationTest {
 	@RegisterExtension
 	MatsimTestUtils utils = new MatsimTestUtils();
 
-	private Scenario createScenario() throws MalformedURLException {
+	private Scenario createScenario(Consumer<Config> configAdjuster) throws MalformedURLException {
 		Config config = ConfigUtils.createConfig();
 		config.setContext(new File("test/input/ch/sbb/matsim/routing/pt/raptor/").toURI().toURL());
 
@@ -60,12 +60,19 @@ public class ChainedDepartureIntegrationTest {
 		config.scoring().addDefaultActivityParams(new ScoringConfigGroup.ActivityParams("home").setTypicalDuration(8 * 3600));
 		config.scoring().addDefaultActivityParams(new ScoringConfigGroup.ActivityParams("work").setTypicalDuration(8 * 3600));
 
+		configAdjuster.accept(config);
+
 		return ScenarioUtils.loadScenario(config);
 	}
 
 	private List<Event> runScenario(Consumer<Scenario> f) throws MalformedURLException {
+		return runScenario(_ -> {
+		}, f);
+	}
 
-		Scenario scenario = createScenario();
+	private List<Event> runScenario(Consumer<Config> configAdjuster, Consumer<Scenario> f) throws MalformedURLException {
+
+		Scenario scenario = createScenario(configAdjuster);
 
 		if (f != null) {
 			f.accept(scenario);
@@ -131,6 +138,51 @@ public class ChainedDepartureIntegrationTest {
 		);
 
 		// Same arrival times as without chains, but different events
+		assertContinuesInVehicleEvents(events);
+		assertThat(events)
+			.contains(p1)
+			.contains(p2);
+	}
+
+	@Test
+	void withChainedDeparturesDSim() throws Exception {
+
+		List<Event> events = runScenario(config -> useDSim(config, 1), _ -> {
+		});
+
+		// Chained departures produce the same events as in the QSim. Arrival times at home differ slightly, because DSim pt timing
+		// already differs from the QSim before the first chained departure.
+		assertContinuesInVehicleEvents(events);
+		assertArrivedAtHome(events);
+	}
+
+	@Test
+	void withChainedDeparturesDSimMultiplePartitions() throws Exception {
+
+		List<Event> events = runScenario(config -> useDSim(config, 4), _ -> {
+		});
+
+		assertContinuesInVehicleEvents(events);
+		assertArrivedAtHome(events);
+	}
+
+	private static void assertArrivedAtHome(List<Event> events) {
+		assertThat(events)
+			.filteredOn(ActivityStartEvent.class::isInstance)
+			.map(ActivityStartEvent.class::cast)
+			.filteredOn(e -> e.getActType().equals("home"))
+			.extracting(ActivityStartEvent::getPersonId)
+			.contains(Id.createPersonId("person1"), Id.createPersonId("person2"));
+	}
+
+	private static void useDSim(Config config, int threads) {
+		config.controller().setMobsim(ControllerConfigGroup.MobsimType.dsim.name());
+		config.dsim().setThreads(threads);
+		config.dsim().setStartTime(0);
+		config.dsim().setEndTime(config.qsim().getEndTime().seconds());
+	}
+
+	private static void assertContinuesInVehicleEvents(List<Event> events) {
 		assertThat(events)
 			.contains(new PersonContinuesInVehicleEvent(
 				32581, Id.createPersonId("person1"),
@@ -145,10 +197,7 @@ public class ChainedDepartureIntegrationTest {
 				Id.create("f74", TransitStopFacility.class),
 				Id.create("l120", TransitLine.class),
 				Id.create("r128", TransitRoute.class)
-			))
-			.contains(p1)
-			.contains(p2);
-
+			));
 	}
 
 	@Test

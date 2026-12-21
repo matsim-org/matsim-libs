@@ -6,6 +6,7 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.api.core.v01.events.VehicleEntersTrafficEvent;
 import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.NetworkPartition;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.mobsim.dsim.DistributedDepartureHandler;
 import org.matsim.core.mobsim.dsim.DistributedMobsimEngine;
@@ -18,6 +19,9 @@ import org.matsim.dsim.simulation.net.DefaultWait2Link;
 import org.matsim.dsim.simulation.net.SimLink;
 import org.matsim.dsim.simulation.net.SimNetwork;
 import org.matsim.dsim.simulation.net.Wait2Link;
+import org.matsim.pt.transitSchedule.api.ChainedDeparture;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
@@ -27,6 +31,7 @@ import java.util.stream.Stream;
 public class DistributedPtEngine implements DistributedMobsimEngine, DistributedDepartureHandler, Wait2Link {
 
 	private final Scenario scenario;
+	private final NetworkPartition partition;
 	private final SimNetwork simNetwork;
 	private final TransitQSimEngine transitQSimEngine;
 	private final Map<Id<Link>, Queue<VehicleAtStop>> activeStops = new HashMap<>();
@@ -37,8 +42,10 @@ public class DistributedPtEngine implements DistributedMobsimEngine, Distributed
 	private double now;
 
 	@Inject
-	public DistributedPtEngine(Scenario scenario, SimNetwork simNetwork, TransitQSimEngine transitQSimEngine, EventsManager em) {
+	public DistributedPtEngine(Scenario scenario, NetworkPartition partition, SimNetwork simNetwork, TransitQSimEngine transitQSimEngine,
+							   EventsManager em) {
 		this.scenario = scenario;
+		this.partition = partition;
 		this.simNetwork = simNetwork;
 		this.transitQSimEngine = transitQSimEngine;
 		this.vehicleWait2Link = new DefaultWait2Link(em);
@@ -59,7 +66,55 @@ public class DistributedPtEngine implements DistributedMobsimEngine, Distributed
 			.filter(link -> link instanceof SimLink.LocalLink || link instanceof SimLink.SplitInLink)
 			.forEach(link -> link.addLeaveHandler(this::onLeaveQueue));
 
+		checkChainedDeparturesArePartitionLocal();
+
 		transitQSimEngine.beforeMobsim();
+	}
+
+	/**
+	 * When a transit route ends, passengers are handed over to the vehicles of the chained departures, and these vehicles are notified that
+	 * they may depart. This requires the vehicles of the chained departures to be on the same partition as the end of the arriving route.
+	 * Handing over passengers across partitions is not supported, so we fail early instead of during the simulation.
+	 * This should not tyicially occur.
+	 */
+	private void checkChainedDeparturesArePartitionLocal() {
+		var lines = scenario.getTransitSchedule().getTransitLines();
+		for (TransitLine line : lines.values()) {
+			for (TransitRoute route : line.getRoutes().values()) {
+				for (Departure departure : route.getDepartures().values()) {
+					// only touch route data if there are chained departures, so that schedules without chains are not affected by this check
+					if (departure.getChainedDepartures().isEmpty()) {
+						continue;
+					}
+					Id<Link> endLinkId = route.getRoute().getEndLinkId();
+					// only check routes ending on this partition, as only these hand over passengers on this partition
+					if (!partition.containsLink(endLinkId)) {
+						continue;
+					}
+					for (ChainedDeparture chain : departure.getChainedDepartures()) {
+						TransitRoute chainedRoute = lines.get(chain.getChainedTransitLineId()).getRoutes().get(chain.getChainedRouteId());
+						Departure chainedDeparture = chainedRoute.getDepartures().get(chain.getChainedDepartureId());
+
+						// the vehicle continues on its own, which works across partitions
+						if (Objects.equals(departure.getVehicleId(), chainedDeparture.getVehicleId())) {
+							continue;
+						}
+
+						Id<Link> startLinkId = chainedRoute.getRoute().getStartLinkId();
+						if (!partition.containsLink(startLinkId)) {
+							throw new IllegalStateException(("Departure %s of route %s (line %s) ends on link %s, which is on partition %d. Its chained " +
+								"departure %s of route %s (line %s) starts on link %s, which is on partition %d. Chained departures with different " +
+								"vehicles across partitions are not supported by the DSim. Use fewer partitions or provide a network partitioning " +
+								"(config:dsim.partitioning=none) which puts both links on the same partition.").formatted(
+								departure.getId(), route.getId(), line.getId(), endLinkId, partition.getIndex(),
+								chainedDeparture.getId(), chainedRoute.getId(), chain.getChainedTransitLineId(), startLinkId,
+								scenario.getNetwork().getPartitioning().getPartition(startLinkId)
+							));
+						}
+					}
+				}
+			}
+		}
 	}
 
 	@Override

@@ -74,6 +74,16 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 	 * This map does not contain the full set of agents in the simulation.
 	 */
 	private final IdMap<Person, MobsimAgent> agents = new IdMap<>(Person.class);
+	/**
+	 * Agents which are currently located on this partition. Agents moving to another partition are re-created from messages, which is why
+	 * this map only contains the instances local to this partition. This is a HashMap instead of an IdMap, because an IdMap would allocate
+	 * an array for all person ids on each partition.
+	 */
+	private final Map<Id<Person>, MobsimAgent> partitionAgents = new HashMap<>();
+	/**
+	 * Vehicles which are currently located on this partition. See {@link #partitionAgents}.
+	 */
+	private final Map<Id<Vehicle>, MobsimVehicle> partitionVehicles = new HashMap<>();
 
 	@Inject
 	SimProcess(Scenario scenario, NetworkPartition partition, PartitionTransfer messaging, AgentSourcesContainer asc, DistributedEventsManager em,
@@ -255,6 +265,7 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 
 	@Override
 	public void notifyAgentEntersPartition(DistributedMobsimAgent agent) {
+		partitionAgents.put(agent.getId(), agent);
 		for (var handler : notifyAgentPartitionTransfers) {
 			handler.onAgentEntersPartition(agent);
 		}
@@ -262,6 +273,7 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 
 	@Override
 	public void notifyAgentLeavesPartition(DistributedMobsimAgent agent, int toPartition) {
+		partitionAgents.remove(agent.getId());
 		for (var handler : notifyAgentPartitionTransfers) {
 			handler.onAgentLeavesPartition(agent, toPartition);
 		}
@@ -269,6 +281,7 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 
 	@Override
 	public void notifyVehicleEntersPartition(DistributedMobsimVehicle vehicle) {
+		partitionVehicles.put(vehicle.getId(), vehicle);
 		for (var handler : notifyVehiclePartitionTransfers) {
 			handler.onVehicleEntersPartition(vehicle);
 		}
@@ -276,6 +289,7 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 
 	@Override
 	public void notifyVehicleLeavesPartition(DistributedMobsimVehicle vehicle, int toPartition) {
+		partitionVehicles.remove(vehicle.getId());
 		for (var handler : notifyVehiclePartitionTransfers) {
 			handler.onVehicleLeavesPartition(vehicle, toPartition);
 		}
@@ -297,10 +311,15 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 	@Override
 	public void addParkedVehicle(MobsimVehicle veh, Id<Link> startLinkId) {
 		networkTrafficEngine.addParkedVehicle(veh, startLinkId);
+		// agent sources may add vehicles for links of all partitions. Only keep track of the ones located on this partition.
+		if (partition.containsLink(startLinkId)) {
+			partitionVehicles.put(veh.getId(), veh);
+		}
 	}
 
 	@Override
 	public void insertAgentIntoMobsim(MobsimAgent agent) {
+		partitionAgents.put(agent.getId(), agent);
 		// notify before arranging the state, as arranging may already emit events, e.g. a stuck event for aborting agents.
 		if (agent instanceof DistributedMobsimAgent dma) {
 			for (var handler : notifyAgentInsertions) {
@@ -345,17 +364,21 @@ public class SimProcess implements Steppable, LP, SimStepMessageProcessor, Netsi
 		throw new UnsupportedOperationException();
 	}
 
+	/**
+	 * Unlike the QSim, this only returns the agents currently located on this partition.
+	 */
 	@Override
 	public Map<Id<Person>, MobsimAgent> getAgents() {
-		// TODO: Few engines might need this, but did not occurred yet
-		throw new UnsupportedOperationException();
+		return Collections.unmodifiableMap(partitionAgents);
 	}
 
+	/**
+	 * Unlike the QSim, this only returns the vehicles currently located on this partition, i.e. vehicles parked on or driving on links of
+	 * this partition.
+	 */
 	@Override
 	public Map<Id<Vehicle>, MobsimVehicle> getVehicles() {
-		// TODO: Chained departure will need this feature
-		// Should be possible via network traffic engine
-		throw new UnsupportedOperationException();
+		return Collections.unmodifiableMap(partitionVehicles);
 	}
 
 	@Override

@@ -230,9 +230,17 @@ public class BackpackDataCollector
 	}
 
 	private void bookkeepingPersonContinuesInVehicle(PersonContinuesInVehicleEvent pcive) {
-		var backpacksInVehicle = backpackByVehicle.get(pcive.getVehicleId());
+		if (ignoredAgents.contains(pcive.getPersonId())) {
+			return;
+		}
 		var backpack = backpackByPerson.get(pcive.getPersonId());
-		backpacksInVehicle.remove(backpack);
+		var backpacksInFromVehicle = backpackByVehicle.get(pcive.getFromVehicleId());
+		if (backpacksInFromVehicle != null) {
+			backpacksInFromVehicle.remove(backpack);
+			if (backpacksInFromVehicle.isEmpty()) {
+				backpackByVehicle.remove(pcive.getFromVehicleId());
+			}
+		}
 		backpackByVehicle.computeIfAbsent(pcive.getVehicleId(), _ -> new HashSet<>()).add(backpack);
 	}
 

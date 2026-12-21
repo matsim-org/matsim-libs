@@ -305,7 +305,48 @@ public class SBBTransitEngine
 
 	@Override
 	public void createAgentsAndVehicles(NetworkPartition partition, InsertableMobsim mobsim) {
+		checkChainedDeparturesArePartitionLocal();
 		createVehiclesAndDrivers();
+	}
+
+	/**
+	 * Passengers of deterministic services are handed over to the driver of a chained departure on the partition where the arriving departure
+	 * reaches its last stop. Drivers are only created on the partition of their start link and relocating passengers across partitions is not
+	 * supported. Hence, chained departures must start on the same partition.
+	 */
+	private void checkChainedDeparturesArePartitionLocal() {
+		TransitSchedule schedule = scenario.getTransitSchedule();
+		Set<String> deterministicModes = this.config.getDeterministicServiceModes();
+		for (TransitLine line : schedule.getTransitLines().values()) {
+			for (TransitRoute route : line.getRoutes().values()) {
+				if (!deterministicModes.contains(route.getTransportMode()))
+					continue;
+
+				for (Departure departure : route.getDepartures().values()) {
+					// only touch route data if there are chained departures, so that schedules without chains are not affected by this check
+					if (departure.getChainedDepartures().isEmpty())
+						continue;
+
+					Id<Link> lastStopLinkId = route.getStops().getLast().getStopFacility().getLinkId();
+					if (!partitionTransfer.isLocal(lastStopLinkId))
+						continue;
+
+					for (ChainedDeparture chain : departure.getChainedDepartures()) {
+						TransitRoute chainedRoute = schedule.getTransitLines().get(chain.getChainedTransitLineId())
+							.getRoutes().get(chain.getChainedRouteId());
+						Id<Link> chainedStartLinkId = chainedRoute.getRoute().getStartLinkId();
+						if (!partitionTransfer.isLocal(chainedStartLinkId)) {
+							throw new IllegalStateException("Departure " + departure.getId() + " of line " + line.getId() + ", route " + route.getId() +
+								" ends on link " + lastStopLinkId + " (partition " + partitionTransfer.getPartitionIndex(lastStopLinkId) +
+								"), but its chained departure " + chain.getChainedDepartureId() + " of line " + chain.getChainedTransitLineId() +
+								", route " + chain.getChainedRouteId() + " starts on link " + chainedStartLinkId + " (partition " +
+								partitionTransfer.getPartitionIndex(chainedStartLinkId) + "). Chained departures across partitions are not supported. " +
+								"Use fewer partitions or a partitioning that keeps both links on the same partition.");
+						}
+					}
+				}
+			}
+		}
 	}
 
 	@Override

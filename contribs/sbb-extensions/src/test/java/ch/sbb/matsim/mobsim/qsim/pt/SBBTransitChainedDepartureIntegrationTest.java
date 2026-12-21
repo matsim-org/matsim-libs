@@ -44,7 +44,7 @@ public class SBBTransitChainedDepartureIntegrationTest {
 	@RegisterExtension
 	MatsimTestUtils utils = new MatsimTestUtils();
 
-	private Scenario createScenario() throws MalformedURLException {
+	private Scenario createScenario(Consumer<Config> configAdjuster) throws MalformedURLException {
 		Config config = ConfigUtils.createConfig();
 		config.setContext(new File("../../matsim/test/input/ch/sbb/matsim/routing/pt/raptor/").toURI().toURL());
 
@@ -69,12 +69,19 @@ public class SBBTransitChainedDepartureIntegrationTest {
 		sbb.setDeterministicServiceModes(Set.of("rail"));
 		sbb.setCreateLinkEventsInterval(0);
 
+		configAdjuster.accept(config);
+
 		return ScenarioUtils.loadScenario(config);
 	}
 
 	private List<Event> runScenario(Consumer<Scenario> f) throws MalformedURLException {
+		return runScenario(_ -> {
+		}, f);
+	}
 
-		Scenario scenario = createScenario();
+	private List<Event> runScenario(Consumer<Config> configAdjuster, Consumer<Scenario> f) throws MalformedURLException {
+
+		Scenario scenario = createScenario(configAdjuster);
 
 		if (f != null) {
 			f.accept(scenario);
@@ -87,13 +94,15 @@ public class SBBTransitChainedDepartureIntegrationTest {
 
 		controler.run();
 
-		Mobsim mobsim = controler.getInjector().getInstance(Mobsim.class);
-		Assertions.assertNotNull(mobsim);
-		Assertions.assertEquals(QSim.class, mobsim.getClass());
+		if (scenario.getConfig().controller().getMobsim().equals(ControllerConfigGroup.MobsimType.qsim.name())) {
+			Mobsim mobsim = controler.getInjector().getInstance(Mobsim.class);
+			Assertions.assertNotNull(mobsim);
+			Assertions.assertEquals(QSim.class, mobsim.getClass());
 
-		QSim qsim = (QSim) mobsim;
-		QSimComponentsConfig components = qsim.getChildInjector().getInstance(QSimComponentsConfig.class);
-		Assertions.assertTrue(components.hasNamedComponent(SBBTransitEngineQSimModule.COMPONENT_NAME));
+			QSim qsim = (QSim) mobsim;
+			QSimComponentsConfig components = qsim.getChildInjector().getInstance(QSimComponentsConfig.class);
+			Assertions.assertTrue(components.hasNamedComponent(SBBTransitEngineQSimModule.COMPONENT_NAME));
+		}
 
 		EventsManager m = EventsUtils.createEventsManager();
 		EventsCollector collector = new EventsCollector();
@@ -137,10 +146,65 @@ public class SBBTransitChainedDepartureIntegrationTest {
 
 	@Test
 	void withChainedDepartures() throws Exception {
-
 		List<Event> events = runScenario(_ -> {
 		});
 
+		// Person 1 is faster than without chained departures, because of a different connection
+		assertChainedDepartureEvents(events, 77222, 71522);
+	}
+
+	@Test
+	void withChainedDeparturesDSim() throws Exception {
+		List<Event> events = runScenario(config -> useDSim(config, 1), _ -> {
+		});
+
+		// Chained departures produce the same events as in the QSim. Teleported walk legs end one second earlier in the DSim.
+		assertChainedDepartureEvents(events, 77221, 71521);
+	}
+
+	@Test
+	void withChainedDeparturesDSimMultiplePartitions() throws Exception {
+		List<Event> events = runScenario(config -> useDSim(config, 4), _ -> {
+		});
+
+		assertChainedDepartureEvents(events, 77221, 71521);
+	}
+
+	@Test
+	void withChainedDeparturesSameVehicle() throws Exception {
+		List<Event> events = runScenario(SBBTransitChainedDepartureIntegrationTest::useSameVehicleForChain);
+
+		assertSameVehicleChainEvents(events, 77222);
+	}
+
+	@Test
+	void withChainedDeparturesSameVehicleDSim() throws Exception {
+		List<Event> events = runScenario(config -> useDSim(config, 4), SBBTransitChainedDepartureIntegrationTest::useSameVehicleForChain);
+
+		assertSameVehicleChainEvents(events, 77221);
+	}
+
+	private static void useDSim(Config config, int threads) {
+		config.controller().setMobsim(ControllerConfigGroup.MobsimType.dsim.name());
+		config.dsim().setThreads(threads);
+		config.dsim().setStartTime(0);
+		config.dsim().setEndTime(config.qsim().getEndTime().seconds());
+	}
+
+	/**
+	 * Lets the chained departure of l109/r110, which person1 continues with, be served by the vehicle of the arriving departure.
+	 */
+	private static void useSameVehicleForChain(Scenario scenario) {
+		TransitRoute route = scenario.getTransitSchedule().getTransitLines().get(Id.create("l109", TransitLine.class))
+			.getRoutes().get(Id.create("r110", TransitRoute.class));
+		Departure departure = route.getDepartures().values().stream()
+			.filter(d -> d.getVehicleId().equals(Id.createVehicleId("351714")))
+			.findFirst()
+			.orElseThrow();
+		departure.setVehicleId(Id.createVehicleId("351761"));
+	}
+
+	private static void assertChainedDepartureEvents(List<Event> events, double person1ArrivalTime, double person2ArrivalTime) {
 		PersonContinuesInVehicleEvent c1 = new PersonContinuesInVehicleEvent(
 			32580, Id.createPersonId("person1"),
 			Id.createVehicleId("351761"), Id.createVehicleId("351714"),
@@ -154,22 +218,32 @@ public class SBBTransitChainedDepartureIntegrationTest {
 			Id.create("l120", TransitLine.class), Id.create("r128", TransitRoute.class)
 		);
 
-		assert events.contains(c1) : "person 1 did not continue in vehicle";
-		assert events.contains(c2) : "person 2 did not continue in vehicle";
+		Assertions.assertTrue(events.contains(c1), "person 1 did not continue in vehicle");
+		Assertions.assertTrue(events.contains(c2), "person 2 did not continue in vehicle");
+		Assertions.assertTrue(events.contains(person1ArrivesAtHome(person1ArrivalTime)), "person 1 did not arrive at specified time");
+		Assertions.assertTrue(events.contains(person2ArrivesAtHome(person2ArrivalTime)), "person 2 did not arrive at specified time");
+	}
 
-		// This person is actual person faster, because of a different connection
-		ActivityStartEvent p1 = new ActivityStartEvent(
-			77222, Id.createPersonId("person1"), Id.createLinkId("15m_8x41a_pt"), null,
-			"home", new Coord(679623, 5811182)
+	private static void assertSameVehicleChainEvents(List<Event> events, double person1ArrivalTime) {
+		PersonContinuesInVehicleEvent c1 = new PersonContinuesInVehicleEvent(
+			32580, Id.createPersonId("person1"),
+			Id.createVehicleId("351761"), Id.createVehicleId("351761"),
+			Id.create("f15", TransitStopFacility.class),
+			Id.create("l109", TransitLine.class), Id.create("r110", TransitRoute.class)
 		);
 
-		ActivityStartEvent p2 = new ActivityStartEvent(
-			71522, Id.createPersonId("person2"), Id.createLinkId("2f8_ip2w3_pt"), null,
-			"home", new Coord(970034, 6017382)
-		);
+		Assertions.assertTrue(events.contains(c1), "person 1 did not continue in vehicle");
+		Assertions.assertTrue(events.contains(person1ArrivesAtHome(person1ArrivalTime)), "person 1 did not arrive at specified time");
+	}
 
-		assert events.contains(p1) : "person 1 did not arrive at specified time";
-		assert events.contains(p2) : "person 2 did not arrive at specified time";
+	private static ActivityStartEvent person1ArrivesAtHome(double time) {
+		return new ActivityStartEvent(time, Id.createPersonId("person1"), Id.createLinkId("15m_8x41a_pt"), null,
+			"home", new Coord(679623, 5811182));
+	}
+
+	private static ActivityStartEvent person2ArrivesAtHome(double time) {
+		return new ActivityStartEvent(time, Id.createPersonId("person2"), Id.createLinkId("2f8_ip2w3_pt"), null,
+			"home", new Coord(970034, 6017382));
 	}
 
 }
