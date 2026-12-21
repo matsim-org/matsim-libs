@@ -33,22 +33,22 @@ public final class ChargerEstimationParameters extends ReflectiveConfigGroup {
 	private double interval = 900;
 
 	@Parameter
-	@Comment("EWMA weight in [0,1]. Sparse waiting bins decay toward zero; sparse failure bins retain their estimate.")
+	@Comment("Smoothing wait for estimation from one iteration to the next.")
 	@DecimalMin("0.0")
 	@DecimalMax("1.0")
 	private double smoothingFactor = 0.3;
 
 	@Parameter
-	@Comment("Minimum queued completions for a waiting mean, and completed attempts for a failure probability.")
+	@Comment("Minimum successful observations for a waiting mean, and completed attempts for a failure probability.")
 	@Positive
 	private int minimumObservations = 5;
 
 	@Parameter
-	@Comment("Path to a previous output fiel for warm start. Empty means start at zero and learn online.")
+	@Comment("Path to a previous estimation output file for warm start, using the same time grid. Leave unset to start at zero.")
 	private String inputFile = null;
 
 	@Parameter
-	@Comment("Write the updated snapshot in the selected iterations and at shutdown, including waits and failures.")
+	@Comment("Write the updated waiting/failure snapshot every N iterations; 0 disables intermediate output. Always write the last iteration and copy it to the output root at normal shutdown.")
 	@PositiveOrZero
 	private int writeInterval = 1;
 
