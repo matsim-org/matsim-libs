@@ -472,6 +472,11 @@ provide a few custom functions:
   other cases (see method `CalculateSkimMatrices.calculatePTMatrices(...)`). If in doubt, just
   return either `true` or `false` for every request. In such a case, the calculated rail-based
   shares will all be either 1 or 0.
+- For several departure-time windows (e.g. the time slices of a day), call
+  `PTSkimMatrices.calculateSkimMatrices(...)` once with a list of `TimeWindow`s instead of once
+  per window. The pt routing searches departures from one window length before to one window
+  length after each window, so consecutive windows overlap; with one call, these routing
+  results are calculated once and shared. The matrices are the same as with separate calls.
 
 
 ### Invalid values
