@@ -91,7 +91,9 @@ public class EmissionsOnLinkEventHandler implements WarmEmissionEventHandler, Co
 		if (event.getTime() >= endTime)
 			return;
 
-        handleEmissionEvent(event.getTime(), event.getLinkId(), event.getColdEmissions());
+        // Copy as for warm events: the map is stored per link and later merged into, which must not change the event.
+        Map<Pollutant, Double> map = new HashMap<>(event.getColdEmissions());
+        handleEmissionEvent(event.getTime(), event.getLinkId(), map);
     }
 
     private void handleEmissionEvent(double time, Id<Link> linkId, Map<Pollutant, Double> emissions) {

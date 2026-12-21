@@ -167,4 +167,25 @@ public class EmissionsOnLinkEventHandlerTest {
         link2pollutantsMap.get(linkId).forEach((pollutant, value) ->
                 assertEquals(emissionValue * 3, value, 0.0001));
     }
+
+	@Test
+	void handleColdEmissionEventsDoesNotChangeTheEvents() {
+
+        Id<Link> linkId = Id.createLinkId(UUID.randomUUID().toString());
+        Id<Vehicle> vehicleId = Id.createVehicleId(UUID.randomUUID().toString());
+        double emissionValue = 1;
+
+        ColdEmissionEvent first = new ColdEmissionEvent(1, linkId, vehicleId, EmissionUtilsTest.createEmissionsWithFixedValue(emissionValue));
+        ColdEmissionEvent second = new ColdEmissionEvent(2, linkId, vehicleId, EmissionUtilsTest.createEmissionsWithFixedValue(emissionValue));
+
+        EmissionsOnLinkEventHandler handler = new EmissionsOnLinkEventHandler(10);
+
+        handler.handleEvent(first);
+        handler.handleEvent(second);
+
+        // The handler sums per link, but the events keep their own values.
+        first.getColdEmissions().forEach((pollutant, value) -> assertEquals(emissionValue, value, 0.0001));
+        second.getColdEmissions().forEach((pollutant, value) -> assertEquals(emissionValue, value, 0.0001));
+        handler.getLink2pollutants().get(linkId).forEach((pollutant, value) -> assertEquals(emissionValue * 2, value, 0.0001));
+    }
 }
