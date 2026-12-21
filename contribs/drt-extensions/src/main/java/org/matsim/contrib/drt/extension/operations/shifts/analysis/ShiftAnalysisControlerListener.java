@@ -17,7 +17,7 @@ import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.utils.collections.Tuple;
 import org.matsim.core.utils.io.IOUtils;
 
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
@@ -94,7 +94,7 @@ public class ShiftAnalysisControlerListener implements IterationEndsListener {
             if (createGraphs) {
                 final JFreeChart chart2 = DensityScatterPlots.createPlot("Break end times", "Planned break end time",
                         "Actual break end time", times,null);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(pngFile), chart2, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(pngFile), chart2, 1500, 1500);
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -121,7 +121,7 @@ public class ShiftAnalysisControlerListener implements IterationEndsListener {
             if (createGraphs) {
                 final JFreeChart chart2 = DensityScatterPlots.createPlot("Shift durations", "Actual shift duration [s]",
                         "Initially planned shift duration [s]", times,null);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(plotFilename), chart2, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(plotFilename), chart2, 1500, 1500);
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -148,7 +148,7 @@ public class ShiftAnalysisControlerListener implements IterationEndsListener {
             if (createGraphs) {
                 final JFreeChart chart2 = DensityScatterPlots.createPlot("Break durations", "Actual break duration [s]",
                         "Initially planned break duration [s]", times,null);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(plotFilename), chart2, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(plotFilename), chart2, 1500, 1500);
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
