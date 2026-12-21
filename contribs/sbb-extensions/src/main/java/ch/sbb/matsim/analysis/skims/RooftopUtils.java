@@ -22,7 +22,7 @@ package ch.sbb.matsim.analysis.skims;
 import ch.sbb.matsim.routing.pt.raptor.SwissRailRaptorCore.TravelInfo;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -158,9 +158,11 @@ public class RooftopUtils {
 
     /**
      * calculates the share each connection covers based on minimizing (travelTime + adaptionTime)
+     *
+     * @return the shares, iterating in the order of {@code connections}, so that sums over them are reproducible
      */
     public static Map<ODConnection, Double> calcConnectionShares(List<ODConnection> connections, double minDepartureTime, double maxDepartureTime) {
-        Map<ODConnection, Double> shares = new HashMap<>();
+        Map<ODConnection, Double> shares = new LinkedHashMap<>();
         double duration = maxDepartureTime - minDepartureTime;
 
         ODConnection prevConnection = null;

@@ -139,8 +139,15 @@ public class FlexibleTransitParams extends ReflectiveConfigGroupWithConfigurable
 
 	/** The required capacity read with the load type of the mode; the empty load if none is set. */
 	public DvrpLoad getRequiredCapacity(DvrpLoadType loadType) {
-		return requiredCapacity == null || requiredCapacity.isBlank() ? loadType.getEmptyLoad()
-			: loadType.deserialize(requiredCapacity);
+		if (requiredCapacity == null || requiredCapacity.isBlank()) {
+			return loadType.getEmptyLoad();
+		}
+		try {
+			return loadType.deserialize(requiredCapacity);
+		} catch (RuntimeException e) {
+			throw new IllegalArgumentException(SET_NAME + ": requiredCapacity \"" + requiredCapacity
+				+ "\" cannot be read in the load format of the mode (" + loadType.getClass().getSimpleName() + ")", e);
+		}
 	}
 
 	public FlexibleTransitParams setRequiredCapacity(String requiredCapacity) {

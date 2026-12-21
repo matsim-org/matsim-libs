@@ -71,7 +71,7 @@ import org.matsim.vehicles.Vehicle;
 
 import java.awt.*;
 import java.io.BufferedWriter;
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -425,7 +425,7 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 						times, Pair.of(0., drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet().getMaxWaitTime()));
 				//			xAxis.setLowerBound(0);
 				//			yAxis.setLowerBound(0);
-				ChartUtils.writeChartAsPNG(new FileOutputStream(plotFileName), chart2, 1500, 1500);
+				ChartUtils.saveChartAsPNG(new File(plotFileName), chart2, 1500, 1500);
 			}
 		} catch (IOException e) {
 			throw new RuntimeException(e);
