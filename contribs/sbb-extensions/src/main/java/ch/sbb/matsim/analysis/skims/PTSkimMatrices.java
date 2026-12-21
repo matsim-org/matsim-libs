@@ -40,6 +40,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Calculates zone-to-zone matrices containing a number of performance indicators related to public transport.
@@ -71,22 +72,52 @@ public class PTSkimMatrices {
     private PTSkimMatrices() {
     }
 
+    /**
+     * A departure time window for which one set of skim matrices is calculated.
+     */
+    public record TimeWindow(double minDepartureTime, double maxDepartureTime) {
+    }
+
     public static <T> PTSkimMatrices.PtIndicators<T> calculateSkimMatrices(SwissRailRaptorData raptorData, Map<T, Coord[]> coordsPerZone, double minDepartureTime, double maxDepartureTime,
             double stepSize_seconds, RaptorParameters parameters, int numberOfThreads, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
+        return calculateSkimMatrices(raptorData, coordsPerZone, List.of(new TimeWindow(minDepartureTime, maxDepartureTime)), stepSize_seconds, parameters, numberOfThreads,
+                trainDetector, coordAggregator).get(0);
+    }
+
+    /**
+     * Calculates one set of skim matrices per time window in a single pass. For every origin coordinate, the least cost
+     * trees are calculated once per departure time and shared by all windows whose search range contains that departure
+     * time, so overlapping (e.g. consecutive) windows do not route the same trees again. The results are the same as
+     * calling {@link #calculateSkimMatrices(SwissRailRaptorData, Map, double, double, double, RaptorParameters, int, BiPredicate, CoordAggregator)}
+     * once per window.
+     *
+     * @return the indicators in the order of {@code timeWindows}
+     */
+    public static <T> List<PtIndicators<T>> calculateSkimMatrices(SwissRailRaptorData raptorData, Map<T, Coord[]> coordsPerZone, List<TimeWindow> timeWindows,
+            double stepSize_seconds, RaptorParameters parameters, int numberOfThreads, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
+        if (timeWindows.isEmpty()) {
+            throw new IllegalArgumentException("at least one time window is required");
+        }
         // prepare calculation
         Set<T> zoneIds = coordsPerZone.keySet();
-        PtIndicators<T> pti = new PtIndicators<>(zoneIds);
+        List<PtIndicators<T>> ptis = new ArrayList<>(timeWindows.size());
+        for (int i = 0; i < timeWindows.size(); i++) {
+            ptis.add(new PtIndicators<>(zoneIds));
+        }
         Config config = ConfigUtils.createConfig();
 
         // do calculation
         ConcurrentLinkedQueue<T> originZones = new ConcurrentLinkedQueue<>(zoneIds);
 
-        Counter counter = new Counter("PT-FrequencyMatrix-" + Time.writeTime(minDepartureTime) + "-" + Time.writeTime(maxDepartureTime) + " zone ", " / " + coordsPerZone.size());
+        String label = "PT-FrequencyMatrix-" + timeWindows.stream()
+                .map(w -> Time.writeTime(w.minDepartureTime()) + "-" + Time.writeTime(w.maxDepartureTime()))
+                .collect(Collectors.joining(","));
+        Counter counter = new Counter(label + " zone ", " / " + coordsPerZone.size());
         Thread[] threads = new Thread[numberOfThreads];
         for (int i = 0; i < numberOfThreads; i++) {
             SwissRailRaptor raptor = new SwissRailRaptor.Builder(raptorData, config).build();
-            RowWorker<T> worker = new RowWorker<>(originZones, zoneIds, coordsPerZone, pti, raptor, parameters, minDepartureTime, maxDepartureTime, stepSize_seconds, counter, trainDetector, coordAggregator);
-            threads[i] = new Thread(worker, "PT-FrequencyMatrix-" + Time.writeTime(minDepartureTime) + "-" + Time.writeTime(maxDepartureTime) + "-" + i);
+            RowWorker<T> worker = new RowWorker<>(originZones, zoneIds, coordsPerZone, ptis, raptor, parameters, timeWindows, stepSize_seconds, counter, trainDetector, coordAggregator);
+            threads[i] = new Thread(worker, label + "-" + i);
             threads[i].start();
         }
 
@@ -99,6 +130,15 @@ public class PTSkimMatrices {
             }
         }
 
+        for (int i = 0; i < timeWindows.size(); i++) {
+            normalize(ptis.get(i), zoneIds, timeWindows.get(i));
+        }
+        return ptis;
+    }
+
+    private static <T> void normalize(PtIndicators<T> pti, Set<T> zoneIds, TimeWindow window) {
+        double minDepartureTime = window.minDepartureTime();
+        double maxDepartureTime = window.maxDepartureTime();
         for (T fromZoneId : zoneIds) {
             for (T toZoneId : zoneIds) {
                 float count = pti.dataCountMatrix.get(fromZoneId, toZoneId);
@@ -130,7 +170,6 @@ public class PTSkimMatrices {
             }
         }
 
-        return pti;
     }
 
     static class RowWorker<T> implements Runnable {
@@ -138,26 +177,29 @@ public class PTSkimMatrices {
         private final ConcurrentLinkedQueue<T> originZones;
         private final Set<T> destinationZones;
         private final Map<T, Coord[]> coordsPerZone;
-        private final PtIndicators<T> pti;
+        private final List<PtIndicators<T>> ptis;
         private final SwissRailRaptor raptor;
         private final RaptorParameters parameters;
-        private final double minDepartureTime;
-        private final double maxDepartureTime;
+        private final List<TimeWindow> timeWindows;
+        /** indices into timeWindows, sorted by the start of the searched departure times, see {@link #calcForRow} */
+        private final int[] windowOrder;
         private final double stepSize;
         private final Counter counter;
         private final BiPredicate<TransitLine, TransitRoute> trainDetector;
 		private final CoordAggregator coordAggregator;
 
-		RowWorker(ConcurrentLinkedQueue<T> originZones, Set<T> destinationZones, Map<T, Coord[]> coordsPerZone, PtIndicators<T> pti, SwissRailRaptor raptor, RaptorParameters parameters,
-				  double minDepartureTime, double maxDepartureTime, double stepSize, Counter counter, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
+		RowWorker(ConcurrentLinkedQueue<T> originZones, Set<T> destinationZones, Map<T, Coord[]> coordsPerZone, List<PtIndicators<T>> ptis, SwissRailRaptor raptor, RaptorParameters parameters,
+				  List<TimeWindow> timeWindows, double stepSize, Counter counter, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
             this.originZones = originZones;
             this.destinationZones = destinationZones;
             this.coordsPerZone = coordsPerZone;
-            this.pti = pti;
+            this.ptis = ptis;
             this.raptor = raptor;
             this.parameters = parameters;
-            this.minDepartureTime = minDepartureTime;
-            this.maxDepartureTime = maxDepartureTime;
+            this.timeWindows = timeWindows;
+            this.windowOrder = IntStream.range(0, timeWindows.size()).boxed()
+                    .sorted(Comparator.comparingDouble(i -> firstTreeTime(timeWindows.get(i))))
+                    .mapToInt(Integer::intValue).toArray();
             this.stepSize = stepSize;
             this.counter = counter;
             this.trainDetector = trainDetector;
@@ -185,45 +227,80 @@ public class PTSkimMatrices {
                 this.counter.incCounter();
                 Coord[] fromCoords = this.coordsPerZone.get(fromZoneId);
                 if (fromCoords != null) {
-				var weightedRelevantFromCoords = coordAggregator.aggregateCoords(fromCoords);
-					for (var fromCoord : weightedRelevantFromCoords) {
-                        calcForRow(fromZoneId, fromCoord.coord(),fromCoord.weight());
-                    }
+					for (OriginGroup group : groupByStops(coordAggregator.aggregateCoords(fromCoords))) {
+						calcForRow(fromZoneId, group);
+					}
                 }
             }
         }
 
-        private void calcForRow(T fromZoneId, Coord fromCoord, double fromCoordWeight) {
+        /** An origin coordinate with its weight and the access times to its stop candidates. */
+        private record Origin(double weight, Map<Id<TransitStopFacility>, Double> accessTimes) {
+        }
+
+        /** Origin coordinates with the same set of stop candidates: their trees are the same, as trees start at the stops without access times. */
+        private record OriginGroup(Collection<TransitStopFacility> fromStops, List<Origin> origins) {
+        }
+
+        /** Groups the coordinates by their set of stop candidates, in the order in which the sets first occur. */
+        private List<OriginGroup> groupByStops(List<CalculateSkimMatrices.WeightedCoord> coords) {
             double walkSpeed = this.parameters.getBeelineWalkSpeed();
-
-            Collection<TransitStopFacility> fromStops = findStopCandidates(fromCoord, this.raptor, this.parameters);
-            Map<Id<TransitStopFacility>, Double> accessTimes = new HashMap<>();
-            for (TransitStopFacility stop : fromStops) {
-                double distance = CoordUtils.calcEuclideanDistance(fromCoord, stop.getCoord());
-                double accessTime = distance / walkSpeed;
-                accessTimes.put(stop.getId(), accessTime);
+            Map<Set<Id<TransitStopFacility>>, OriginGroup> groups = new LinkedHashMap<>();
+            for (CalculateSkimMatrices.WeightedCoord weightedCoord : coords) {
+                Coord coord = weightedCoord.coord();
+                Collection<TransitStopFacility> stops = findStopCandidates(coord, this.raptor, this.parameters);
+                Map<Id<TransitStopFacility>, Double> accessTimes = new HashMap<>();
+                for (TransitStopFacility stop : stops) {
+                    double distance = CoordUtils.calcEuclideanDistance(coord, stop.getCoord());
+                    accessTimes.put(stop.getId(), distance / walkSpeed);
+                }
+                groups.computeIfAbsent(Set.copyOf(accessTimes.keySet()), k -> new OriginGroup(stops, new ArrayList<>()))
+                        .origins().add(new Origin(weightedCoord.weight(), accessTimes));
             }
+            return new ArrayList<>(groups.values());
+        }
 
-            List<Map<Id<TransitStopFacility>, TravelInfo>> trees = new ArrayList<>();
+        private void calcForRow(T fromZoneId, OriginGroup group) {
+            Collection<TransitStopFacility> fromStops = group.fromStops();
 
-            double timeWindow = this.maxDepartureTime - this.minDepartureTime;
-            double endTime = this.maxDepartureTime + timeWindow;
-            for (double time = this.minDepartureTime - timeWindow; time < endTime; time += this.stepSize) {
-                Map<Id<TransitStopFacility>, TravelInfo> tree = this.raptor.calcTree(fromStops, time, this.parameters, null);
-                trees.add(tree);
-            }
+            // Trees by departure time, shared by all windows that search this departure time. The windows are handled in
+            // the order of their first searched departure time, and trees no later window needs are dropped, so that only
+            // the trees of overlapping windows are held at the same time.
+            TreeMap<Double, Map<Id<TransitStopFacility>, TravelInfo>> treesByTime = new TreeMap<>();
+            for (int k = 0; k < this.windowOrder.length; k++) {
+                int w = this.windowOrder[k];
+                TimeWindow window = this.timeWindows.get(w);
+                List<Map<Id<TransitStopFacility>, TravelInfo>> trees = new ArrayList<>();
+                double timeWindow = window.maxDepartureTime() - window.minDepartureTime();
+                double endTime = window.maxDepartureTime() + timeWindow;
+                for (double time = window.minDepartureTime() - timeWindow; time < endTime; time += this.stepSize) {
+                    trees.add(treesByTime.computeIfAbsent(time, t -> this.raptor.calcTree(fromStops, t, this.parameters, null)));
+                }
 
-            for (T toZoneId : this.destinationZones) {
-                Coord[] toCoords = this.coordsPerZone.get(toZoneId);
-                if (toCoords != null) {
-                    for (Coord toCoord : toCoords) {
-                        calcForOD(fromZoneId, toZoneId, toCoord, accessTimes, trees, (float) fromCoordWeight);
+                for (Origin origin : group.origins()) {
+                    for (T toZoneId : this.destinationZones) {
+                        Coord[] toCoords = this.coordsPerZone.get(toZoneId);
+                        if (toCoords != null) {
+                            for (Coord toCoord : toCoords) {
+                                calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, origin.accessTimes(), trees, (float) origin.weight());
+                            }
+                        }
                     }
+                }
+
+                if (k + 1 < this.windowOrder.length) {
+                    double nextFirstTreeTime = firstTreeTime(this.timeWindows.get(this.windowOrder[k + 1]));
+                    treesByTime.headMap(nextFirstTreeTime, false).clear();
                 }
             }
         }
 
-        private void calcForOD(T fromZoneId, T toZoneId, Coord toCoord, Map<Id<TransitStopFacility>, Double> accessTimes, List<Map<Id<TransitStopFacility>, TravelInfo>> trees, float fromCoordWeight) {
+        /** The first departure time searched for a window: the rooftop algorithm also needs connections before and after the window. */
+        private static double firstTreeTime(TimeWindow window) {
+            return window.minDepartureTime() - (window.maxDepartureTime() - window.minDepartureTime());
+        }
+
+        private void calcForOD(PtIndicators<T> pti, double minDepartureTime, double maxDepartureTime, T fromZoneId, T toZoneId, Coord toCoord, Map<Id<TransitStopFacility>, Double> accessTimes, List<Map<Id<TransitStopFacility>, TravelInfo>> trees, float fromCoordWeight) {
             double walkSpeed = this.parameters.getBeelineWalkSpeed();
 
             Collection<TransitStopFacility> toStops = findStopCandidates(toCoord, this.raptor, this.parameters);
@@ -243,7 +320,7 @@ public class PTSkimMatrices {
 
             double avgAdaptionTime = RooftopUtils.calcAverageAdaptionTime(connections, minDepartureTime, maxDepartureTime);
 
-            this.pti.adaptionTimeMatrix.add(fromZoneId, toZoneId, (float) avgAdaptionTime);
+            pti.adaptionTimeMatrix.add(fromZoneId, toZoneId, (float) avgAdaptionTime);
 
             Map<ODConnection, Double> connectionShares = RooftopUtils.calcConnectionShares(connections, minDepartureTime, maxDepartureTime);
 
@@ -301,16 +378,16 @@ public class PTSkimMatrices {
             float trainShareByTravelTime = (float) (trainInVehTime / totalInVehTime);
             float trainShareByDistance = (float) (trainDistance / totalDistance);
 
-            this.pti.accessTimeMatrix.add(fromZoneId, toZoneId, accessTime*fromCoordWeight);
-            this.pti.egressTimeMatrix.add(fromZoneId, toZoneId, egressTime*fromCoordWeight);
-            this.pti.transferCountMatrix.add(fromZoneId, toZoneId, transferCount*fromCoordWeight);
-            this.pti.travelTimeMatrix.add(fromZoneId, toZoneId, travelTime*fromCoordWeight);
-            this.pti.distanceMatrix.add(fromZoneId, toZoneId, (float) totalDistance*fromCoordWeight);
-            this.pti.trainDistanceShareMatrix.add(fromZoneId, toZoneId, trainShareByDistance*fromCoordWeight);
-            this.pti.trainTravelTimeShareMatrix.add(fromZoneId, toZoneId, trainShareByTravelTime*fromCoordWeight);
-            this.pti.transferWaitTimeMatrix.add(fromZoneId, toZoneId, transferWaitTime*fromCoordWeight);
+            pti.accessTimeMatrix.add(fromZoneId, toZoneId, accessTime*fromCoordWeight);
+            pti.egressTimeMatrix.add(fromZoneId, toZoneId, egressTime*fromCoordWeight);
+            pti.transferCountMatrix.add(fromZoneId, toZoneId, transferCount*fromCoordWeight);
+            pti.travelTimeMatrix.add(fromZoneId, toZoneId, travelTime*fromCoordWeight);
+            pti.distanceMatrix.add(fromZoneId, toZoneId, (float) totalDistance*fromCoordWeight);
+            pti.trainDistanceShareMatrix.add(fromZoneId, toZoneId, trainShareByDistance*fromCoordWeight);
+            pti.trainTravelTimeShareMatrix.add(fromZoneId, toZoneId, trainShareByTravelTime*fromCoordWeight);
+            pti.transferWaitTimeMatrix.add(fromZoneId, toZoneId, transferWaitTime*fromCoordWeight);
 
-            this.pti.dataCountMatrix.add(fromZoneId, toZoneId, fromCoordWeight);
+            pti.dataCountMatrix.add(fromZoneId, toZoneId, fromCoordWeight);
         }
 
         private List<ODConnection> buildODConnections(List<Map<Id<TransitStopFacility>, TravelInfo>> trees, Map<Id<TransitStopFacility>, Double> accessTimes,
