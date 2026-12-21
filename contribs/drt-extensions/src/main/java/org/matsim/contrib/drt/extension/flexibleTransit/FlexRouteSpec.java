@@ -20,6 +20,7 @@
 package org.matsim.contrib.drt.extension.flexibleTransit;
 
 import org.matsim.api.core.v01.Id;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
@@ -62,7 +63,9 @@ public final class FlexRouteSpec {
 	 * @throws IllegalArgumentException if the route does not start with a mandatory stop; if a mandatory stop has neither an
 	 *                                  arrival nor a departure offset, no latest departure offset, or a latest arrival (its arrival
 	 *                                  offset) after its latest departure; or if along the mandatory stops a stop is reached before the previous one
-	 *                                  is left or the latest departure decreases (all by the offsets). A latest departure before
+	 *                                  is left or the latest departure decreases (all by the offsets); or if a mandatory stop
+	 *                                  cannot be reached by its latest arrival even without drive time, as an awaitDeparture at
+	 *                                  an earlier stop holds the vehicle ({@link #earliestEnd}). A latest departure before
 	 *                                  the departure offset is already rejected by the transit schedule.
 	 */
 	public static FlexRouteSpec of(TransitRoute route) {
@@ -118,6 +121,7 @@ public final class FlexRouteSpec {
 					+ " s); latest departures must not decrease along the mandatory stops");
 			}
 		}
+		earliestEnd(route, mandatory, 0, OptionalTime.undefined(), "route " + route.getId());
 
 		Set<Id<TransitStopFacility>> mandatoryIds = new LinkedHashSet<>();
 		mandatory.forEach(stop -> mandatoryIds.add(stop.getStopFacility().getId()));
@@ -132,6 +136,42 @@ public final class FlexRouteSpec {
 			segments.add(new StopSetSegment(k, k == mandatory.size() - 1, onDemandByMandatory.get(k)));
 		}
 		return new FlexRouteSpec(route, mandatory, mandatoryIds, segments, mandatoryAndOnDemand);
+	}
+
+	/**
+	 * When the vehicle may leave the last mandatory stop at the earliest if it needs no time to drive: it is at each mandatory stop
+	 * as soon as it left the previous one, and leaves at once or, with awaitDeparture, not before the departure offset. A wait
+	 * imposed by an earlier stop thus carries on to the later ones.
+	 *
+	 * @param departureTime the departure of the service
+	 * @param ready         when the vehicle may be at the first stop at the earliest (the end of the previous departure of its
+	 *                      chain); undefined if at any time
+	 * @param service       names the service in the error message
+	 * @return undefined if no stop holds the vehicle
+	 * @throws IllegalArgumentException if even so the vehicle misses a latest arrival
+	 */
+	OptionalTime earliestEnd(double departureTime, OptionalTime ready, String service) {
+		return earliestEnd(route, mandatoryStops, departureTime, ready, service);
+	}
+
+	private static OptionalTime earliestEnd(TransitRoute route, List<TransitRouteStop> mandatory, double departureTime,
+											OptionalTime ready, String service) {
+		OptionalTime leave = ready;
+		String heldBy = "the previous departure of the chain";
+		for (TransitRouteStop stop : mandatory) {
+			double latestArrival = departureTime + ScheduleTimes.latestArrivalOffset(route, stop);
+			if (leave.isDefined() && leave.seconds() > latestArrival) {
+				throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of " + service
+					+ " cannot be reached by its latest arrival " + latestArrival + " s, even without drive time: " + heldBy
+					+ " holds the vehicle until " + leave.seconds() + " s");
+			}
+			OptionalTime earliest = ScheduleTimes.earliestDepartureOffset(stop);
+			if (earliest.isDefined() && (leave.isUndefined() || departureTime + earliest.seconds() > leave.seconds())) {
+				leave = OptionalTime.defined(departureTime + earliest.seconds());
+				heldBy = "awaitDeparture at " + stop.getStopFacility().getId();
+			}
+		}
+		return leave;
 	}
 
 	public TransitRoute route() {
