@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<networkChangeEvents xmlns="http://www.matsim.org/files/dtd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.matsim.org/files/dtd http://www.matsim.org/files/dtd/networkChangeEvents.xsd">
+
+	<!-- Delays train_A_1 by closing the track ahead of it -->
+	<networkChangeEvent startTime="07:00:00">
+		<link refId="A1_1_to_A1_2"/>
+
+		<attribute name="railsimTrainCapacity" type="absolute" value="0"/>
+	</networkChangeEvent>
+
+	<networkChangeEvent startTime="08:10:00">
+		<link refId="A1_1_to_A1_2"/>
+
+		<attribute name="railsimTrainCapacity" type="absolute" value="1"/>
+	</networkChangeEvent>
+
+</networkChangeEvents>

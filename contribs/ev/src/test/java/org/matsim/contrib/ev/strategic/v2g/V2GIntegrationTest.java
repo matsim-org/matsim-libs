@@ -46,7 +46,7 @@ class V2GIntegrationTest {
     @ParameterizedTest
     @EnumSource(ResolutionAlgorithm.class)
     void moduleDispatchesSignedEnergyAndRegistersTariffAndSerializableStrategy(ResolutionAlgorithm algorithm) throws IOException {
-        var scenario = new TestScenarioBuilder(utils).enableStrategicCharging(1)
+        var scenario = TestScenarioBuilder.forParameterizedTest(utils).enableStrategicCharging(1)
                 .setSimulationEndTime(36000)
                 .addWorkCharger(4, 4, 2, 2.0 / 3.0, "default")
                 .addWorkCharger(6, 6, 2, 2.0 / 3.0, "default")

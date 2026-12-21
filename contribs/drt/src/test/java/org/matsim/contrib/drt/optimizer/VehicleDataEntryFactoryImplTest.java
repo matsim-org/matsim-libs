@@ -201,6 +201,70 @@ public class VehicleDataEntryFactoryImplTest {
 		assertThat(computeSlackTimes(vehicle(500, 490), 100, new StopWaypoint[] { stop0, stop1 }, null, precedingStayTimes)).containsExactly(20, 20, 43, 10);
 	}
 
+	/**
+	 * A stop that waits (e.g. for a prebooked passenger or a timetable) ends earlier if begun later: arriving up to its compressible
+	 * duration later leaves its departure unchanged. That time is slack for the departure constraints of the stop and of all
+	 * later stops.
+	 */
+	@Test
+	void computeSlackTimes_withCompressibleStop() {
+		// arrival constraint loose (400), departure constraint 30, the stop could end 50 s earlier
+		StopWaypoint waitingStop = stop(100, 500, 200, 230);
+		final List<Double> noStays = Arrays.asList(0.0, 0.0);
+
+		// without compression: 30 at the first stop (its departure binds)
+		assertThat(computeSlackTimes(vehicle(500, 450), 100, new StopWaypoint[] { waitingStop, stop1 }, null, noStays))
+				.containsExactly(30, 30, 30, 50);
+		// with 50 s compressible: 30 + 50
+		assertThat(computeSlackTimes(vehicle(500, 450), 100, new StopWaypoint[] { waitingStop, stop1 }, null, noStays,
+				Arrays.asList(50.0, 0.0))).containsExactly(80, 80, 30, 50);
+	}
+
+	/** Compression helps after the arrival at the stop only: the latest arrival of the stop itself still binds. */
+	@Test
+	void computeSlackTimes_withCompressibleStop_latestArrivalStillBinds() {
+		// latest arrival 40 after the begin; departure 30 + compressible 50 = 80
+		StopWaypoint waitingStop = stop(100, 140, 200, 230);
+
+		assertThat(computeSlackTimes(vehicle(500, 450), 100, new StopWaypoint[] { waitingStop, stop1 }, null,
+				Arrays.asList(0.0, 0.0), Arrays.asList(50.0, 0.0))).containsExactly(40, 40, 30, 50);
+	}
+
+	/**
+	 * Ride duration: a later dropoff is delayed less if a stop in between can be compressed, the dropoff at the compressible
+	 * stop itself is not (it happens on arrival).
+	 */
+	@Test
+	void computeSlackTimes_withCompressibleStop_rideDurationConstraints() {
+		StopWaypoint waitingStop = stop(100, 500, 200, 230);
+		StopWaypoint laterStop = stop(300, 340, 400, 430);
+		// on board, alights at the later stop; ride 300 s of at most 310 s: ride slack 10
+		laterStop.getTask().addDropoffRequest(onBoard("later", 300, 310));
+		StopWaypoint[] stops = new StopWaypoint[] { waitingStop, laterStop };
+
+		// before the waiting stop: ride slack 10 + compressible 50; before the later stop: 10
+		assertThat(computeSlackTimes(vehicle(2000, 1000), 0, stops, null, List.of(0.0, 0.0), List.of(50.0, 0.0)))
+				.containsExactly(60, 60, 10, 1000);
+
+		// alighting at the waiting stop itself: its compression does not help
+		StopWaypoint waitingDropoff = stop(100, 500, 200, 230);
+		waitingDropoff.getTask().addDropoffRequest(onBoard("here", 100, 110));
+		assertThat(computeSlackTimes(vehicle(2000, 1000), 0, new StopWaypoint[] { waitingDropoff, stop(300, 340, 400, 430) }, null,
+				List.of(0.0, 0.0), List.of(50.0, 0.0))).containsExactly(10, 10, 30, 1000);
+	}
+
+	private static AcceptedDrtRequest onBoard(String id, double plannedDropoffTime, double maxRideDuration) {
+		return AcceptedDrtRequest.newBuilder()
+				.request(DrtRequest.newBuilder().id(Id.create(id, Request.class)).build())
+				.latestArrivalTime(Double.POSITIVE_INFINITY)
+				.maxRideDuration(maxRideDuration)
+				.earliestStartTime(0)
+				.latestStartTime(0)
+				.plannedPickupTime(0.)
+				.plannedDropoffTime(plannedDropoffTime)
+				.build();
+	}
+
 	private StopWaypoint stop(double beginTime, double latestArrivalTime, double endTime, double latestDepartureTime) {
 		return new StopWaypointImpl(new DefaultDrtStopTask(beginTime, endTime, null), latestArrivalTime, latestDepartureTime, loadType.getEmptyLoad(), loadType);
 	}

@@ -65,7 +65,17 @@ public interface StopTimeCalculator {
 	// a dropoff is added to an existing stop
 	Dropoff updateEndTimeForDropoff(DvrpVehicle vehicle, DrtStopTask stop, double insertionTime, DrtRequest request);
 
-	// the begin time of an existing stop is shifted
+	/**
+	 * The end time of an existing stop whose begin time is shifted to {@code beginTime}.
+	 * <p>
+	 * Stop compression ({@code DrtConfigGroup.stopCompression}) relies on the shape of this function: in the begin time it is
+	 * flat up to a threshold and grows with slope 1 after it, i.e. {@code max(T, beginTime + d)} for a stop-specific end
+	 * {@code T} (the stop waits, e.g. for a prebooked passenger's earliest departure) and a duration {@code d}. The insertion
+	 * search then takes the part of the planned stop before {@code T} as waiting that a later arrival absorbs, and recomputes
+	 * the departure from that ({@code InsertionDetourTimeCalculator}) rather than calling this method again. The calculators
+	 * in this package fulfil it; a calculator whose end time depends on the begin time in another way must not be combined
+	 * with stop compression.
+	 */
 	double shiftEndTime(DvrpVehicle vehicle, DrtStopTask stop, double beginTime);
 
 	public record Pickup(double endTime, double pickupTime) {

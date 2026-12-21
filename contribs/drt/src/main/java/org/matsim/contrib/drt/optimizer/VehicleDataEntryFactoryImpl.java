@@ -32,6 +32,8 @@ import org.matsim.contrib.dvrp.schedule.Schedule.ScheduleStatus;
 import org.matsim.contrib.dvrp.tracker.OnlineDriveTaskTracker;
 import org.matsim.contrib.dvrp.util.LinkTimePair;
 
+import jakarta.annotation.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,11 +48,25 @@ public class VehicleDataEntryFactoryImpl implements VehicleEntry.EntryFactory {
 
 	private final DvrpLoadType loadType;
 	private final StopWaypointFactory stopWaypointFactory;
+	@Nullable
+	private final ScheduleTimingUpdater.StayTaskEndTimeCalculator stopEndTimeCalculator;
 
+	/** No stop is considered compressible (see {@link VehicleEntry#getCompressibleStopDuration}). */
 	public VehicleDataEntryFactoryImpl(DvrpLoadType loadType, StopWaypointFactory stopWaypointFactory) {
+		this(loadType, stopWaypointFactory, null);
+	}
+
+	/**
+	 * @param stopEndTimeCalculator the end time calculator of the schedule timing updater; it tells by how much a stop ends
+	 *                              earlier relative to its begin when it begins later (a stop that waits, e.g. for a prebooked
+	 *                              passenger), which is slack for the insertion. Null: no stop is compressible.
+	 */
+	public VehicleDataEntryFactoryImpl(DvrpLoadType loadType, StopWaypointFactory stopWaypointFactory,
+			@Nullable ScheduleTimingUpdater.StayTaskEndTimeCalculator stopEndTimeCalculator) {
 		this.loadType = loadType;
-        this.stopWaypointFactory = stopWaypointFactory;
-    }
+		this.stopWaypointFactory = stopWaypointFactory;
+		this.stopEndTimeCalculator = stopEndTimeCalculator;
+	}
 
 	public VehicleEntry create(DvrpVehicle vehicle, double currentTime) {
 		Schedule schedule = vehicle.getSchedule();
@@ -118,10 +134,33 @@ public class VehicleDataEntryFactoryImpl implements VehicleEntry.EntryFactory {
 			}
 		}
 
-		var slackTimes = computeSlackTimes(vehicle, currentTime, stops, startStop, precedingStayTimes);
+		List<Double> compressibleStopDurations = compressibleStopDurations(vehicle, stopTasks);
+		var slackTimes = computeSlackTimes(vehicle, currentTime, stops, startStop, precedingStayTimes, compressibleStopDurations);
 
 		return new VehicleEntry(vehicle, new Waypoint.Start(startTask, start.link, start.time, outgoingOccupancy),
-				ImmutableList.copyOf(stops), slackTimes, precedingStayTimes, currentTime);
+				ImmutableList.copyOf(stops), slackTimes, precedingStayTimes, compressibleStopDurations, currentTime);
+	}
+
+	/**
+	 * For each stop, how long it takes if it began at its planned end (as the schedule timing updater would shift it), subtracted
+	 * from its planned duration: the part of the stop that is waiting. Null if compression is not considered.
+	 */
+	@Nullable
+	private List<Double> compressibleStopDurations(DvrpVehicle vehicle, List<DrtStopTask> stopTasks) {
+		if (stopEndTimeCalculator == null) {
+			return null;
+		}
+		List<Double> compressible = new ArrayList<>(stopTasks.size());
+		for (DrtStopTask task : stopTasks) {
+			if (task instanceof DrtCapacityChangeTask) {
+				compressible.add(0.0);
+				continue;
+			}
+			double plannedDuration = task.getEndTime() - task.getBeginTime();
+			double durationIfLate = stopEndTimeCalculator.calcNewEndTime(vehicle, task, task.getEndTime()) - task.getEndTime();
+			compressible.add(Math.max(0, plannedDuration - durationIfLate));
+		}
+		return compressible;
 	}
 
 	/**
@@ -146,6 +185,17 @@ public class VehicleDataEntryFactoryImpl implements VehicleEntry.EntryFactory {
 	 */
 	static double[] computeSlackTimes(DvrpVehicle vehicle, double now, StopWaypoint[] stops, StopWaypoint start,
 									  List<Double> precedingStayTimes) {
+		return computeSlackTimes(vehicle, now, stops, start, precedingStayTimes, null);
+	}
+
+	/**
+	 * Slack for each insertion point: how much later the vehicle may get there without violating a constraint further on. A
+	 * stay before a stop absorbs delay before its arrival; a compressible stop (it waits) absorbs delay between its arrival and
+	 * its departure, so it relaxes the departure constraints of this stop and of the later ones, and the ride duration of
+	 * passengers alighting later, but not its own latest arrival nor the ride of passengers alighting at it.
+	 */
+	static double[] computeSlackTimes(DvrpVehicle vehicle, double now, StopWaypoint[] stops, StopWaypoint start,
+									  List<Double> precedingStayTimes, @Nullable List<Double> compressibleStopDurations) {
 		double[] slackTimes = new double[stops.length + 2];
 
 		//vehicle
@@ -162,9 +212,14 @@ public class VehicleDataEntryFactoryImpl implements VehicleEntry.EntryFactory {
 		for (int i = stops.length - 1; i >= 0; i--) {
 			StopWaypoint stop = stops[i];
 
-			// Check time window constraints at this stop
+			// Check time window constraints at this stop; a delay of the arrival reaches the departure reduced by the
+			// compressible duration
+			double compressible = compressibleStopDurations == null ? 0 : compressibleStopDurations.get(i);
+			timeWindowSlack = Math.min(stop.getLatestDepartureTime() - stop.getTask().getEndTime(), timeWindowSlack) + compressible;
 			timeWindowSlack = Math.min(stop.getLatestArrivalTime() - stop.getTask().getBeginTime(), timeWindowSlack);
-			timeWindowSlack = Math.min(stop.getLatestDepartureTime() - stop.getTask().getEndTime(), timeWindowSlack);
+
+			// the compression absorbs delay for passengers alighting later, not for those alighting here (on arrival)
+			accumulatedStayTime += compressible;
 
 			// Ride duration constraints of passengers dropping off at this stop start to bind here ...
 			for (AcceptedDrtRequest req : stop.getTask().getDropoffRequests().values()) {
