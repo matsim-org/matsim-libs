@@ -62,9 +62,19 @@ import java.util.Set;
 
 public class TestScenarioBuilder {
 	private final MatsimTestUtils utils;
+	private final String outputSubdirectory;
 
 	public TestScenarioBuilder(MatsimTestUtils utils) {
+		this(utils, "");
+	}
+
+	public static TestScenarioBuilder forParameterizedTest(MatsimTestUtils utils) {
+		return new TestScenarioBuilder(utils, utils.getParameterizedTestInputString() + "/");
+	}
+
+	private TestScenarioBuilder(MatsimTestUtils utils, String outputSubdirectory) {
 		this.utils = utils;
+		this.outputSubdirectory = outputSubdirectory;
 	}
 
 	// NETWORK PART
@@ -384,7 +394,7 @@ public class TestScenarioBuilder {
 	private Config prepareConfig() {
 		Config config = ConfigUtils.createConfig();
 
-		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		config.controller().setOutputDirectory(utils.getOutputDirectory(outputSubdirectory));
 		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
 
 		ActivityParams genericActivity = new ActivityParams("generic");

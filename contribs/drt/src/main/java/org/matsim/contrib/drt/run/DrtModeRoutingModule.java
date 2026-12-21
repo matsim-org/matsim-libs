@@ -33,6 +33,8 @@ import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.drt.estimator.DrtEstimator;
 import org.matsim.contrib.drt.estimator.EstimationRoutingModuleProvider;
 import org.matsim.contrib.drt.optimizer.constraints.ConstraintSetChooser;
+import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsParams;
+import org.matsim.contrib.drt.optimizer.constraints.SpatialConstraintSetChooser;
 import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSet;
 import org.matsim.contrib.drt.routing.DefaultDrtRouteConstraintsCalculator;
 import org.matsim.contrib.drt.routing.DefaultDrtRouteUpdater;
@@ -148,11 +150,17 @@ public class DrtModeRoutingModule extends AbstractDvrpModeModule {
 
 		bindModal(DrtRouteConstraintsCalculator.class).toProvider(modalProvider(getter -> new DefaultDrtRouteConstraintsCalculator(
 				drtCfg, getter.getModal(ConstraintSetChooser.class)))).in(Singleton.class);
-		DrtOptimizationConstraintsSet optimizationConstraintsSet = drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet();
-		bindModal(ConstraintSetChooser.class).toProvider(
-				() -> (departureTime, accessActLink, egressActLink, person, tripAttributes)
-						-> Optional.of(optimizationConstraintsSet)
-		).in(Singleton.class);
+		DrtOptimizationConstraintsParams constraintsParams = drtCfg.addOrGetDrtOptimizationConstraintsParams();
+		DrtOptimizationConstraintsSet optimizationConstraintsSet = constraintsParams.addOrGetDefaultDrtOptimizationConstraintsSet();
+		constraintsParams.getSpatialConstraintSetChooserParams().ifPresentOrElse(
+				spatialParams -> bindModal(ConstraintSetChooser.class).toProvider(modalProvider(
+						getter -> SpatialConstraintSetChooser.create(spatialParams, constraintsParams,
+								getter.getModal(Network.class), getConfig().getContext(),
+								getConfig().global().getCoordinateSystem()))).in(Singleton.class),
+				() -> bindModal(ConstraintSetChooser.class).toProvider(
+						() -> (departureTime, accessActLink, egressActLink, person, tripAttributes)
+								-> Optional.of(optimizationConstraintsSet)
+				).in(Singleton.class));
 
 		if (drtCfg.getServiceRegimesParams().isPresent()) {
 			bindModal(DrtServiceRegimes.class).toProvider(modalProvider(

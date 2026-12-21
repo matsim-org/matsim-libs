@@ -44,8 +44,6 @@ class JspritOptimization{
 	 */
 	void solveVRP( Scenario originalScenario ) {
 
-		CarriersUtils.addRoadPricingForVRPToEnsureSolutionsBasedOnNetworkModes(originalScenario );
-
 		boolean splitCarrier = true;
 
 		// comparison of results for hannover: increasing to maxServicesPerCarrier = 300 results in:
