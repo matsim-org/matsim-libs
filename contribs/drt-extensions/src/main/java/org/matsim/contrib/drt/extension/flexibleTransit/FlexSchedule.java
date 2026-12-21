@@ -22,6 +22,7 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.ChainedDeparture;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
@@ -50,8 +51,8 @@ final class FlexSchedule {
 	 * @throws IllegalArgumentException if a route does not start with a mandatory stop, or a chain is not a simple sequence of
 	 *                                  later departures of the same route: chained to another route, to a missing departure, to
 	 *                                  more than one departure, from more than one departure, to a departure that is not later,
-	 *                                  or to one that must leave before this one reaches its last mandatory stop (by the offsets;
-	 *                                  the drive between them is not known here)
+	 *                                  or to one that must leave its first stop before this one may leave its last mandatory stop
+	 *                                  (with awaitDeparture there; the drive between them is not known here)
 	 */
 	public static FlexSchedule of(TransitSchedule schedule) {
 		Map<TransitRoute, FlexRouteSpec> specs = new IdentityHashMap<>();
@@ -61,7 +62,7 @@ final class FlexSchedule {
 				FlexRouteSpec spec = FlexRouteSpec.of(route);
 				specs.put(route, spec);
 				if (!spec.mandatoryAndOnDemand().isEmpty()) {
-					log.warn("Route {} of line {}: stops {} are mandatory at one position and on-demand at another; they count as"
+					log.info("Route {} of line {}: stops {} are mandatory at one position and on-demand at another; they count as"
 						+ " mandatory everywhere, so their on-demand positions add no stop", route.getId(), line.getId(),
 						spec.mandatoryAndOnDemand());
 				}
@@ -90,14 +91,15 @@ final class FlexSchedule {
 								+ " does not depart after " + departure.getId() + ", which it is chained to");
 						}
 						TransitRouteStop last = spec.mandatoryStops().getLast();
-						double end = departure.getDepartureTime() + ScheduleTimes.arrivalOffset(last);
+						OptionalTime earliestDeparture = ScheduleTimes.earliestDepartureOffset(last);
 						double latestStart = following.getDepartureTime()
 							+ ScheduleTimes.latestDepartureOffset(spec.mandatoryStops().getFirst());
-						if (latestStart < end) {
+						if (earliestDeparture.isDefined() && latestStart < departure.getDepartureTime() + earliestDeparture.seconds()) {
 							throw new IllegalArgumentException("Departure " + following.getId() + " of route " + route.getId()
-								+ " must leave its first stop by " + latestStart + " s, before " + departure.getId()
-								+ " reaches its last mandatory stop " + last.getStopFacility().getId() + " at " + end
-								+ " s; the vehicle running the chain cannot make it");
+								+ " must leave its first stop by " + latestStart + " s, but " + departure.getId()
+								+ ", which it is chained to, may not leave its last mandatory stop " + last.getStopFacility().getId()
+								+ " before " + (departure.getDepartureTime() + earliestDeparture.seconds())
+								+ " s (awaitDeparture); a chained departure must not have to start before the previous one may end");
 						}
 						if (!chainedTo.add(following.getId())) {
 							throw new IllegalArgumentException("Departure " + following.getId() + " of route " + route.getId()

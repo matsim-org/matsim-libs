@@ -25,6 +25,7 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,21 +43,27 @@ public final class FlexRouteSpec {
 	private final Set<Id<TransitStopFacility>> mandatoryStopIds;
 	/** segments.get(k) follows mandatory stop k; the last one is the open segment. */
 	private final List<Segment> segments;
+	/** Stops listed as on-demand at some position but mandatory at another; they are in no segment. */
+	private final Set<Id<TransitStopFacility>> mandatoryAndOnDemand;
 
-	private FlexRouteSpec(TransitRoute route, List<TransitRouteStop> mandatoryStops, List<Segment> segments) {
+	private FlexRouteSpec(TransitRoute route, List<TransitRouteStop> mandatoryStops, Set<Id<TransitStopFacility>> mandatoryStopIds,
+						  List<Segment> segments, Set<Id<TransitStopFacility>> mandatoryAndOnDemand) {
 		this.route = route;
 		this.mandatoryStops = List.copyOf(mandatoryStops);
+		this.mandatoryStopIds = Set.copyOf(mandatoryStopIds);
 		this.segments = List.copyOf(segments);
-		Set<Id<TransitStopFacility>> ids = new LinkedHashSet<>();
-		mandatoryStops.forEach(stop -> ids.add(stop.getStopFacility().getId()));
-		this.mandatoryStopIds = Set.copyOf(ids);
+		this.mandatoryAndOnDemand = Collections.unmodifiableSet(new LinkedHashSet<>(mandatoryAndOnDemand));
 	}
 
 	/**
-	 * @throws IllegalArgumentException if the route does not start with a mandatory stop, a mandatory stop has neither an
-	 *                                  arrival nor a departure offset, or no latest departure offset, a mandatory stop is reached
-	 *                                  before the previous one is left (by their offsets). A latest departure before the
-	 *                                  departure offset is already rejected by the transit schedule.
+	 * A stop listed as on-demand at one position and as mandatory at another (e.g. the start of a loop, passed again on the way
+	 * back) is mandatory only: it is left out of the segments ({@link #mandatoryAndOnDemand()}).
+	 *
+	 * @throws IllegalArgumentException if the route does not start with a mandatory stop; if a mandatory stop has neither an
+	 *                                  arrival nor a departure offset, no latest departure offset, or a latest arrival (its arrival
+	 *                                  offset) after its latest departure; or if along the mandatory stops a stop is reached before the previous one
+	 *                                  is left or the latest departure decreases (all by the offsets). A latest departure before
+	 *                                  the departure offset is already rejected by the transit schedule.
 	 */
 	public static FlexRouteSpec of(TransitRoute route) {
 		List<TransitRouteStop> mandatory = new ArrayList<>();
@@ -85,22 +92,46 @@ public final class FlexRouteSpec {
 		if (mandatory.isEmpty()) {
 			throw new IllegalArgumentException("Route " + route.getId() + " has no mandatory stop");
 		}
-		for (int k = 1; k < mandatory.size(); k++) {
-			TransitRouteStop previous = mandatory.get(k - 1);
+		for (int k = 0; k < mandatory.size(); k++) {
 			TransitRouteStop stop = mandatory.get(k);
+			// the arrival offset is the latest arrival (ScheduleTimes), so it may lie after the departure offset (the timetable
+			// time), but not after the latest departure
+			if (ScheduleTimes.latestArrivalOffset(route, stop) > ScheduleTimes.latestDepartureOffset(stop)) {
+				throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of route " + route.getId()
+					+ " has its latest arrival (arrival offset) " + ScheduleTimes.latestArrivalOffset(route, stop)
+					+ " s after its latest departure " + ScheduleTimes.latestDepartureOffset(stop) + " s");
+			}
+			if (k == 0) {
+				continue;
+			}
+			TransitRouteStop previous = mandatory.get(k - 1);
 			if (ScheduleTimes.arrivalOffset(stop) < ScheduleTimes.departureOffset(previous)) {
 				throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of route " + route.getId()
 					+ " is reached at offset " + ScheduleTimes.arrivalOffset(stop) + " s, before the departure from "
 					+ previous.getStopFacility().getId() + " at " + ScheduleTimes.departureOffset(previous)
 					+ " s; offsets must not decrease along the mandatory stops");
 			}
+			if (ScheduleTimes.latestDepartureOffset(stop) < ScheduleTimes.latestDepartureOffset(previous)) {
+				throw new IllegalArgumentException("Mandatory stop " + stop.getStopFacility().getId() + " of route " + route.getId()
+					+ " has the latest departure offset " + ScheduleTimes.latestDepartureOffset(stop) + " s, before the one of "
+					+ previous.getStopFacility().getId() + " (" + ScheduleTimes.latestDepartureOffset(previous)
+					+ " s); latest departures must not decrease along the mandatory stops");
+			}
+		}
+
+		Set<Id<TransitStopFacility>> mandatoryIds = new LinkedHashSet<>();
+		mandatory.forEach(stop -> mandatoryIds.add(stop.getStopFacility().getId()));
+		Set<Id<TransitStopFacility>> mandatoryAndOnDemand = new LinkedHashSet<>();
+		for (Set<Id<TransitStopFacility>> onDemand : onDemandByMandatory) {
+			onDemand.stream().filter(mandatoryIds::contains).forEach(mandatoryAndOnDemand::add);
+			onDemand.removeAll(mandatoryIds);
 		}
 
 		List<Segment> segments = new ArrayList<>();
 		for (int k = 0; k < mandatory.size(); k++) {
 			segments.add(new StopSetSegment(k, k == mandatory.size() - 1, onDemandByMandatory.get(k)));
 		}
-		return new FlexRouteSpec(route, mandatory, segments);
+		return new FlexRouteSpec(route, mandatory, mandatoryIds, segments, mandatoryAndOnDemand);
 	}
 
 	public TransitRoute route() {
@@ -125,20 +156,17 @@ public final class FlexRouteSpec {
 		return -1;
 	}
 
-	/**
-	 * Whether the stop is a mandatory stop of the route, at any position. A stop that is mandatory at one position and on-demand
-	 * at another (e.g. the start of a loop, passed again on the way back) counts as mandatory everywhere: passengers board and
-	 * alight there only into a stop the vehicle makes anyway, its on-demand positions add no stop ({@link SegmentFilter}).
-	 */
+	/** Whether the stop is a mandatory stop of the route, at any position. */
 	public boolean isMandatory(Id<TransitStopFacility> stopId) {
 		return mandatoryStopIds.contains(stopId);
 	}
 
-	/** The stops that are mandatory at one position and on-demand at another; they count as mandatory ({@link #isMandatory}). */
+	/**
+	 * The stops listed as on-demand at one position and as mandatory at another. They are mandatory only and in no segment,
+	 * so their on-demand positions add no stop.
+	 */
 	public Set<Id<TransitStopFacility>> mandatoryAndOnDemand() {
-		Set<Id<TransitStopFacility>> both = new LinkedHashSet<>();
-		segments.forEach(segment -> mandatoryStopIds.stream().filter(segment::allows).forEach(both::add));
-		return both;
+		return mandatoryAndOnDemand;
 	}
 
 	/** One segment after each mandatory stop, in route order; the last one is open. */

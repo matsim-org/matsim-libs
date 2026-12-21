@@ -176,21 +176,34 @@ class FlexRouteSpecTest {
 				.hasMessageContaining("does not depart after");
 	}
 
-	/** The next departure must leave room for the current one: it cannot start before the current one reaches its last stop. */
+	/**
+	 * A chained departure must not have to start before the previous one may leave its last mandatory stop: with awaitDeparture
+	 * there the vehicle waits for that time. Here the last mandatory stop opens a segment.
+	 */
 	@Test
-	void chainedDepartureBeforeTheEndOfTheServiceIsRejected() {
-		TransitRoute r1 = route("r1", mandatory(m0), stop(m1, 900, 900, 1200));
-		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 3600 + 600));
+	void chainedDepartureBeforeTheAwaitedEndOfTheServiceIsRejected() {
+		TransitRoute r1 = route("r1", stop(m0, 0, 0, 300), awaiting(m1, 900, 1200), onDemand(o1));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 3600 + 500));
 		chain(r1, "d", "d2");
 
 		assertThatThrownBy(() -> FlexSchedule.of(schedule(r1))).isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("d2").hasMessageContaining("before d reaches its last mandatory stop");
+				.hasMessageContaining("d2").hasMessageContaining("may not leave its last mandatory stop m1 before 4500");
 	}
 
-	/** Reaching the last stop just in time for the latest departure of the next one is fine (no drive between them assumed). */
+	/** Starting at the latest departure of the next one right when the previous one may leave is fine. */
 	@Test
-	void chainedDepartureRightAtTheEndOfTheServiceIsAccepted() {
-		TransitRoute r1 = route("r1", stop(m0, 0, 0, 300), stop(m1, 900, 900, 1200));
+	void chainedDepartureRightAtTheAwaitedEndOfTheServiceIsAccepted() {
+		TransitRoute r1 = route("r1", stop(m0, 0, 0, 300), awaiting(m1, 900, 1200), onDemand(o1));
+		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 3600 + 600));
+		chain(r1, "d", "d2");
+
+		assertThat(FlexSchedule.of(schedule(r1)).spec(r1).mandatoryStops()).hasSize(2);
+	}
+
+	/** Without awaitDeparture the vehicle may reach the last stop before its planned arrival: a tight chain is not rejected. */
+	@Test
+	void tightChainWithoutAwaitDepartureIsAccepted() {
+		TransitRoute r1 = route("r1", mandatory(m0), stop(m1, 900, 900, 1200));
 		r1.addDeparture(f.createDeparture(Id.create("d2", Departure.class), 3600 + 600));
 		chain(r1, "d", "d2");
 
@@ -205,11 +218,30 @@ class FlexRouteSpecTest {
 	}
 
 	@Test
-	void mandatoryStopsWithDecreasingOffsetsAreRejected() {
+	void mandatoryStopReachedBeforeThePreviousIsLeftIsRejected() {
 		TransitRoute route = route("r1", mandatory(m0), stop(m1, 900, 900, 900), stop(m2, 600, 600, 900));
 
 		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("m2").hasMessageContaining("before the departure from m1");
+	}
+
+	@Test
+	void decreasingLatestDeparturesAreRejected() {
+		TransitRoute route = route("r1", mandatory(m0), stop(m1, 900, 900, 1200), stop(m2, 1000, 1000, 1100));
+
+		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("m2").hasMessageContaining("latest departures must not decrease");
+	}
+
+	/** The arrival offset is the latest arrival: it may follow the timetable departure, not the latest departure. */
+	@Test
+	void latestArrivalAfterTheLatestDepartureIsRejected() {
+		assertThat(FlexRouteSpec.of(route("r1", mandatory(m0), stop(m1, 1000, 900, 1200), stop(m2, 1400, 1400, 1400)))
+				.mandatoryStops()).hasSize(3);
+
+		TransitRoute route = route("r2", mandatory(m0), stop(m1, 1300, 900, 1200), stop(m2, 1400, 1400, 1400));
+		assertThatThrownBy(() -> FlexRouteSpec.of(route)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("m1").hasMessageContaining("after its latest departure");
 	}
 
 	/** A facility served twice as a mandatory stop (e.g. a figure-eight) is fine. */
@@ -221,21 +253,35 @@ class FlexRouteSpecTest {
 	}
 
 	/**
-	 * Mandatory at one position and on-demand at another (the start of a loop, passed again on the way back): the stop counts
-	 * as mandatory, and the schedule is accepted.
+	 * Mandatory at one position and on-demand at another (the start of a loop, passed again on the way back): the stop is
+	 * mandatory only and in no segment; an open segment made of such stops only is empty.
 	 */
 	@Test
-	void facilityBothMandatoryAndOnDemandCountsAsMandatory() {
+	void facilityBothMandatoryAndOnDemandIsMandatoryOnly() {
 		TransitRoute r1 = route("r1", mandatory(m0), onDemand(o1), stop(m1, 600, 600, 600), onDemand(m0));
 
 		FlexRouteSpec spec = FlexSchedule.of(schedule(r1)).spec(r1);
 		assertThat(spec.isMandatory(m0.getId())).isTrue();
+		assertThat(spec.segmentsAllowing(m0.getId())).isEmpty();
+		assertThat(spec.segmentsAllowing(o1.getId())).hasSize(1);
 		assertThat(spec.mandatoryAndOnDemand()).containsExactly(m0.getId());
-		assertThat(FlexRouteSpec.of(route("r2", mandatory(m0), onDemand(o1), stop(m1, 600, 600, 600))).mandatoryAndOnDemand())
-				.isEmpty();
+		assertThat(spec.hasOpenSegment()).isFalse();
+	}
+
+	@Test
+	void stopsOnlyOnDemandOrOnlyMandatory_noneIsBoth() {
+		FlexRouteSpec spec = FlexRouteSpec.of(route("r1", mandatory(m0), onDemand(o1), stop(m1, 600, 600, 600)));
+
+		assertThat(spec.mandatoryAndOnDemand()).isEmpty();
+		assertThat(spec.segmentsAllowing(o1.getId())).hasSize(1);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
+
+	private TransitRouteStop awaiting(TransitStopFacility facility, double departure, double latestDeparture) {
+		return f.createTransitRouteStopBuilder(facility).arrivalOffset(departure).departureOffset(departure)
+				.latestDepartureOffset(latestDeparture).awaitDepartureTime(true).build();
+	}
 
 	private TransitRouteStop stop(TransitStopFacility facility, double arrival, double departure, double latestDeparture) {
 		return f.createTransitRouteStopBuilder(facility).arrivalOffset(arrival).departureOffset(departure)
