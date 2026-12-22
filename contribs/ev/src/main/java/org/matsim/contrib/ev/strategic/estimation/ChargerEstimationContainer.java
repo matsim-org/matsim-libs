@@ -97,7 +97,7 @@ public final class ChargerEstimationContainer {
 					double failureProbability = Double.parseDouble(row.get(header.indexOf("failureProbability")));
 
 					List<Item> items = data.computeIfAbsent(chargerId,
-							id -> new ArrayList<>(Collections.nCopies(binning.bins, null)));
+							_ -> new ArrayList<>(Collections.nCopies(binning.bins, null)));
 					items.set(binIndex, new Item(waitTime, failureProbability));
 				}
 			}
