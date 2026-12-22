@@ -645,6 +645,180 @@ public class SwissRailRaptorCore {
         return result;
     }
 
+    /**
+     * Calculates the least cost trees for several departure times at once ("range tree"). The departure times are
+     * handled from the latest to the earliest, and the labels of later departure times are reused, so each further
+     * departure time is only an update from the stops it improves (the idea of rRAPTOR). This is much faster than a
+     * separate {@link #calcLeastCostTree} per departure time.
+     * <p>
+     * For a single departure time, the result is the same as {@link #calcLeastCostTree}. For several, it is mostly the
+     * same: both keep one label per stop, which with generalized costs is a heuristic (an earlier but more expensive
+     * arrival at a transfer stop can be dropped although it would allow a cheaper connection later). The range tree
+     * runs into this at other places, so a small share of the arrivals differ (ties, cheaper or more expensive ones).
+     * <p>
+     * To make labels of different departure times comparable, the start labels of departure time {@code t} get the
+     * additional cost of waiting from the earliest departure time to {@code t} (the same "cost offset" as in
+     * {@link #calcRoutes}). Boarding then adds the waiting cost from {@code t} to the vehicle departure, so the cost of a
+     * path no longer depends on the departure time it was found for.
+     *
+     * @param departureTimes the departure times, in strictly ascending order
+     */
+    public RaptorRangeTree calcLeastCostTreeRange(RaptorTimetable timetable, double[] departureTimes, Collection<InitialStop> startStops, RaptorParameters parameters, Person person) {
+        if (this.data.config.isUseTimetableUpdates()) {
+            throw new IllegalStateException("SwissRailRaptor: timetable updates cannot be combined with the range tree.");
+        }
+        if (this.useCapacityConstraints) {
+            throw new IllegalStateException("SwissRailRaptor: capacity constraints cannot be combined with the range tree.");
+        }
+        if (parameters.isExactDeparturesOnly()) {
+            throw new IllegalArgumentException("SwissRailRaptor: exactDeparturesOnly cannot be combined with the range tree.");
+        }
+        for (int k = 1; k < departureTimes.length; k++) {
+            if (!(departureTimes[k] > departureTimes[k - 1])) {
+                throw new IllegalArgumentException("departure times must be strictly ascending");
+            }
+        }
+        useTimetable(timetable);
+        reset();
+        RaptorRangeTree result = new RaptorRangeTree(this.data, departureTimes, parameters);
+        if (departureTimes.length == 0) {
+            return result;
+        }
+
+        CachingTransferProvider transferProvider = this.data.new CachingTransferProvider();
+        double waitingCostPerSecond = -parameters.getMarginalUtilityOfWaitingPt_utl_s();
+        double earliestDepartureTime = departureTimes[0];
+        PathElement[] recordedPathPerStop = new PathElement[this.data.countStops];
+
+        for (int k = departureTimes.length - 1; k >= 0; k--) {
+            double depTime = departureTimes[k];
+            double costOffset = waitingCostPerSecond * (depTime - earliestDepartureTime);
+            this.improvedStops.clear();
+            this.improvedRouteStopIndices.clear();
+            this.scratchRouteStopBits.clear();
+            this.scratchStopBits.clear();
+
+            boolean hasInitialBits = true;
+            // A fresh tree only gets to the transfers from the start stops if riding from a start stop improves some
+            // stop in its first round. Here, the labels of later departure times may already be better, so this is
+            // decided by whether a ride from a start stop to a later stop is possible at all.
+            boolean anyDeparture = false;
+            for (InitialStop stop : startStops) {
+                int[] routeStopIndices = this.data.routeStopsPerStopFacility.get(stop.stop);
+                if (routeStopIndices == null) {
+                    continue; // a stop no route serves
+                }
+                for (int routeStopIndex : routeStopIndices) {
+                    RRouteStop toRouteStop = this.data.routeStops[routeStopIndex];
+                    if (!toRouteStop.routeStop.isAllowBoarding()) {
+                        continue;
+                    }
+                    int arrivalTime = (int) (depTime + stop.accessTime);
+                    double arrivalCost = stop.accessCost + costOffset;
+                    if (!anyDeparture && canRideOn(routeStopIndex, arrivalTime)) {
+                        anyDeparture = true;
+                    }
+                    PathElement pe = new PathElement(null, toRouteStop, TIME_UNDEFINED, TIME_UNDEFINED, TIME_UNDEFINED, arrivalTime, arrivalCost, 0, stop.distance, 0, true, false, null, stop);
+                    this.arrivalPathPerRouteStop[routeStopIndex] = pe;
+                    this.arrivalPathPerStop[toRouteStop.stopFacilityIndex] = pe;
+                    this.leastArrivalCostAtRouteStop[routeStopIndex] = arrivalCost;
+                    this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex] = arrivalCost;
+                    this.improvedRouteStopIndices.set(routeStopIndex);
+                    // this is special: make sure we can transfer even at the start stop
+                    this.scratchRouteStopBits.set(routeStopIndex);
+                    this.scratchStopBits.set(toRouteStop.stopFacilityIndex);
+                }
+            }
+
+            // the main loop, as in calcLeastCostTree, but starting from the labels of the later departure times
+            int maxTransfers = parameters.getMaxTransfers();
+            int transfers = 0;
+            while (true) {
+                exploreRoutes(parameters, person, transferProvider);
+                if (this.improvedStops.isEmpty() && !(hasInitialBits && anyDeparture)) {
+                    break;
+                }
+                if (hasInitialBits) {
+                    this.improvedRouteStopIndices.or(this.scratchRouteStopBits);
+                    this.improvedStops.or(this.scratchStopBits);
+                    this.scratchRouteStopBits.clear();
+                    this.scratchStopBits.clear();
+                    hasInitialBits = false;
+                }
+                if (transfers > maxTransfers) {
+                    break;
+                }
+                handleTransfers(true, parameters, transferProvider);
+                transfers++;
+                if (this.improvedRouteStopIndices.isEmpty()) {
+                    break;
+                }
+            }
+
+            for (int index = 0; index < this.data.countStops; index++) {
+                PathElement pe = this.arrivalPathPerStop[index];
+                if (pe != null && pe != recordedPathPerStop[index]) {
+                    result.record(index, k, pe);
+                    recordedPathPerStop[index] = pe;
+                }
+            }
+        }
+        result.finish();
+        return result;
+    }
+
+    /** Whether a departure can be boarded at the route stop at the given time and it serves a later stop with alighting. */
+    private boolean canRideOn(int routeStopIndex, int time) {
+        RRouteStop routeStop = this.data.routeStops[routeStopIndex];
+        RRoute route = this.data.routes[routeStop.transitRouteIndex];
+        if (findNextDepartureIndex(route, routeStop, time) < 0) {
+            return false;
+        }
+        for (int i = routeStopIndex + 1; i < route.indexFirstRouteStop + route.countRouteStops; i++) {
+            if (this.data.routeStops[i].routeStop.isAllowAlighting()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The travel info of {@code destination} as {@link #getTravelInfo} would give it for a tree with departure time
+     * {@code depTime}: the waiting time at the start stop counts from the time it is reached when starting then.
+     */
+    static TravelInfo getTravelInfo(PathElement destination, RaptorParameters parameters, double depTime) {
+        PathElement firstStage = destination;
+        PathElement secondStage = null;
+        while (firstStage.comingFrom != null) {
+            secondStage = firstStage;
+            firstStage = firstStage.comingFrom;
+        }
+        int arrivalTimeAtLastStop = destination.arrivalTime;
+        int departureTimeAtFirstStop = destination.firstDepartureTime;
+        if (departureTimeAtFirstStop == TIME_UNDEFINED) {
+            departureTimeAtFirstStop = arrivalTimeAtLastStop;
+        }
+        double accessTime = firstStage.initialStop.accessTime;
+        double accessCost = firstStage.initialStop.accessCost;
+
+        // the cost of the path without the start label and the waiting at the start stop, independent of the start time
+        double waitingCostFromLabel = (departureTimeAtFirstStop - firstStage.arrivalTime) * -parameters.getMarginalUtilityOfWaitingPt_utl_s();
+        double travelCost = destination.arrivalTravelCost - firstStage.arrivalTravelCost - waitingCostFromLabel;
+
+        int startArrivalTime = (int) (depTime + firstStage.initialStop.accessTime);
+        double waitingTime = departureTimeAtFirstStop - startArrivalTime;
+        double waitingCost = waitingTime * -parameters.getMarginalUtilityOfWaitingPt_utl_s();
+        int transferCount = destination.transferCount;
+        if (destination.isTransfer && transferCount > 0) {
+            transferCount--;
+        }
+        if (secondStage != null && secondStage.isTransfer && transferCount > 0) {
+            transferCount--;
+        }
+        Id<TransitStopFacility> departureStopId = firstStage.toRouteStop.routeStop.getStopFacility().getId();
+        return new TravelInfo(departureStopId, departureTimeAtFirstStop, arrivalTimeAtLastStop, travelCost, accessTime, accessCost, transferCount, waitingTime, waitingCost, destination);
+    }
+
 		private void observeArrival(PathElement pe, RaptorObserver observer) {
 			PathElement backpointer = pe.comingFrom;
 			if (backpointer != null) {
@@ -1239,6 +1413,11 @@ public class SwissRailRaptorCore {
             this.waitingCost = waitingCost;
             this.destinationPath = destinationPath;
             this.isWalkOnly = computeWalkOnly(destinationPath);
+        }
+
+        /** The transfer costs of the connection, which {@link #travelCost} does not contain. */
+        double getTransferCost() {
+            return this.destinationPath.arrivalTransferCost;
         }
 
         public RaptorRoute getRaptorRoute() {
