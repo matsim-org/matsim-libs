@@ -61,47 +61,45 @@ public final class ChargerEstimationContainer {
 	}
 
 	public void write(URL outputUrl, String delimiter) throws IOException {
-		BufferedWriter writer = IOUtils.getBufferedWriter(outputUrl);
+		try (BufferedWriter writer = IOUtils.getBufferedWriter(outputUrl)) {
+			writer.write(String.join(delimiter, "chargerId", "binIndex", "waitTime", "failureProbability") + "\n");
 
-		writer.write(String.join(delimiter, "chargerId", "binIndex", "waitTime", "failureProbability") + "\n");
+			for (var entry : data.entrySet()) {
+				Id<Charger> chargerId = entry.getKey();
+				List<Item> items = entry.getValue();
 
-		for (var entry : data.entrySet()) {
-			Id<Charger> chargerId = entry.getKey();
-			List<Item> items = entry.getValue();
+				for (int k = 0; k < binning.bins; k++) {
+					Item item = items.get(k);
 
-			for (int k = 0; k < binning.bins; k++) {
-				Item item = items.get(k);
-
-				writer.write(String.join(delimiter, chargerId.toString(), String.valueOf(k),
-						String.valueOf(item.waitTime()), String.valueOf(item.failureProbability())) + "\n");
+					writer.write(String.join(delimiter, chargerId.toString(), String.valueOf(k),
+							String.valueOf(item.waitTime()), String.valueOf(item.failureProbability())) + "\n");
+				}
 			}
 		}
-
-		writer.close();
 	}
 
 	public void read(URL inputUrl, String delimiter) throws IOException {
-		BufferedReader reader = IOUtils.getBufferedReader(inputUrl);
+		try (BufferedReader reader = IOUtils.getBufferedReader(inputUrl)) {
+			String line;
+			List<String> header = null;
 
-		String line = null;
-		List<String> header = null;
+			data.clear();
 
-		data.clear();
+			while ((line = reader.readLine()) != null) {
+				List<String> row = List.of(line.split(Pattern.quote(delimiter)));
 
-		while ((line = reader.readLine()) != null) {
-			List<String> row = List.of(line.split(Pattern.quote(delimiter)));
+				if (header == null) {
+					header = row;
+				} else {
+					Id<Charger> chargerId = Id.create(row.get(header.indexOf("chargerId")), Charger.class);
+					int binIndex = Integer.parseInt(row.get(header.indexOf("binIndex")));
+					double waitTime = Double.parseDouble(row.get(header.indexOf("waitTime")));
+					double failureProbability = Double.parseDouble(row.get(header.indexOf("failureProbability")));
 
-			if (header == null) {
-				header = row;
-			} else {
-				Id<Charger> chargerId = Id.create(row.get(header.indexOf("chargerId")), Charger.class);
-				int binIndex = Integer.parseInt(row.get(header.indexOf("binIndex")));
-				double waitTime = Double.parseDouble(row.get(header.indexOf("waitTime")));
-				double failureProbability = Double.parseDouble(row.get(header.indexOf("failureProbability")));
-
-				List<Item> items = data.computeIfAbsent(chargerId,
-						id -> new ArrayList<>(Collections.nCopies(binning.bins, null)));
-				items.set(binIndex, new Item(waitTime, failureProbability));
+					List<Item> items = data.computeIfAbsent(chargerId,
+							id -> new ArrayList<>(Collections.nCopies(binning.bins, null)));
+					items.set(binIndex, new Item(waitTime, failureProbability));
+				}
 			}
 		}
 
@@ -115,7 +113,5 @@ public final class ChargerEstimationContainer {
 				}
 			}
 		}
-
-		reader.close();
 	}
 }
