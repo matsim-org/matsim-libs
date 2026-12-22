@@ -256,8 +256,14 @@ public class SwissRailRaptor implements TransitRouter {
      * The least cost trees from {@code fromStops} for several departure times at once, see
      * {@link SwissRailRaptorCore#calcLeastCostTreeRange}. As with {@link #calcTree(Collection, double, RaptorParameters, Person)},
      * the trees start at the stops without access times.
+     * <p>
+     * This is much faster than one {@link #calcTree} per departure time, but not always the same: both keep one label per
+     * stop, which with generalized costs is a heuristic, and the range tree reuses labels of later departure times. A
+     * small share of the arrivals (about 1 % in tests) differs, mostly ties, but some are cheaper and some more
+     * expensive (about 0.5 %). Memory: the result keeps the label chain ({@code PathElement}s) of every distinct
+     * arrival per stop, so it grows with the number of stops times the number of connections found per stop.
      *
-     * @param departureTimes the departure times, in strictly ascending order
+     * @param departureTimes the departure times, finite and in strictly ascending order
      */
     public RaptorRangeTree calcTreeRange(Collection<TransitStopFacility> fromStops, double[] departureTimes, RaptorParameters parameters, Person person) {
         List<InitialStop> accessStops = new ArrayList<>();
@@ -268,7 +274,8 @@ public class SwissRailRaptor implements TransitRouter {
     }
 
     /**
-     * As {@link #calcTreeRange}, but starting from access stops with their access times and costs.
+     * As {@link #calcTreeRange}, but starting from access stops with their access times and costs. The same caveats
+     * apply.
      */
     public RaptorRangeTree calcTreeRangeFromAccessStops(Collection<InitialStop> accessStops, double[] departureTimes, RaptorParameters parameters, Person person) {
         if (this.data.config.getOptimization() != RaptorStaticConfig.RaptorOptimization.OneToAllRouting && !this.treeWarningShown) {

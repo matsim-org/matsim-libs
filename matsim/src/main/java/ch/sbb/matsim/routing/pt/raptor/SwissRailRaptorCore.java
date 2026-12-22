@@ -599,6 +599,29 @@ public class SwissRailRaptorCore {
     }
 
     /**
+     * As {@link #setStartLabel}, but only where the start label is not more expensive than the label the route stop and
+     * the stop already have: in a range tree, a start stop may already be reached more cheaply from another start stop, found
+     * for a later departure time.
+     */
+    private void setStartLabelIfCheaper(InitialStop stop, int routeStopIndex, int arrivalTime, double arrivalCost) {
+        if (arrivalCost > this.leastArrivalCostAtRouteStop[routeStopIndex]) {
+            return;
+        }
+        RRouteStop toRouteStop = this.data.routeStops[routeStopIndex];
+        PathElement pe = new PathElement(null, toRouteStop, TIME_UNDEFINED, TIME_UNDEFINED, TIME_UNDEFINED, arrivalTime, arrivalCost, 0, stop.distance, 0, true, false, null, stop);
+        this.arrivalPathPerRouteStop[routeStopIndex] = pe;
+        this.leastArrivalCostAtRouteStop[routeStopIndex] = arrivalCost;
+        this.improvedRouteStopIndices.set(routeStopIndex);
+        this.scratchRouteStopBits.set(routeStopIndex);
+        // on a tie, the later route stop of the stop wins, as in setStartLabel
+        if (arrivalCost <= this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex]) {
+            this.arrivalPathPerStop[toRouteStop.stopFacilityIndex] = pe;
+            this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex] = arrivalCost;
+            this.scratchStopBits.set(toRouteStop.stopFacilityIndex);
+        }
+    }
+
+    /**
      * The rounds of a tree calculation once the start labels are set: routes, then transfers, until no stop improves or
      * the maximum number of transfers is reached.
      *
@@ -676,7 +699,7 @@ public class SwissRailRaptorCore {
      * <p>
      * The range tree always uses the given timetable for all departure times; timetable updates are not supported.
      *
-     * @param departureTimes the departure times, in strictly ascending order
+     * @param departureTimes the departure times, finite and in strictly ascending order
      */
     public RaptorRangeTree calcLeastCostTreeRange(RaptorTimetable timetable, double[] departureTimes, Collection<InitialStop> startStops, RaptorParameters parameters, Person person) {
         if (this.data.config.isUseTimetableUpdates()) {
@@ -688,8 +711,11 @@ public class SwissRailRaptorCore {
         if (parameters.isExactDeparturesOnly()) {
             throw new IllegalArgumentException("SwissRailRaptor: exactDeparturesOnly cannot be combined with the range tree.");
         }
-        for (int k = 1; k < departureTimes.length; k++) {
-            if (!(departureTimes[k] > departureTimes[k - 1])) {
+        for (int k = 0; k < departureTimes.length; k++) {
+            if (!Double.isFinite(departureTimes[k])) {
+                throw new IllegalArgumentException("departure times must be finite: " + departureTimes[k]);
+            }
+            if (k > 0 && !(departureTimes[k] > departureTimes[k - 1])) {
                 throw new IllegalArgumentException("departure times must be strictly ascending");
             }
         }
@@ -733,7 +759,7 @@ public class SwissRailRaptorCore {
                     if (!canRide && canRideOn(routeStopIndex, arrivalTime)) {
                         canRide = true;
                     }
-                    setStartLabel(stop, routeStopIndex, arrivalTime, stop.accessCost + costOffset);
+                    setStartLabelIfCheaper(stop, routeStopIndex, arrivalTime, stop.accessCost + costOffset);
                 }
             }
 

@@ -165,6 +165,40 @@ public class SwissRailRaptorRangeTreeTest {
 		Assertions.assertEquals(0, all.inherited + all.unexplained + all.onlyTree, all + " " + all.examples);
 	}
 
+	/**
+	 * Start stops with very different access costs: a far start stop can be reached more cheaply by a ride from a near
+	 * one, found for a later departure time. Its own start label must not replace that cheaper label.
+	 */
+	@Test
+	void startLabelsDoNotReplaceCheaperArrivals() {
+		Fixture f = fixture();
+		RaptorStaticConfig config = RaptorUtils.createStaticConfig(f.config);
+		config.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		SwissRailRaptorData data = SwissRailRaptorData.create(f.scenario.getTransitSchedule(), null, config, f.scenario.getNetwork(), null);
+		SwissRailRaptorCore core = new SwissRailRaptorCore(data, new DefaultRaptorInVehicleCostCalculator(), new DefaultRaptorTransferCostCalculator());
+		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
+		double walkCostPerSecond = -parameters.getMarginalUtilityOfTravelTime_utl_s("walk");
+		double[] times = grid(6.5 * 3600, 9 * 3600, 120);
+		Comparison total = new Comparison();
+		List<TransitStopFacility> stops = new ArrayList<>(f.schedule.getFacilities().values());
+		for (TransitStopFacility near : stops) {
+			for (TransitStopFacility far : stops) {
+				if (near == far) {
+					continue;
+				}
+				// the far stop is a long walk away, the near one is close
+				List<InitialStop> accessStops = List.of(new InitialStop(near, 60 * walkCostPerSecond, 60, 50, "walk"),
+						new InitialStop(far, 3600 * walkCostPerSecond, 3600, 3000, "walk"));
+				DoubleFunction<Map<Id<TransitStopFacility>, TravelInfo>> tree = t -> core.calcLeastCostTree(data.scheduleTimetable, t, accessStops, parameters, null);
+				total.add(compare(tree, core.calcLeastCostTreeRange(data.scheduleTimetable, times, accessStops, parameters, null), near.getId() + "+" + far.getId(), times));
+			}
+		}
+		assertValid(total, "near and far start stops");
+		// with the start label replacing cheaper arrivals, about 0.7 % of the cells were more expensive than any separate tree
+		Assertions.assertEquals(0, total.unexplained + total.onlyTree, total + " " + total.examples);
+		Assertions.assertTrue(total.inherited <= 0.002 * total.cells, total.toString());
+	}
+
 	/** The same ride, reached for two departure times, is the same connection; a different one is not. */
 	@Test
 	void connectionIds() {
@@ -271,6 +305,10 @@ public class SwissRailRaptorRangeTreeTest {
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600, 7 * 3600}, parameters, null));
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{8 * 3600, 7 * 3600}, parameters, null));
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600, Double.NaN}, parameters, null));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{Double.NaN}, parameters, null));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{Double.NaN, 7 * 3600}, parameters, null));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600, Double.POSITIVE_INFINITY}, parameters, null));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{Double.NEGATIVE_INFINITY}, parameters, null));
 		parameters.setExactDeparturesOnly(true);
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600}, parameters, null));
 	}
