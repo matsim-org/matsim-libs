@@ -21,11 +21,31 @@ package ch.sbb.matsim.routing.pt.raptor;
 import ch.sbb.matsim.routing.pt.raptor.SwissRailRaptorCore.TravelInfo;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.function.DoubleFunction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.Network;
+import org.matsim.api.core.v01.network.Node;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.population.routes.NetworkRoute;
+import org.matsim.core.population.routes.RouteUtils;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.geometry.CoordUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
@@ -35,9 +55,9 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
  * Both keep one label per stop, which is a heuristic with generalized costs: an arrival that is more expensive, but
  * earlier, at a transfer stop can be dropped although it would allow a cheaper connection later on. The range tree
  * reuses the labels of later departure times, so it runs into this at other places than the separate trees. Hence
- * exact equality is only expected for a single departure time. For several times, every connection must be valid, and
- * differences must be rare: ties, cheaper connections, connections a separate tree finds for a later departure time,
- * and (rarer) more expensive connections built from labels inherited over several departure times.
+ * exact equality is only expected for a single departure time. For several times, every connection must be valid,
+ * and the differences are bounded: on the Fixture, the range tree is never more expensive (only ties and cheaper
+ * connections); on random schedules, more expensive connections are rare.
  */
 public class SwissRailRaptorRangeTreeTest {
 
@@ -46,8 +66,7 @@ public class SwissRailRaptorRangeTreeTest {
 	@Test
 	void singleDepartureTimeGivesExactlyTheTree() {
 		for (RaptorStaticConfig.RaptorOptimization optimization : RaptorStaticConfig.RaptorOptimization.values()) {
-			Fixture f = new Fixture();
-			f.init();
+			Fixture f = fixture();
 			SwissRailRaptor raptor = createRaptor(f, optimization);
 			RaptorParameters parameters = RaptorUtils.createParameters(f.config);
 			for (TransitStopFacility stop : f.schedule.getFacilities().values()) {
@@ -61,59 +80,167 @@ public class SwissRailRaptorRangeTreeTest {
 	}
 
 	@Test
-	void everySingleStop() {
+	void neverMoreExpensiveOnTheFixture() {
 		for (RaptorStaticConfig.RaptorOptimization optimization : RaptorStaticConfig.RaptorOptimization.values()) {
-			Fixture f = new Fixture();
-			f.init();
-			SwissRailRaptor raptor = createRaptor(f, optimization);
-			RaptorParameters parameters = RaptorUtils.createParameters(f.config);
-			Comparison total = new Comparison();
-			for (TransitStopFacility stop : f.schedule.getFacilities().values()) {
-				total.add(compare(raptor, List.of(stop), grid(6.5 * 3600, 9 * 3600, 120), parameters));
+			for (int maxTransfers : new int[]{0, 1, RaptorUtils.createParameters(fixture().config).getMaxTransfers()}) {
+				Fixture f = fixture();
+				SwissRailRaptor raptor = createRaptor(f, optimization);
+				RaptorParameters parameters = RaptorUtils.createParameters(f.config);
+				parameters.setMaxTransfers(maxTransfers);
+				Comparison total = new Comparison();
+				for (TransitStopFacility stop : f.schedule.getFacilities().values()) {
+					total.add(compare(raptor, List.of(stop), grid(6.5 * 3600, 9 * 3600, 120), parameters));
+				}
+				String context = optimization + ", maxTransfers " + maxTransfers;
+				assertValid(total, context);
+				Assertions.assertEquals(0, total.inherited + total.unexplained, context + ": " + total + " " + total.examples);
+				Assertions.assertEquals(0, total.onlyTree, context + ": " + total);
 			}
-			assertPlausible(total, optimization.toString());
 		}
 	}
 
 	@Test
 	void multipleStops() {
-		Fixture f = new Fixture();
-		f.init();
+		Fixture f = fixture();
 		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
 		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
 		Comparison c = compare(raptor, List.of(stop(f, 2), stop(f, 15)), grid(6.5 * 3600, 9 * 3600, 120), parameters);
-		assertPlausible(c, "B and H");
+		assertValid(c, "B and H");
+		Assertions.assertEquals(0, c.inherited + c.unexplained + c.onlyTree, c.toString());
 	}
 
+	/**
+	 * Random schedules (seeded): stops scattered over a few kilometres, lines with random stop sequences, headways and
+	 * service periods, and walking transfers between nearby stops.
+	 */
 	@Test
-	void fewTransfers() {
-		for (int maxTransfers : new int[]{0, 1}) {
-			Fixture f = new Fixture();
-			f.init();
-			SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
-			RaptorParameters parameters = RaptorUtils.createParameters(f.config);
-			parameters.setMaxTransfers(maxTransfers);
+	void randomSchedules() {
+		for (long seed = 1; seed <= 6; seed++) {
+			Scenario scenario = createRandomScenario(new Random(seed));
+			RaptorStaticConfig config = RaptorUtils.createStaticConfig(scenario.getConfig());
+			config.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+			config.setBeelineWalkConnectionDistance(400);
+			SwissRailRaptorData data = SwissRailRaptorData.create(scenario.getTransitSchedule(), null, config, scenario.getNetwork(), null);
+			SwissRailRaptor raptor = new SwissRailRaptor.Builder(data, scenario.getConfig()).build();
+			RaptorParameters parameters = RaptorUtils.createParameters(scenario.getConfig());
+			Random random = new Random(seed * 31);
+			// only stops that a route serves: the separate trees cannot start at other stops
+			List<TransitStopFacility> stops = scenario.getTransitSchedule().getTransitLines().values().stream()
+					.flatMap(line -> line.getRoutes().values().stream()).flatMap(route -> route.getStops().stream())
+					.map(TransitRouteStop::getStopFacility).distinct().toList();
 			Comparison total = new Comparison();
-			for (TransitStopFacility stop : f.schedule.getFacilities().values()) {
-				total.add(compare(raptor, List.of(stop), grid(6.5 * 3600, 9 * 3600, 120), parameters));
+			for (int i = 0; i < 8; i++) {
+				total.add(compare(raptor, randomStops(stops, random), grid(6 * 3600, 8 * 3600, 120), parameters));
 			}
-			assertPlausible(total, "maxTransfers " + maxTransfers);
+			String context = "seed " + seed;
+			assertValid(total, context);
+			// measured: at most 0.52 % more expensive, 0.15 % not found by any separate tree (seed 2)
+			Assertions.assertTrue(total.inherited + total.unexplained <= 0.01 * total.cells, context + ": " + total);
+			Assertions.assertTrue(total.unexplained <= 0.005 * total.cells, context + ": " + total + " " + total.examples);
+			Assertions.assertTrue(total.onlyRange + total.onlyTree <= 0.05 * total.cells, context + ": " + total);
 		}
 	}
 
+	/** Access stops with access times and costs, and departure times that are not whole seconds. */
 	@Test
-	void noDepartureTimes() {
-		Fixture f = new Fixture();
-		f.init();
+	void accessStopsAndFractionalTimes() {
+		Fixture f = fixture();
+		RaptorStaticConfig config = RaptorUtils.createStaticConfig(f.config);
+		config.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		SwissRailRaptorData data = SwissRailRaptorData.create(f.scenario.getTransitSchedule(), null, config, f.scenario.getNetwork(), null);
+		SwissRailRaptorCore core = new SwissRailRaptorCore(data, new DefaultRaptorInVehicleCostCalculator(), new DefaultRaptorTransferCostCalculator());
+		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
+		List<InitialStop> accessStops = List.of(
+				new InitialStop(stop(f, 2), 0.25, 150.4, 100, "walk"),
+				new InitialStop(stop(f, 15), 0.6, 361.7, 240, "walk"));
+		double[] times = grid(6.5 * 3600 + 0.5, 9 * 3600, 120);
+		DoubleFunction<Map<Id<TransitStopFacility>, TravelInfo>> tree = t -> core.calcLeastCostTree(data.scheduleTimetable, t, accessStops, parameters, null);
+
+		double[] single = {times[10]};
+		Comparison one = compare(tree, core.calcLeastCostTreeRange(data.scheduleTimetable, single, accessStops, parameters, null), "access stops", single);
+		Assertions.assertEquals(one.cells, one.identical, one.toString());
+
+		Comparison all = compare(tree, core.calcLeastCostTreeRange(data.scheduleTimetable, times, accessStops, parameters, null), "access stops", times);
+		assertValid(all, "access stops");
+		Assertions.assertEquals(0, all.inherited + all.unexplained + all.onlyTree, all + " " + all.examples);
+	}
+
+	/** The same ride, reached for two departure times, is the same connection; a different one is not. */
+	@Test
+	void connectionIds() {
+		Fixture f = fixture();
 		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
-		RaptorRangeTree range = raptor.calcTreeRange(List.of(stop(f, 2)), new double[0], RaptorUtils.createParameters(f.config), null);
-		Assertions.assertEquals(0, range.getDepartureTimes().length);
+		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
+		List<TransitStopFacility> from = List.of(stop(f, 23));
+		double[] times = grid(7 * 3600, 8.5 * 3600, 60);
+		RaptorRangeTree range = raptor.calcTreeRange(from, times, parameters, null);
+		int same = 0;
+		int different = 0;
+		for (int k = 0; k + 1 < times.length; k++) {
+			for (TransitStopFacility stop : f.schedule.getFacilities().values()) {
+				TravelInfo a = range.getTravelInfo(stop, k);
+				TravelInfo b = range.getTravelInfo(stop, k + 1);
+				if (a == null || b == null || a.isWalkOnly || b.isWalkOnly) {
+					continue;
+				}
+				boolean sameRide = a.departureStop.equals(b.departureStop) && a.ptDepartureTime == b.ptDepartureTime && a.ptArrivalTime == b.ptArrivalTime
+						&& a.transferCount == b.transferCount;
+				if (sameRide) {
+					Assertions.assertEquals(range.getConnectionId(stop, k), range.getConnectionId(stop, k + 1), stop.getId() + " at " + times[k]);
+					same++;
+				} else {
+					Assertions.assertNotEquals(range.getConnectionId(stop, k), range.getConnectionId(stop, k + 1), stop.getId() + " at " + times[k]);
+					different++;
+				}
+			}
+		}
+		Assertions.assertTrue(same > 0 && different > 0, same + " same, " + different + " different");
+	}
+
+	/** Routes of arrivals found for a later departure time must be the routes of the separate tree for this time. */
+	@Test
+	void routesOfInheritedArrivals() {
+		Fixture f = fixture();
+		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
+		List<TransitStopFacility> from = List.of(stop(f, 23));
+		double[] times = grid(7 * 3600, 8.5 * 3600, 60);
+		RaptorRangeTree range = raptor.calcTreeRange(from, times, parameters, null);
+		int compared = 0;
+		for (int k = 0; k < times.length; k++) {
+			Map<Id<TransitStopFacility>, TravelInfo> tree = raptor.calcTree(from, times[k], parameters, null);
+			for (Map.Entry<Id<TransitStopFacility>, TravelInfo> e : tree.entrySet()) {
+				TravelInfo expected = e.getValue();
+				TravelInfo actual = range.getTravelInfo(f.schedule.getFacilities().get(e.getKey()), k);
+				if (!sameConnection(expected, actual)) {
+					continue;
+				}
+				RaptorRoute expectedRoute = expected.getRaptorRoute();
+				RaptorRoute actualRoute = actual.getRaptorRoute();
+				String context = e.getKey() + " at " + times[k];
+				Assertions.assertEquals(expectedRoute.getTotalCosts(), actualRoute.getTotalCosts(), COST_TOLERANCE, context);
+				Assertions.assertEquals(expectedRoute.getDepartureTime(), actualRoute.getDepartureTime(), context);
+				Assertions.assertEquals(expectedRoute.getTravelTime(), actualRoute.getTravelTime(), context);
+				Iterator<RaptorRoute.RoutePart> expectedParts = expectedRoute.getParts().iterator();
+				Iterator<RaptorRoute.RoutePart> actualParts = actualRoute.getParts().iterator();
+				while (expectedParts.hasNext()) {
+					Assertions.assertTrue(actualParts.hasNext(), context);
+					RaptorRoute.RoutePart ep = expectedParts.next();
+					RaptorRoute.RoutePart ap = actualParts.next();
+					Assertions.assertEquals(ep.mode, ap.mode, context);
+					Assertions.assertEquals(ep.depTime, ap.depTime, context);
+					Assertions.assertEquals(ep.arrivalTime, ap.arrivalTime, context);
+				}
+				Assertions.assertFalse(actualParts.hasNext(), context);
+				compared++;
+			}
+		}
+		Assertions.assertTrue(compared > 1000, compared + " routes compared");
 	}
 
 	@Test
 	void startStopWithoutRoutesIsIgnored() {
-		Fixture f = new Fixture();
-		f.init();
+		Fixture f = fixture();
 		TransitStopFacility unserved = f.schedule.getFactory().createTransitStopFacility(Id.create("unserved", TransitStopFacility.class), stop(f, 2).getCoord(), false);
 		f.schedule.addStopFacility(unserved);
 		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
@@ -127,128 +254,45 @@ public class SwissRailRaptorRangeTreeTest {
 	}
 
 	@Test
+	void noDepartureTimes() {
+		Fixture f = fixture();
+		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		RaptorRangeTree range = raptor.calcTreeRange(List.of(stop(f, 2)), new double[0], RaptorUtils.createParameters(f.config), null);
+		Assertions.assertEquals(0, range.getDepartureTimes().length);
+		Assertions.assertEquals(-1, range.getConnectionId(stop(f, 2), 0));
+	}
+
+	@Test
 	void invalidInputIsRejected() {
-		Fixture f = new Fixture();
-		f.init();
+		Fixture f = fixture();
 		SwissRailRaptor raptor = createRaptor(f, RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
 		RaptorParameters parameters = RaptorUtils.createParameters(f.config);
 		List<TransitStopFacility> from = List.of(stop(f, 2));
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600, 7 * 3600}, parameters, null));
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{8 * 3600, 7 * 3600}, parameters, null));
+		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600, Double.NaN}, parameters, null));
 		parameters.setExactDeparturesOnly(true);
 		Assertions.assertThrows(IllegalArgumentException.class, () -> raptor.calcTreeRange(from, new double[]{7 * 3600}, parameters, null));
 	}
 
 	@Test
-	void timetableUpdatesAreRejected() {
-		Fixture f = new Fixture();
-		f.init();
-		RaptorStaticConfig config = RaptorUtils.createStaticConfig(f.config);
-		config.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
-		config.setUseTimetableUpdates(true);
-		SwissRailRaptorData data = SwissRailRaptorData.create(f.scenario.getTransitSchedule(), null, config, f.scenario.getNetwork(), null);
-		SwissRailRaptor raptor = new SwissRailRaptor.Builder(data, f.scenario.getConfig()).build();
-		Assertions.assertThrows(IllegalStateException.class,
-				() -> raptor.calcTreeRange(List.of(stop(f, 2)), new double[]{7 * 3600}, RaptorUtils.createParameters(f.config), null));
-	}
-
-	/**
-	 * Random schedules (seeded): stops scattered over a few kilometres, lines with random stop sequences, headways and
-	 * service periods, and walking transfers between nearby stops.
-	 */
-	@Test
-	void randomSchedules() {
-		for (long seed = 1; seed <= 6; seed++) {
-			org.matsim.api.core.v01.Scenario scenario = createRandomScenario(new java.util.Random(seed));
-			RaptorStaticConfig config = RaptorUtils.createStaticConfig(scenario.getConfig());
+	void timetableUpdatesAndCapacityConstraintsAreRejected() {
+		for (boolean timetableUpdates : new boolean[]{true, false}) {
+			Fixture f = fixture();
+			RaptorStaticConfig config = RaptorUtils.createStaticConfig(f.config);
 			config.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
-			config.setBeelineWalkConnectionDistance(400);
-			SwissRailRaptorData data = SwissRailRaptorData.create(scenario.getTransitSchedule(), null, config, scenario.getNetwork(), null);
-			SwissRailRaptor raptor = new SwissRailRaptor.Builder(data, scenario.getConfig()).build();
-			RaptorParameters parameters = RaptorUtils.createParameters(scenario.getConfig());
-			java.util.Random random = new java.util.Random(seed * 31);
-			// only stops that a route serves: the separate trees cannot start at other stops
-			List<TransitStopFacility> stops = scenario.getTransitSchedule().getTransitLines().values().stream()
-					.flatMap(line -> line.getRoutes().values().stream()).flatMap(route -> route.getStops().stream())
-					.map(org.matsim.pt.transitSchedule.api.TransitRouteStop::getStopFacility).distinct().toList();
-			Comparison total = new Comparison();
-			for (int i = 0; i < 8; i++) {
-				List<TransitStopFacility> from = new ArrayList<>();
-				for (int n = 1 + random.nextInt(3); from.size() < n; ) {
-					TransitStopFacility stop = stops.get(random.nextInt(stops.size()));
-					if (!from.contains(stop)) {
-						from.add(stop);
-					}
-				}
-				total.add(compare(raptor, from, grid(6 * 3600, 8 * 3600, 120), parameters));
-			}
-			assertPlausible(total, "seed " + seed);
+			config.setUseTimetableUpdates(timetableUpdates);
+			config.setUseCapacityConstraints(!timetableUpdates);
+			SwissRailRaptorData data = SwissRailRaptorData.create(f.scenario.getTransitSchedule(), null, config, f.scenario.getNetwork(), null);
+			SwissRailRaptor raptor = new SwissRailRaptor.Builder(data, f.scenario.getConfig()).build();
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> raptor.calcTreeRange(List.of(stop(f, 2)), new double[]{7 * 3600}, RaptorUtils.createParameters(f.config), null));
 		}
 	}
 
-	private static org.matsim.api.core.v01.Scenario createRandomScenario(java.util.Random random) {
-		org.matsim.core.config.Config config = org.matsim.core.config.ConfigUtils.createConfig();
-		config.transit().setUseTransit(true);
-		org.matsim.api.core.v01.Scenario scenario = org.matsim.core.scenario.ScenarioUtils.createScenario(config);
-		org.matsim.api.core.v01.network.Network network = scenario.getNetwork();
-		org.matsim.api.core.v01.network.Node n0 = network.getFactory().createNode(Id.createNodeId(0), new org.matsim.api.core.v01.Coord(0, 0));
-		org.matsim.api.core.v01.network.Node n1 = network.getFactory().createNode(Id.createNodeId(1), new org.matsim.api.core.v01.Coord(1, 0));
-		network.addNode(n0);
-		network.addNode(n1);
-		org.matsim.api.core.v01.network.Link link = network.getFactory().createLink(Id.createLinkId(0), n0, n1);
-		network.addLink(link);
-
-		org.matsim.pt.transitSchedule.api.TransitSchedule schedule = scenario.getTransitSchedule();
-		org.matsim.pt.transitSchedule.api.TransitScheduleFactory sf = schedule.getFactory();
-		List<TransitStopFacility> stops = new ArrayList<>();
-		for (int i = 0; i < 30; i++) {
-			TransitStopFacility stop = sf.createTransitStopFacility(Id.create(i, TransitStopFacility.class),
-					new org.matsim.api.core.v01.Coord(random.nextDouble() * 4000, random.nextDouble() * 4000), false);
-			// the stops need a link, but distances along the routes are not needed here
-			stop.setLinkId(link.getId());
-			schedule.addStopFacility(stop);
-			stops.add(stop);
-		}
-		for (int l = 0; l < 10; l++) {
-			List<TransitStopFacility> lineStops = new ArrayList<>();
-			for (int n = 3 + random.nextInt(6); lineStops.size() < n; ) {
-				TransitStopFacility stop = stops.get(random.nextInt(stops.size()));
-				if (!lineStops.contains(stop)) {
-					lineStops.add(stop);
-				}
-			}
-			List<org.matsim.pt.transitSchedule.api.TransitRouteStop> routeStops = new ArrayList<>();
-			double offset = 0;
-			for (int i = 0; i < lineStops.size(); i++) {
-				if (i > 0) {
-					offset += 60 + org.matsim.core.utils.geometry.CoordUtils.calcEuclideanDistance(lineStops.get(i - 1).getCoord(), lineStops.get(i).getCoord()) / (5 + random.nextDouble() * 10);
-				}
-				routeStops.add(sf.createTransitRouteStop(lineStops.get(i), Math.floor(offset), Math.floor(offset) + 30));
-			}
-			org.matsim.core.population.routes.NetworkRoute networkRoute = org.matsim.core.population.routes.RouteUtils.createLinkNetworkRouteImpl(link.getId(), List.of(), link.getId());
-			org.matsim.pt.transitSchedule.api.TransitRoute route = sf.createTransitRoute(Id.create("r" + l, org.matsim.pt.transitSchedule.api.TransitRoute.class), networkRoute, routeStops,
-					random.nextBoolean() ? "bus" : "rail");
-			double headway = 300 + 60 * random.nextInt(40);
-			double first = 5 * 3600 + random.nextInt(3600);
-			double last = first + 3600 + random.nextInt(4 * 3600);
-			int d = 0;
-			for (double t = first; t <= last; t += headway) {
-				route.addDeparture(sf.createDeparture(Id.create("r" + l + "_" + d++, org.matsim.pt.transitSchedule.api.Departure.class), t));
-			}
-			org.matsim.pt.transitSchedule.api.TransitLine line = sf.createTransitLine(Id.create("l" + l, org.matsim.pt.transitSchedule.api.TransitLine.class));
-			line.addRoute(route);
-			schedule.addTransitLine(line);
-		}
-		return scenario;
-	}
-
-	static void assertPlausible(Comparison c, String context) {
+	private static void assertValid(Comparison c, String context) {
 		Assertions.assertEquals(0, c.invalid, context + ": connections departing before the departure time: " + c);
-		// the heuristic differences must stay rare; more expensive connections that no single separate tree finds come
-		// from labels inherited over several departure times and must be rarer still
-		Assertions.assertTrue(c.cheaper + c.inherited + c.unexplained <= 0.05 * c.cells, context + ": " + c);
-		Assertions.assertTrue(c.unexplained <= 0.01 * c.cells, context + ": " + c + " " + c.examples);
-		Assertions.assertTrue(c.onlyRange + c.onlyTree <= 0.05 * c.cells, context + ": " + c);
+		Assertions.assertTrue(c.cells > 0, context);
 	}
 
 	static final class Comparison {
@@ -290,10 +334,14 @@ public class SwissRailRaptorRangeTreeTest {
 	}
 
 	static Comparison compare(SwissRailRaptor raptor, Collection<TransitStopFacility> fromStops, double[] times, RaptorParameters parameters) {
-		RaptorRangeTree range = raptor.calcTreeRange(fromStops, times, parameters, null);
+		String context = "from " + fromStops.stream().map(s -> s.getId().toString()).toList();
+		return compare(t -> raptor.calcTree(fromStops, t, parameters, null), raptor.calcTreeRange(fromStops, times, parameters, null), context, times);
+	}
+
+	private static Comparison compare(DoubleFunction<Map<Id<TransitStopFacility>, TravelInfo>> treeAt, RaptorRangeTree range, String context, double[] times) {
 		List<Map<Id<TransitStopFacility>, TravelInfo>> trees = new ArrayList<>();
 		for (double time : times) {
-			trees.add(raptor.calcTree(fromStops, time, parameters, null));
+			trees.add(treeAt.apply(time));
 		}
 		Comparison c = new Comparison();
 		for (int k = 0; k < times.length; k++) {
@@ -310,9 +358,7 @@ public class SwissRailRaptorRangeTreeTest {
 				TravelInfo act = actual.get(e.getKey());
 				if (act == null) {
 					c.onlyTree++;
-					continue;
-				}
-				if (act.ptDepartureTime < times[k] || act.ptArrivalTime < act.ptDepartureTime) {
+				} else if (act.ptDepartureTime < times[k] || act.ptArrivalTime < act.ptDepartureTime) {
 					c.invalid++;
 				} else if (sameConnection(exp, act)) {
 					c.identical++;
@@ -325,8 +371,7 @@ public class SwissRailRaptorRangeTreeTest {
 				} else {
 					c.unexplained++;
 					if (c.examples.size() < 5) {
-						c.examples.add("from " + fromStops.stream().map(s -> s.getId().toString()).toList() + " at " + times[k] + " to " + e.getKey()
-								+ ": tree " + describe(exp) + " range " + describe(act));
+						c.examples.add(context + " at " + times[k] + " to " + e.getKey() + ": tree " + describe(exp) + " range " + describe(act));
 					}
 				}
 			}
@@ -346,7 +391,7 @@ public class SwissRailRaptorRangeTreeTest {
 	}
 
 	static boolean sameConnection(TravelInfo a, TravelInfo b) {
-		return a.departureStop.equals(b.departureStop) && a.ptDepartureTime == b.ptDepartureTime && a.ptArrivalTime == b.ptArrivalTime
+		return a != null && b != null && a.departureStop.equals(b.departureStop) && a.ptDepartureTime == b.ptDepartureTime && a.ptArrivalTime == b.ptArrivalTime
 				&& a.transferCount == b.transferCount && a.isWalkOnly == b.isWalkOnly && a.accessTime == b.accessTime && a.waitingTime == b.waitingTime
 				&& Math.abs(a.travelCost - b.travelCost) < COST_TOLERANCE;
 	}
@@ -368,6 +413,24 @@ public class SwissRailRaptorRangeTreeTest {
 		return times.stream().mapToDouble(Double::doubleValue).toArray();
 	}
 
+	private static List<TransitStopFacility> randomStops(List<TransitStopFacility> stops, Random random) {
+		List<TransitStopFacility> from = new ArrayList<>();
+		int n = 1 + random.nextInt(3);
+		while (from.size() < n) {
+			TransitStopFacility stop = stops.get(random.nextInt(stops.size()));
+			if (!from.contains(stop)) {
+				from.add(stop);
+			}
+		}
+		return from;
+	}
+
+	private static Fixture fixture() {
+		Fixture f = new Fixture();
+		f.init();
+		return f;
+	}
+
 	private static TransitStopFacility stop(Fixture f, int id) {
 		return f.schedule.getFacilities().get(Id.create(id, TransitStopFacility.class));
 	}
@@ -377,5 +440,61 @@ public class SwissRailRaptorRangeTreeTest {
 		config.setOptimization(optimization);
 		SwissRailRaptorData data = SwissRailRaptorData.create(f.scenario.getTransitSchedule(), null, config, f.scenario.getNetwork(), null);
 		return new SwissRailRaptor.Builder(data, f.scenario.getConfig()).build();
+	}
+
+	private static Scenario createRandomScenario(Random random) {
+		Config config = ConfigUtils.createConfig();
+		config.transit().setUseTransit(true);
+		Scenario scenario = ScenarioUtils.createScenario(config);
+		Network network = scenario.getNetwork();
+		Node n0 = network.getFactory().createNode(Id.createNodeId(0), new Coord(0, 0));
+		Node n1 = network.getFactory().createNode(Id.createNodeId(1), new Coord(1, 0));
+		network.addNode(n0);
+		network.addNode(n1);
+		Link link = network.getFactory().createLink(Id.createLinkId(0), n0, n1);
+		network.addLink(link);
+
+		TransitSchedule schedule = scenario.getTransitSchedule();
+		TransitScheduleFactory sf = schedule.getFactory();
+		List<TransitStopFacility> stops = new ArrayList<>();
+		for (int i = 0; i < 30; i++) {
+			TransitStopFacility stop = sf.createTransitStopFacility(Id.create(i, TransitStopFacility.class),
+					new Coord(random.nextDouble() * 4000, random.nextDouble() * 4000), false);
+			// the stops need a link, but distances along the routes are not needed here
+			stop.setLinkId(link.getId());
+			schedule.addStopFacility(stop);
+			stops.add(stop);
+		}
+		for (int l = 0; l < 10; l++) {
+			List<TransitStopFacility> lineStops = new ArrayList<>();
+			int n = 3 + random.nextInt(6);
+			while (lineStops.size() < n) {
+				TransitStopFacility stop = stops.get(random.nextInt(stops.size()));
+				if (!lineStops.contains(stop)) {
+					lineStops.add(stop);
+				}
+			}
+			List<TransitRouteStop> routeStops = new ArrayList<>();
+			double offset = 0;
+			for (int i = 0; i < lineStops.size(); i++) {
+				if (i > 0) {
+					offset += 60 + CoordUtils.calcEuclideanDistance(lineStops.get(i - 1).getCoord(), lineStops.get(i).getCoord()) / (5 + random.nextDouble() * 10);
+				}
+				routeStops.add(sf.createTransitRouteStop(lineStops.get(i), Math.floor(offset), Math.floor(offset) + 30));
+			}
+			NetworkRoute networkRoute = RouteUtils.createLinkNetworkRouteImpl(link.getId(), List.of(), link.getId());
+			TransitRoute route = sf.createTransitRoute(Id.create("r" + l, TransitRoute.class), networkRoute, routeStops, random.nextBoolean() ? "bus" : "rail");
+			double headway = 300 + 60 * random.nextInt(40);
+			double first = 5 * 3600 + random.nextInt(3600);
+			double last = first + 3600 + random.nextInt(4 * 3600);
+			int d = 0;
+			for (double t = first; t <= last; t += headway) {
+				route.addDeparture(sf.createDeparture(Id.create("r" + l + "_" + d++, Departure.class), t));
+			}
+			TransitLine line = sf.createTransitLine(Id.create("l" + l, TransitLine.class));
+			line.addRoute(route);
+			schedule.addTransitLine(line);
+		}
+		return scenario;
 	}
 }

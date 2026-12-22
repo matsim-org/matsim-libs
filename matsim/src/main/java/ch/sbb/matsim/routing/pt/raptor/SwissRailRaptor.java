@@ -254,27 +254,23 @@ public class SwissRailRaptor implements TransitRouter {
 
     /**
      * The least cost trees from {@code fromStops} for several departure times at once, see
-     * {@link SwissRailRaptorCore#calcLeastCostTreeRange}.
+     * {@link SwissRailRaptorCore#calcLeastCostTreeRange}. As with {@link #calcTree(Collection, double, RaptorParameters, Person)},
+     * the trees start at the stops without access times.
      *
      * @param departureTimes the departure times, in strictly ascending order
      */
     public RaptorRangeTree calcTreeRange(Collection<TransitStopFacility> fromStops, double[] departureTimes, RaptorParameters parameters, Person person) {
-        if (this.data.config.getOptimization() != RaptorStaticConfig.RaptorOptimization.OneToAllRouting && !this.treeWarningShown) {
-            log.warn("SwissRailRaptorData was not initialized with full support for tree calculations and may result in unexpected results. Use `RaptorStaticConfig.setOptimization(RaptorOptimization.OneToAllRouting)` to fix this issue.");
-            this.treeWarningShown = true;
-        }
         List<InitialStop> accessStops = new ArrayList<>();
         for (TransitStopFacility stop : fromStops) {
             accessStops.add(new InitialStop(stop, 0, 0, 0, null));
         }
-        return calcTreeRange(accessStops, departureTimes, parameters, person);
+        return calcTreeRangeFromAccessStops(accessStops, departureTimes, parameters, person);
     }
 
     /**
-     * As {@link #calcTreeRange(Collection, double[], RaptorParameters, Person)}, but starting from access stops with
-     * their access times and costs.
+     * As {@link #calcTreeRange}, but starting from access stops with their access times and costs.
      */
-    public RaptorRangeTree calcTreeRange(List<InitialStop> accessStops, double[] departureTimes, RaptorParameters parameters, Person person) {
+    public RaptorRangeTree calcTreeRangeFromAccessStops(Collection<InitialStop> accessStops, double[] departureTimes, RaptorParameters parameters, Person person) {
         if (this.data.config.getOptimization() != RaptorStaticConfig.RaptorOptimization.OneToAllRouting && !this.treeWarningShown) {
             log.warn("SwissRailRaptorData was not initialized with full support for tree calculations and may result in unexpected results. Use `RaptorStaticConfig.setOptimization(RaptorOptimization.OneToAllRouting)` to fix this issue.");
             this.treeWarningShown = true;

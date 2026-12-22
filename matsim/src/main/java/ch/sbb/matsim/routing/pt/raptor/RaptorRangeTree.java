@@ -29,9 +29,9 @@ import org.matsim.api.core.v01.IdMap;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
- * The least cost trees of several departure times, see
- * {@link SwissRailRaptorCore#calcLeastCostTreeRange}. Per stop, it stores only the distinct arrivals, each with the
- * range of departure time indices for which it is the least cost arrival at the stop.
+ * The least cost trees of several departure times, see {@link SwissRailRaptorCore#calcLeastCostTreeRange}. Per stop,
+ * it stores only the distinct arrivals (connections), each with the departure time indices for which it is the least
+ * cost arrival at the stop.
  */
 public final class RaptorRangeTree {
 
@@ -39,51 +39,55 @@ public final class RaptorRangeTree {
 	private final double[] departureTimes;
 	private final RaptorParameters parameters;
 	/** per stop index: the arrivals, in the order they were found (from the latest departure time to the earliest) */
-	private final List<PathElement>[] pathsPerStop;
+	private final PathElement[][] pathsPerStop;
 	/** per stop index: for every arrival in {@link #pathsPerStop}, the largest departure time index it is valid for */
 	private final int[][] lastIndexPerStop;
-	private int[][] tmpIndices;
-	private int[] counts;
 
-	@SuppressWarnings("unchecked")
-	RaptorRangeTree(SwissRailRaptorData data, double[] departureTimes, RaptorParameters parameters) {
+	private RaptorRangeTree(SwissRailRaptorData data, double[] departureTimes, RaptorParameters parameters, PathElement[][] pathsPerStop, int[][] lastIndexPerStop) {
 		this.data = data;
-		this.departureTimes = departureTimes.clone();
+		this.departureTimes = departureTimes;
 		this.parameters = parameters;
-		this.pathsPerStop = new List[data.countStops];
-		this.lastIndexPerStop = new int[data.countStops][];
-		this.tmpIndices = new int[data.countStops][];
-		this.counts = new int[data.countStops];
-	}
-
-	void record(int stopIndex, int departureIndex, PathElement path) {
-		List<PathElement> paths = this.pathsPerStop[stopIndex];
-		if (paths == null) {
-			paths = new ArrayList<>(2);
-			this.pathsPerStop[stopIndex] = paths;
-			this.tmpIndices[stopIndex] = new int[2];
-		}
-		int n = this.counts[stopIndex];
-		if (n == this.tmpIndices[stopIndex].length) {
-			this.tmpIndices[stopIndex] = Arrays.copyOf(this.tmpIndices[stopIndex], n * 2);
-		}
-		paths.add(path);
-		this.tmpIndices[stopIndex][n] = departureIndex;
-		this.counts[stopIndex] = n + 1;
-	}
-
-	void finish() {
-		for (int i = 0; i < this.data.countStops; i++) {
-			if (this.tmpIndices[i] != null) {
-				this.lastIndexPerStop[i] = Arrays.copyOf(this.tmpIndices[i], this.counts[i]);
-			}
-		}
-		this.tmpIndices = null;
-		this.counts = null;
+		this.pathsPerStop = pathsPerStop;
+		this.lastIndexPerStop = lastIndexPerStop;
 	}
 
 	public double[] getDepartureTimes() {
 		return this.departureTimes.clone();
+	}
+
+	/**
+	 * Identifies the connection to the stop for the departure time with the given index: two departure time indices
+	 * give the same value if and only if the least cost arrival at the stop is the same connection (the same rides from
+	 * the same start stop, see {@link SwissRailRaptorCore#isSameConnection}). Arrivals by walking from the start stops
+	 * start at another time for every departure time and are therefore a new connection for each. Returns -1 if the
+	 * stop is not reached.
+	 */
+	public int getConnectionId(TransitStopFacility stop, int departureIndex) {
+		Integer index = this.data.stopFacilityIndices.get(stop);
+		return index == null ? -1 : arrivalIndex(index, departureIndex);
+	}
+
+	/** The travel info at the stop for the departure time with the given index, or null if the stop is not reached. */
+	public TravelInfo getTravelInfo(TransitStopFacility stop, int departureIndex) {
+		Integer index = this.data.stopFacilityIndices.get(stop);
+		return index == null ? null : getTravelInfo(index, departureIndex);
+	}
+
+	/** The tree for the departure time with the given index, as {@link SwissRailRaptorCore#calcLeastCostTree} gives it. */
+	public Map<Id<TransitStopFacility>, TravelInfo> getTree(int departureIndex) {
+		Map<Id<TransitStopFacility>, TravelInfo> result = new IdMap<>(TransitStopFacility.class, this.data.countStops);
+		for (int index = 0; index < this.data.countStops; index++) {
+			TravelInfo ti = getTravelInfo(index, departureIndex);
+			if (ti != null) {
+				result.put(this.data.stopFacilities[index].getId(), ti);
+			}
+		}
+		return result;
+	}
+
+	private TravelInfo getTravelInfo(int stopIndex, int departureIndex) {
+		int i = arrivalIndex(stopIndex, departureIndex);
+		return i < 0 ? null : SwissRailRaptorCore.getTravelInfo(this.pathsPerStop[stopIndex][i], this.parameters, this.departureTimes[departureIndex]);
 	}
 
 	/**
@@ -110,39 +114,51 @@ public final class RaptorRangeTree {
 		return lo;
 	}
 
-	/**
-	 * Identifies the arrival at the stop for the departure time with the given index: two departure time indices give
-	 * the same value if and only if the least cost arrival at the stop is the same connection. Returns -1 if the stop
-	 * is not reached.
-	 */
-	public int getArrivalIndex(TransitStopFacility stop, int departureIndex) {
-		Integer index = this.data.stopFacilityIndices.get(stop);
-		return index == null ? -1 : arrivalIndex(index, departureIndex);
-	}
+	/** Collects the arrivals while the range tree is calculated, from the latest departure time to the earliest. */
+	static final class Builder {
 
-	/** The travel info at the stop for the departure time with the given index, or null if the stop is not reached. */
-	public TravelInfo getTravelInfo(TransitStopFacility stop, int departureIndex) {
-		Integer index = this.data.stopFacilityIndices.get(stop);
-		return index == null ? null : getTravelInfo(index, departureIndex);
-	}
+		private final SwissRailRaptorData data;
+		private final double[] departureTimes;
+		private final RaptorParameters parameters;
+		private final List<PathElement>[] paths;
+		private final int[][] indices;
+		private final int[] counts;
 
-	private TravelInfo getTravelInfo(int stopIndex, int departureIndex) {
-		if (stopIndex < 0) {
-			return null;
+		@SuppressWarnings("unchecked")
+		Builder(SwissRailRaptorData data, double[] departureTimes, RaptorParameters parameters) {
+			this.data = data;
+			this.departureTimes = departureTimes.clone();
+			this.parameters = parameters;
+			this.paths = new List[data.countStops];
+			this.indices = new int[data.countStops][];
+			this.counts = new int[data.countStops];
 		}
-		int i = arrivalIndex(stopIndex, departureIndex);
-		return i < 0 ? null : SwissRailRaptorCore.getTravelInfo(this.pathsPerStop[stopIndex].get(i), this.parameters, this.departureTimes[departureIndex]);
-	}
 
-	/** The tree for the departure time with the given index, as {@link SwissRailRaptorCore#calcLeastCostTree} gives it. */
-	public Map<Id<TransitStopFacility>, TravelInfo> getTree(int departureIndex) {
-		Map<Id<TransitStopFacility>, TravelInfo> result = new IdMap<>(TransitStopFacility.class, this.data.countStops);
-		for (int index = 0; index < this.data.countStops; index++) {
-			TravelInfo ti = getTravelInfo(index, departureIndex);
-			if (ti != null) {
-				result.put(this.data.stopFacilities[index].getId(), ti);
+		/** Records that {@code path} is the arrival at the stop from {@code departureIndex} down to the next recorded index. */
+		void record(int stopIndex, int departureIndex, PathElement path) {
+			if (this.paths[stopIndex] == null) {
+				this.paths[stopIndex] = new ArrayList<>(2);
+				this.indices[stopIndex] = new int[2];
 			}
+			int n = this.counts[stopIndex];
+			if (n == this.indices[stopIndex].length) {
+				this.indices[stopIndex] = Arrays.copyOf(this.indices[stopIndex], n * 2);
+			}
+			this.paths[stopIndex].add(path);
+			this.indices[stopIndex][n] = departureIndex;
+			this.counts[stopIndex] = n + 1;
 		}
-		return result;
+
+		RaptorRangeTree build() {
+			PathElement[][] pathsPerStop = new PathElement[this.data.countStops][];
+			int[][] lastIndexPerStop = new int[this.data.countStops][];
+			for (int i = 0; i < this.data.countStops; i++) {
+				if (this.paths[i] != null) {
+					pathsPerStop[i] = this.paths[i].toArray(new PathElement[0]);
+					lastIndexPerStop[i] = Arrays.copyOf(this.indices[i], this.counts[i]);
+				}
+			}
+			return new RaptorRangeTree(this.data, this.departureTimes, this.parameters, pathsPerStop, lastIndexPerStop);
+		}
 	}
 }
