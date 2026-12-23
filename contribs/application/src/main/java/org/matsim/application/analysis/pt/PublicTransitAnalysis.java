@@ -46,6 +46,7 @@ import picocli.CommandLine;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 @CommandLine.Command(
 	name = "transit", description = "General public transit analysis.",
@@ -139,18 +140,28 @@ public class PublicTransitAnalysis implements MATSimAppCommand {
 	}
 
 	private Config prepareConfig() {
-		Config config = ConfigUtils.loadConfig(ApplicationUtils.matchInput("config.xml", input.getRunDirectory()).toAbsolutePath().toString());
+		Config config = prepareConfig(input.getRunDirectory());
+		config.global().setNumberOfThreads(1);
+		return config;
+	}
 
-		//make sure not to read the drt vehicles file by explicitly searching for output_vehicles
-		config.vehicles().setVehiclesFile(ApplicationUtils.matchInput("output_vehicles", input.getRunDirectory()).toAbsolutePath().toString());
-		config.network().setInputFile(ApplicationUtils.matchInput("network", input.getRunDirectory()).toAbsolutePath().toString());
-		config.transit().setTransitScheduleFile(ApplicationUtils.matchInput("transitSchedule", input.getRunDirectory()).toAbsolutePath().toString());
-		config.transit().setVehiclesFile(ApplicationUtils.matchInput("transitVehicles", input.getRunDirectory()).toAbsolutePath().toString());
+	/**
+	 * The run's output config, reading the network and transit files of the run directory, without plans or facilities.
+	 * Keeps the run's {@code global.numberOfThreads}.
+	 */
+	static Config prepareConfig(Path runDirectory) {
+		Config config = ConfigUtils.loadConfig(ApplicationUtils.matchInput("config.xml", runDirectory).toAbsolutePath().toString());
+
+		// make sure not to read the drt vehicles file by explicitly searching for output_vehicles; the .xml also matches
+		// the unprefixed output_vehicles.xml(.gz) of a run without run id
+		config.vehicles().setVehiclesFile(ApplicationUtils.matchInput("output_vehicles.xml", runDirectory).toAbsolutePath().toString());
+		config.network().setInputFile(ApplicationUtils.matchInput("network", runDirectory).toAbsolutePath().toString());
+		config.transit().setTransitScheduleFile(ApplicationUtils.matchInput("transitSchedule", runDirectory).toAbsolutePath().toString());
+		config.transit().setVehiclesFile(ApplicationUtils.matchInput("transitVehicles", runDirectory).toAbsolutePath().toString());
 		config.plans().setInputFile(null);
 		config.facilities().setInputFile(null);
 		config.eventsManager().setNumberOfThreads(null);
 		config.eventsManager().setEstimatedNumberOfEvents(null);
-		config.global().setNumberOfThreads(1);
 
 		return config;
 	}

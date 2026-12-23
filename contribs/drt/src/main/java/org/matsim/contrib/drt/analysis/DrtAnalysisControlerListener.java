@@ -65,6 +65,7 @@ import org.matsim.core.controler.events.ShutdownEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.controler.listener.ShutdownListener;
 import org.matsim.core.utils.io.IOUtils;
+import org.matsim.core.utils.misc.StatisticsUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.vehicles.Vehicle;
 
@@ -615,8 +616,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 				format.format(waitStats.getPercentile(95)) + "",//
 				format.format(waitStats.getPercentile(75)) + "",//
 				format.format(waitStats.getPercentile(50)) + "",//
-				format.format(getPercentageWaitTimeBelow(600, waitStats)) + "",//
-				format.format(getPercentageWaitTimeBelow(900, waitStats)) + "",//
+				format.format(StatisticsUtils.percentageBelow(waitStats, 600)) + "",//
+				format.format(StatisticsUtils.percentageBelow(waitStats, 900)) + "",//
 				format.format(rideStats.getMean()) + "",//
 				format.format(distanceStats.getMean()) + "",//
 				format.format(directDistanceStats.getMean()) + "",//
@@ -982,17 +983,6 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 		}
 
 		return result.toString();
-	}
-
-	private static double getPercentageWaitTimeBelow(int timeCriteria, DescriptiveStatistics stats) {
-		double[] waitingTimes = stats.getValues();
-
-		if (waitingTimes.length == 0) {
-			return Double.NaN; // to be consistent with DescriptiveStatistics
-		}
-
-		double count = (double)Arrays.stream(waitingTimes).filter(t -> t < timeCriteria).count();
-		return count * 100 / waitingTimes.length;
 	}
 
 	private static void analyseConstraints(String fileName, List<DrtLeg> legs, boolean createGraphs) {

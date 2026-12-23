@@ -156,4 +156,13 @@ public class TransitConfigGroupTest {
 		assertEquals("", cg.getValue(TransitConfigGroup.TRANSIT_MODES));
 	}
 
+	@Test
+	void ptStatsDirectDistance_routesInTheConfiguredIterations() {
+		assertEquals(TransitConfigGroup.PtStatsDirectDistance.lastIteration, new TransitConfigGroup().getPtStatsDirectDistance());
+		assertFalse(TransitConfigGroup.PtStatsDirectDistance.never.routes(true));
+		assertFalse(TransitConfigGroup.PtStatsDirectDistance.lastIteration.routes(false));
+		assertTrue(TransitConfigGroup.PtStatsDirectDistance.lastIteration.routes(true));
+		assertTrue(TransitConfigGroup.PtStatsDirectDistance.everyIteration.routes(false));
+	}
+
 }

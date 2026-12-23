@@ -36,7 +36,6 @@ import org.matsim.core.config.groups.TravelTimeCalculatorConfigGroup;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.router.util.LinkToLinkTravelTime;
 import org.matsim.core.router.util.TravelTime;
-import org.matsim.core.utils.collections.CollectionUtils;
 
 import java.util.Set;
 
@@ -152,15 +151,7 @@ public class TravelTimeCalculatorModule extends AbstractModule {
 //					config.isCalculateLinkTravelTimes(), config.isCalculateLinkToLinkTravelTimes(), true, CollectionUtils.stringToSet(mode));
 //			eventsManager.addHandler(calculator);
 //			return TravelTimeCalculator.configure(calculator, config, network);
-			TravelTimeCalculator.Builder builder = new TravelTimeCalculator.Builder(network);
-			builder.setTimeslice(config.getTraveltimeBinSize());
-			builder.setMaxTime(config.getMaxTime());
-			builder.setCalculateLinkTravelTimes(config.isCalculateLinkTravelTimes());
-			builder.setCalculateLinkToLinkTravelTimes(config.isCalculateLinkToLinkTravelTimes());
-			builder.setFilterModes(true); // no point asking the config since we are in "separateModes" anyways.
-			builder.setAnalyzedModes(CollectionUtils.stringToSet(mode));
-			builder.configure(config);
-			TravelTimeCalculator calculator = builder.build();
+			TravelTimeCalculator calculator = TravelTimeCalculator.createAsBoundForMode(network, config, mode);
 			eventsManager.addHandler(calculator);
 			return calculator;
 		}

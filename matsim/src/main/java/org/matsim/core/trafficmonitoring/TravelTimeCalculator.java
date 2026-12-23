@@ -106,6 +106,25 @@ public final class TravelTimeCalculator implements AggregatingEventHandler<Trave
 		return calculator;
 	}
 
+	/**
+	 * The calculator whose travel times the controller binds for {@code mode} (see {@link TravelTimeCalculatorModule}), for
+	 * rebuilding them from an events file. The caller adds it to the events manager.
+	 */
+	public static TravelTimeCalculator createAsBoundForMode(Network network, TravelTimeCalculatorConfigGroup config, String mode) {
+		if (!config.getSeparateModes()) {
+			return create(network, config);
+		}
+		Builder builder = new Builder(network);
+		builder.setTimeslice(config.getTraveltimeBinSize());
+		builder.setMaxTime(config.getMaxTime());
+		builder.setCalculateLinkTravelTimes(config.isCalculateLinkTravelTimes());
+		builder.setCalculateLinkToLinkTravelTimes(config.isCalculateLinkToLinkTravelTimes());
+		builder.setFilterModes(true); // no point asking the config since we are in "separateModes" anyways.
+		builder.setAnalyzedModes(CollectionUtils.stringToSet(mode));
+		builder.configure(config);
+		return builder.build();
+	}
+
 	private static void configure( TravelTimeCalculator calculator, TravelTimeCalculatorConfigGroup config, Network network ) {
 		// This should be replaced by a builder if we need the functionality.  kai/mads, feb'19
 
