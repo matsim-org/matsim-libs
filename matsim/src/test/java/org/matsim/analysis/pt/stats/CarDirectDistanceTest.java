@@ -36,8 +36,9 @@ import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalDouble;
 import java.util.Set;
-import java.util.function.ToDoubleFunction;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,10 +86,25 @@ class CarDirectDistanceTest {
 	}
 
 	@Test
-	void forTrips_withoutCarTravelTime_isNaN() {
+	void forTrips_withoutCarTravelTime_isEmpty() {
 		PtTripRecord trip = trip("01", "20", 0);
 
-		assertThat(directDistance(1).forTrips(List.of(trip), null).applyAsDouble(trip)).isNaN();
+		assertThat(directDistance(1).forTrips(List.of(trip), null).apply(trip)).isEmpty();
+	}
+
+	@Test
+	void forTrips_pairWithoutCarPath_isEmptyAndLeavesTheOthersRouted() {
+		Node n5 = node("5", 1000, 1000);
+		Node n6 = node("6", 1100, 1000);
+		link("56", n5, n6, 100);
+		PtTripRecord unroutable = trip("01", "56", 0);
+		PtTripRecord routable = trip("01", "20", 0);
+
+		Function<PtTripRecord, OptionalDouble> distances = directDistance(1)
+			.forTrips(List.of(unroutable, routable), new FreeSpeedTravelTime());
+
+		assertThat(distances.apply(unroutable)).isEmpty();
+		assertThat(distances.apply(routable)).hasValue(200);
 	}
 
 	@Test
@@ -97,8 +113,8 @@ class CarDirectDistanceTest {
 			List.of(), 0, 0, Double.NaN);
 		PtTripRecord completed = trip("01", "20", 0);
 
-		assertThat(directDistance(1).forTrips(List.of(stuck, completed), new FreeSpeedTravelTime()).applyAsDouble(completed))
-			.isEqualTo(200);
+		assertThat(directDistance(1).forTrips(List.of(stuck, completed), new FreeSpeedTravelTime()).apply(completed))
+			.hasValue(200);
 	}
 
 	@Test
@@ -109,16 +125,16 @@ class CarDirectDistanceTest {
 		TravelTime travelTime = (link, time, person, vehicle) -> link.getLength() / link.getFreespeed()
 			* (1 + (time / 3600) * (link.getId().toString().hashCode() % 3 == 0 ? 1 : 0));
 
-		List<Double> sequential = distances(directDistance(1).forTrips(trips, travelTime), trips);
-		List<Double> parallel = distances(directDistance(4).forTrips(trips, travelTime), trips);
+		List<OptionalDouble> sequential = distances(directDistance(1).forTrips(trips, travelTime), trips);
+		List<OptionalDouble> parallel = distances(directDistance(4).forTrips(trips, travelTime), trips);
 
 		assertThat(parallel).containsExactlyElementsOf(sequential);
-		assertThat(sequential).anyMatch(distance -> distance > 0);
+		assertThat(sequential).anyMatch(distance -> distance.orElse(0) > 0);
 	}
 
 	private double distance(String from, String to) {
 		PtTripRecord trip = trip(from, to, 0);
-		return directDistance(1).forTrips(List.of(trip), new FreeSpeedTravelTime()).applyAsDouble(trip);
+		return directDistance(1).forTrips(List.of(trip), new FreeSpeedTravelTime()).apply(trip).orElseThrow();
 	}
 
 	private CarDirectDistance directDistance(int threads) {
@@ -127,8 +143,8 @@ class CarDirectDistanceTest {
 		return new CarDirectDistance(network, carNetwork, new SpeedyALTFactory(), 900, threads);
 	}
 
-	private static List<Double> distances(ToDoubleFunction<PtTripRecord> directDistance, List<PtTripRecord> trips) {
-		return trips.stream().map(directDistance::applyAsDouble).toList();
+	private static List<OptionalDouble> distances(Function<PtTripRecord, OptionalDouble> directDistance, List<PtTripRecord> trips) {
+		return trips.stream().map(directDistance).toList();
 	}
 
 	/** Every ordered pair of links, departing in four different hours. */

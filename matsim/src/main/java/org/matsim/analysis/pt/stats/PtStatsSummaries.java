@@ -27,7 +27,8 @@ import org.matsim.core.utils.misc.StatisticsUtils;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.ToDoubleFunction;
+import java.util.OptionalDouble;
+import java.util.function.Function;
 
 import static org.matsim.analysis.pt.stats.PtCustomerStats.*;
 import static org.matsim.analysis.pt.stats.PtVehicleStats.*;
@@ -57,18 +58,20 @@ public final class PtStatsSummaries {
 	 */
 	public static Rows summarize(PtStatsData data, @Nullable CarDirectDistance directDistance, @Nullable TravelTime carTravelTime,
 								 boolean deniedBoardingEvents) {
-		ToDoubleFunction<PtTripRecord> tripDirectDistance = directDistance == null
-			? trip -> Double.NaN
+		Function<PtTripRecord, OptionalDouble> tripDirectDistance = directDistance == null
+			? trip -> OptionalDouble.empty()
 			: directDistance.forTrips(data.trips(), carTravelTime);
 		StatsRow<PtCustomerStats> customerStats = customerStats(data, tripDirectDistance, deniedBoardingEvents);
 		return new Rows(customerStats, vehicleStats(data, customerStats));
 	}
 
 	/**
-	 * @param directDistance       car shortest-path distance of a completed trip; NaN if switched off or not routable
+	 * @param directDistance       car shortest-path distance of a completed trip; empty if switched off or not routable.
+	 *                             {@code directDistance_m_mean} averages the trips that have one (NaN if none), so
+	 *                             {@code l_det} = driven / (rides * mean) is biased where trips are unroutable
 	 * @param deniedBoardingEvents false: the denied-boarding columns are NaN, as no events were generated to count
 	 */
-	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, ToDoubleFunction<PtTripRecord> directDistance,
+	static StatsRow<PtCustomerStats> customerStats(PtStatsData data, Function<PtTripRecord, OptionalDouble> directDistance,
 												   boolean deniedBoardingEvents) {
 		List<PtTripRecord> completed = data.trips().stream().filter(PtTripRecord::completed).toList();
 
@@ -95,7 +98,7 @@ public final class PtStatsSummaries {
 			transfers.addValue(trip.transfers());
 			inVehicleTimes.addValue(trip.inVehicleTime());
 			distances.addValue(trip.inVehicleDistance_m());
-			directDistances.addValue(directDistance.applyAsDouble(trip));
+			directDistance.apply(trip).ifPresent(directDistances::addValue);
 			travelTimes.addValue(trip.travelTime());
 		}
 

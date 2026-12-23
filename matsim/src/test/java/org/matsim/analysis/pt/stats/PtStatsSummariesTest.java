@@ -25,7 +25,8 @@ import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
 
 import java.util.EnumSet;
 import java.util.List;
-import java.util.function.ToDoubleFunction;
+import java.util.OptionalDouble;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.matsim.analysis.pt.stats.PtCustomerStats.*;
@@ -33,7 +34,7 @@ import static org.matsim.analysis.pt.stats.PtVehicleStats.*;
 
 class PtStatsSummariesTest {
 
-	private static final ToDoubleFunction<PtTripRecord> DIRECT_DISTANCE_1000 = trip -> 1000;
+	private static final Function<PtTripRecord, OptionalDouble> DIRECT_DISTANCE_1000 = trip -> OptionalDouble.of(1000);
 	private static final PtStatsData.Delays NO_DELAYS = PtStatsData.Delays.NONE;
 
 	@Test
@@ -217,6 +218,19 @@ class PtStatsSummariesTest {
 		for (PtVehicleStats column : EnumSet.complementOf(EnumSet.of(L_DET))) {
 			assertThat(off.vehicleStats().get(column)).as(column.header()).isEqualByComparingTo(routedVehicles.get(column));
 		}
+	}
+
+	@Test
+	void customerStats_tripWithoutDirectDistance_isLeftOutOfItsMean() {
+		PtStatsData data = data(List.of(completedTrip(0, 900, leg(0, 60, 400, 1)), completedTrip(100, 900, leg(100, 160, 400, 1))),
+			List.of(), 0);
+
+		// the trip departing at 100 has no car path
+		StatsRow<PtCustomerStats> stats = PtStatsSummaries.customerStats(data,
+			trip -> trip.departureTime() == 100 ? OptionalDouble.empty() : OptionalDouble.of(1000), true);
+
+		assertThat(stats.get(RIDES)).isEqualTo(2);
+		assertThat(stats.get(DIRECT_DISTANCE_M_MEAN)).isEqualTo(1000);
 	}
 
 	@Test

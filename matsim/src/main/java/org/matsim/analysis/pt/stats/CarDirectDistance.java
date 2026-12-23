@@ -37,9 +37,11 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
-import java.util.function.ToDoubleFunction;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -49,7 +51,8 @@ import java.util.stream.Collectors;
  * <p>
  * distance = Σ length of the path links + length of the destination link; 0 if origin and destination are the same link.
  * Routing runs on the car network of the car router ({@link SingleModeNetworksCache}), which the router's consistency check
- * keeps strongly connected. Links not on it are replaced by the car link nearest to their end node.
+ * keeps strongly connected unless it is disabled; pairs without a car path get no distance. Links not on it are replaced by
+ * the car link nearest to their end node.
  */
 public final class CarDirectDistance {
 
@@ -96,12 +99,13 @@ public final class CarDirectDistance {
 	}
 
 	/**
-	 * Routes the direct distance of the completed trips and returns it per trip; only those trips can be looked up. NaN for
-	 * every trip if there is no car travel time or no car network to route on ({@link #missingInput}; the caller logs it).
+	 * Routes the direct distance of the completed trips and returns it per trip; only those trips can be looked up. Empty
+	 * for every trip if there is no car travel time or no car network to route on ({@link #missingInput}; the caller logs
+	 * it), and for a trip whose links no car path connects (counted and logged once).
 	 */
-	ToDoubleFunction<PtTripRecord> forTrips(Collection<PtTripRecord> trips, @Nullable TravelTime carTravelTime) {
+	Function<PtTripRecord, OptionalDouble> forTrips(Collection<PtTripRecord> trips, @Nullable TravelTime carTravelTime) {
 		if (missingInput(carTravelTime) != null) {
-			return trip -> Double.NaN;
+			return trip -> OptionalDouble.empty();
 		}
 		Set<Key> keys = new LinkedHashSet<>();
 		for (PtTripRecord trip : trips) {
@@ -109,9 +113,9 @@ public final class CarDirectDistance {
 				keys.add(key(trip));
 			}
 		}
-		Map<Key, Double> distances = route(keys, carTravelTime);
+		Map<Key, OptionalDouble> distances = route(keys, carTravelTime);
 		return trip -> {
-			Double distance = distances.get(key(trip));
+			OptionalDouble distance = distances.get(key(trip));
 			if (distance == null) {
 				throw new IllegalStateException("No direct distance routed for the trip of " + trip.personId() + " at "
 					+ trip.departureTime());
@@ -125,25 +129,34 @@ public final class CarDirectDistance {
 	}
 
 	/** Routes all keys on {@link #threads} workers; routers are not thread-safe, so each worker thread creates its own. */
-	private Map<Key, Double> route(Set<Key> keys, TravelTime travelTime) {
+	private Map<Key, OptionalDouble> route(Set<Key> keys, TravelTime travelTime) {
 		ThreadLocal<LeastCostPathCalculator> routers = ThreadLocal.withInitial(
 			() -> routerFactory.createPathCalculator(carNetwork, new OnlyTimeDependentTravelDisutility(travelTime), travelTime));
+		AtomicInteger unroutable = new AtomicInteger();
+		Map<Key, OptionalDouble> distances;
 		try (ForkJoinPool pool = new ForkJoinPool(threads)) {
-			return pool.submit(() -> keys.parallelStream()
-				.collect(Collectors.toMap(key -> key, key -> distance(routers.get(), key)))).join();
+			distances = pool.submit(() -> keys.parallelStream()
+				.collect(Collectors.toMap(key -> key, key -> distance(routers.get(), key, unroutable)))).join();
 		}
+		if (unroutable.get() > 0) {
+			log.warn("{} of {} distinct PT trip link pairs have no car path (is routing.networkRouteConsistencyCheck disabled for " +
+				"a car network that is not strongly connected?); they are left out of directDistance_m_mean and l_det",
+				unroutable.get(), keys.size());
+		}
+		return distances;
 	}
 
-	private double distance(LeastCostPathCalculator router, Key key) {
+	/** Empty if no car path connects the links; counted in {@code unroutable}. */
+	private OptionalDouble distance(LeastCostPathCalculator router, Key key, AtomicInteger unroutable) {
 		if (key.from() == key.to()) {
-			return 0;
+			return OptionalDouble.of(0);
 		}
 		LeastCostPathCalculator.Path path = router.calcLeastCostPath(key.from(), key.to(), key.bin() * timeBinSize, null, null);
 		if (path == null) {
-			throw new IllegalStateException("No car path from link " + key.from().getId() + " to link " + key.to().getId()
-				+ "; is routing.networkRouteConsistencyCheck disabled for a car network that is not strongly connected?");
+			unroutable.incrementAndGet();
+			return OptionalDouble.empty();
 		}
-		return RouteUtils.calcDistance(path) + key.to().getLength();
+		return OptionalDouble.of(RouteUtils.calcDistance(path) + key.to().getLength());
 	}
 
 	private Link carLink(Id<Link> linkId) {
