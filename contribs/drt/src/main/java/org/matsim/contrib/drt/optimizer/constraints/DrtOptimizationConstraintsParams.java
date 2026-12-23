@@ -6,6 +6,7 @@ import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSet.DEFAULT_PARAMS_NAME;
@@ -20,6 +21,8 @@ public class DrtOptimizationConstraintsParams extends ReflectiveConfigGroup {
     private final Supplier<DrtOptimizationConstraintsSet> optimizationConstraintsSetSupplier;
 
     private DrtOptimizationConstraintsSetImpl defaultConstraintSet;
+
+    private SpatialConstraintSetChooserParams spatialConstraintSetChooserParams;
 
     public DrtOptimizationConstraintsParams() {
         this(DrtOptimizationConstraintsSetImpl::new);
@@ -63,12 +66,26 @@ public class DrtOptimizationConstraintsParams extends ReflectiveConfigGroup {
         switch ( type ) {
             case DrtOptimizationConstraintsSet.SET_NAME:
                 return optimizationConstraintsSetSupplier.get();
+            case SpatialConstraintSetChooserParams.SET_NAME:
+                return new SpatialConstraintSetChooserParams();
             default:
                 throw new IllegalArgumentException( "unknown set type "+type );
         }
     }
 
+    /**
+     * @return the parameters of the spatial constraints set choice, if the constraints set is chosen by location
+     */
+    public Optional<SpatialConstraintSetChooserParams> getSpatialConstraintSetChooserParams() {
+        return Optional.ofNullable(spatialConstraintSetChooserParams);
+    }
+
     public void addParameterSet(final ConfigGroup set) {
+        if (set instanceof SpatialConstraintSetChooserParams spatialParams) {
+            Verify.verify(spatialConstraintSetChooserParams == null,
+                    "Cannot have more than one %s parameter set.", SpatialConstraintSetChooserParams.SET_NAME);
+            spatialConstraintSetChooserParams = spatialParams;
+        }
         if(set instanceof DrtOptimizationConstraintsSetImpl defaultSetImpl) {
             if(DEFAULT_PARAMS_NAME.equals(defaultSetImpl.getConstraintSetName())) {
                 if(defaultConstraintSet == null) {
@@ -79,6 +96,15 @@ public class DrtOptimizationConstraintsParams extends ReflectiveConfigGroup {
             }
         }
         super.addParameterSet(set);
+    }
+
+    @Override
+    public boolean removeParameterSet(final ConfigGroup set) {
+        boolean removed = super.removeParameterSet(set);
+        if (removed && set == spatialConstraintSetChooserParams) {
+            spatialConstraintSetChooserParams = null;
+        }
+        return removed;
     }
 
 

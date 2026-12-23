@@ -252,6 +252,39 @@ public class SwissRailRaptor implements TransitRouter {
         return this.calcLeastCostTree(timetable, accessStops, departureTime, parameters, person, null);
     }
 
+    /**
+     * The least cost trees from {@code fromStops} for several departure times at once, see
+     * {@link SwissRailRaptorCore#calcLeastCostTreeRange}. As with {@link #calcTree(Collection, double, RaptorParameters, Person)},
+     * the trees start at the stops without access times.
+     * <p>
+     * This is much faster than one {@link #calcTree} per departure time, but not always the same: both keep one label per
+     * stop, which with generalized costs is a heuristic, and the range tree reuses labels of later departure times. A
+     * small share of the arrivals (about 1 % in tests) differs, mostly ties, but some are cheaper and some more
+     * expensive (about 0.5 %). Memory: the result keeps the label chain ({@code PathElement}s) of every distinct
+     * arrival per stop, so it grows with the number of stops times the number of connections found per stop.
+     *
+     * @param departureTimes the departure times, finite and in strictly ascending order
+     */
+    public RaptorRangeTree calcTreeRange(Collection<TransitStopFacility> fromStops, double[] departureTimes, RaptorParameters parameters, Person person) {
+        List<InitialStop> accessStops = new ArrayList<>();
+        for (TransitStopFacility stop : fromStops) {
+            accessStops.add(new InitialStop(stop, 0, 0, 0, null));
+        }
+        return calcTreeRangeFromAccessStops(accessStops, departureTimes, parameters, person);
+    }
+
+    /**
+     * As {@link #calcTreeRange}, but starting from access stops with their access times and costs. The same caveats
+     * apply.
+     */
+    public RaptorRangeTree calcTreeRangeFromAccessStops(Collection<InitialStop> accessStops, double[] departureTimes, RaptorParameters parameters, Person person) {
+        if (this.data.config.getOptimization() != RaptorStaticConfig.RaptorOptimization.OneToAllRouting && !this.treeWarningShown) {
+            log.warn("SwissRailRaptorData was not initialized with full support for tree calculations and may result in unexpected results. Use `RaptorStaticConfig.setOptimization(RaptorOptimization.OneToAllRouting)` to fix this issue.");
+            this.treeWarningShown = true;
+        }
+        return this.raptor.calcLeastCostTreeRange(this.data.scheduleTimetable, departureTimes, accessStops, parameters, person);
+    }
+
     public Map<Id<TransitStopFacility>, SwissRailRaptorCore.TravelInfo> calcTree(Facility fromFacility, double departureTime, Person person, Attributes routingAttributes) {
         RaptorParameters parameters = this.parametersForPerson.getRaptorParameters(person);
         List<InitialStop> accessStops = findAccessStops(fromFacility, fromFacility, person, departureTime, routingAttributes, parameters);

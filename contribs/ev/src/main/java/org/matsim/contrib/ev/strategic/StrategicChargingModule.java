@@ -23,6 +23,7 @@ import org.matsim.contrib.ev.strategic.analysis.ChargingPlanScoringListener;
 import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
 import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.PersonSocWriter;
+import org.matsim.contrib.ev.strategic.estimation.ChargerWaitingTimeModule;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.DefaultChargerProvidersModule;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
@@ -31,6 +32,7 @@ import org.matsim.contrib.ev.strategic.power.DefaultPowerStrategy;
 import org.matsim.contrib.ev.strategic.power.PowerInformation;
 import org.matsim.contrib.ev.strategic.power.PowerStrategiesModule;
 import org.matsim.contrib.ev.strategic.power.PowerStrategy;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStateStore;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningAlgorithm;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
@@ -91,7 +93,11 @@ public class StrategicChargingModule extends AbstractModule {
 		WithinDayEvConfigGroup withinDayConfig = WithinDayEvConfigGroup.get(getConfig());
 
 		install(new DefaultChargerProvidersModule());
-		installOverridingQSimModule(new StrategicChargingQSimModule());
+		
+		StrategicChargingQSimModule qsimModule = new StrategicChargingQSimModule();
+		qsimModule.setConfig(getConfig());
+		installOverridingQSimModule(qsimModule);
+		
 		bind(FallbackEndTimeWarning.class).in(Singleton.class);
 
 		addPlanStrategyBinding(StrategicChargingReplanningStrategy.STRATEGY)
@@ -104,6 +110,10 @@ public class StrategicChargingModule extends AbstractModule {
 			.to(Key.get(TravelTime.class, Names.named(withinDayConfig.getCarMode())));
 
 		StrategicChargingConfigGroup chargingConfig = StrategicChargingConfigGroup.get(getConfig());
+		
+		if (chargingConfig.getPropagateChargingState()) {
+			bind(ChargingStateStore.class).in(Singleton.class);
+		}
 
 		switch (chargingConfig.getSelectionStrategy()) {
 			case Best:
@@ -169,6 +179,8 @@ public class StrategicChargingModule extends AbstractModule {
 		bind(ChargingSlotFactory.class).to(StrategicChargingSlotFactory.class);
 
 		install(new V2GModule());
+
+		install(new ChargerWaitingTimeModule());
 	}
 
 	@Provides

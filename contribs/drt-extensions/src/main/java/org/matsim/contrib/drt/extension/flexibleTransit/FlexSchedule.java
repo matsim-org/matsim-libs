@@ -22,6 +22,7 @@ package org.matsim.contrib.drt.extension.flexibleTransit;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.ChainedDeparture;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
@@ -48,7 +49,10 @@ final class FlexSchedule {
 	/**
 	 * @throws IllegalArgumentException if a route does not start with a mandatory stop, or a chain is not a simple sequence of
 	 *                                  later departures of the same route: chained to another route, to a missing departure, to
-	 *                                  more than one departure, from more than one departure, or to a departure that is not later
+	 *                                  more than one departure, from more than one departure, to a departure that is not later,
+	 *                                  or if one vehicle cannot run the chain within its latest arrivals even without drive time,
+	 *                                  as awaitDeparture holds it ({@link FlexRouteSpec#earliestEnd}; the drive times are not known
+	 *                                  here)
 	 */
 	public static FlexSchedule of(TransitSchedule schedule) {
 		Map<TransitRoute, FlexRouteSpec> specs = new IdentityHashMap<>();
@@ -57,10 +61,16 @@ final class FlexSchedule {
 			for (TransitRoute route : line.getRoutes().values()) {
 				FlexRouteSpec spec = FlexRouteSpec.of(route);
 				specs.put(route, spec);
+				if (!spec.mandatoryAndOnDemand().isEmpty()) {
+					log.info("Route {} of line {}: stops {} are mandatory at one position and on-demand at another; they count as"
+						+ " mandatory everywhere, so their on-demand positions add no stop", route.getId(), line.getId(),
+						spec.mandatoryAndOnDemand());
+				}
 				route.getStops().forEach(stop -> usedStops.add(stop.getStopFacility().getId()));
 
 				int withoutChain = 0;
 				Set<Id<Departure>> chainedTo = new HashSet<>();
+				Map<Departure, Departure> next = new IdentityHashMap<>();
 				for (Departure departure : route.getDepartures().values()) {
 					if (departure.getChainedDepartures().size() > 1) {
 						throw new IllegalArgumentException("Departure " + departure.getId() + " of route " + route.getId() + " has "
@@ -85,9 +95,15 @@ final class FlexSchedule {
 							throw new IllegalArgumentException("Departure " + following.getId() + " of route " + route.getId()
 								+ " is chained from more than one departure; it would be served twice");
 						}
+						next.put(departure, following);
 					}
 					if (departure.getChainedDepartures().isEmpty()) {
 						withoutChain++;
+					}
+				}
+				for (Departure start : route.getDepartures().values()) {
+					if (!chainedTo.contains(start.getId())) {
+						checkChainWithoutDriveTime(spec, start, next);
 					}
 				}
 				if (spec.hasOpenSegment() && withoutChain > 0) {
@@ -103,6 +119,23 @@ final class FlexSchedule {
 				+ " the lines", unused);
 		}
 		return new FlexSchedule(specs);
+	}
+
+	/**
+	 * Runs the chain from {@code start} without drive time ({@link FlexRouteSpec#earliestEnd}): each departure starts when the
+	 * previous one may end at the earliest. Terminates, as chained departures depart later (checked before).
+	 *
+	 * @throws IllegalArgumentException if even so a departure of the chain misses a latest arrival
+	 */
+	private static void checkChainWithoutDriveTime(FlexRouteSpec spec, Departure start, Map<Departure, Departure> next) {
+		OptionalTime ready = OptionalTime.undefined();
+		Departure previous = null;
+		for (Departure departure = start; departure != null; departure = next.get(departure)) {
+			String service = "departure " + departure.getId() + " of route " + spec.route().getId()
+				+ (previous == null ? "" : " (chained to " + previous.getId() + ")");
+			ready = spec.earliestEnd(departure.getDepartureTime(), ready, service);
+			previous = departure;
+		}
 	}
 
 	/** @throws IllegalArgumentException if the route is not in the schedule */

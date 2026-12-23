@@ -472,4 +472,22 @@ public class RooftopUtilsTest {
         }
         return sum;
     }
+	/**
+	 * The skims sum share-weighted float values in the iteration order of the shares. That order must follow the
+	 * connections (and not e.g. their identity hash codes), otherwise the skims are not reproducible.
+	 */
+	@Test
+	void testCalcConnectionSharesIteratesInConnectionOrder() {
+		double minDepTime = Time.parseTime("08:00:00");
+		double maxDepTime = Time.parseTime("10:00:00");
+
+		List<ODConnection> connections = new ArrayList<>();
+		for (int i = 0; i < 40; i++) {
+			connections.add(new ODConnection(minDepTime + i * 180, 600, 60, 150, 0, null));
+		}
+		connections = RooftopUtils.sortAndFilterConnections(connections, maxDepTime);
+
+		Map<ODConnection, Double> shares = RooftopUtils.calcConnectionShares(connections, minDepTime, maxDepTime);
+		Assertions.assertEquals(connections, new ArrayList<>(shares.keySet()));
+	}
 }

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.util.List;
+import java.util.Optional;
+
 import com.google.common.collect.ImmutableMap;
 
 import org.junit.jupiter.api.Test;
@@ -50,7 +52,7 @@ class StrategicChargingSlotProviderTest {
         var chargerMap = ImmutableMap.of(charger.getId(), charger);
         when(infrastructure.getChargers()).thenReturn(chargerMap);
 
-        var slots = new StrategicChargingSlotProvider(infrastructure, finder, new StrategicChargingSlotFactory())
+        var slots = new StrategicChargingSlotProvider(infrastructure, finder, new StrategicChargingSlotFactory(), Optional.empty())
                 .findSlots(person, plan, mock(ElectricVehicle.class));
 
         assertEquals(2, slots.size());

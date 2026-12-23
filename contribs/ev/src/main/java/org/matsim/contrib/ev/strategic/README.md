@@ -193,6 +193,97 @@ fees remain included in the global and time-profile expenditure at booking time,
 so these totals can exceed the sum of attempt-level expenditure. Likewise, a bill
 without a matching WEVC attempt contributes only to the aggregate outputs.
 
+<<<<<<< HEAD
+## Plugging-state continuity between iterations
+
+By default, each iteration starts without a remembered plugging state. Set
+`propagateChargingState = true` in `strategic_charging` to continue eligible
+vehicles that are **actually plugged** at the end of one iteration at the same
+charger at the beginning of the next. This is useful when interpreting successive
+iterations as consecutive days, rather than independent repetitions of one day.
+It also changes initial charger occupancy, not just the vehicle's charging plan.
+
+### Setup
+
+In an otherwise configured EV/WEVC/SEVC run, enable both battery and plugging-state
+continuity before starting the controller:
+
+```java
+EvConfigGroup.get(config).setInitialSocBehavior(
+    EvConfigGroup.InitialSocBehavior.UpdateAfterIteration);
+StrategicChargingConfigGroup.get(config).setPropagateChargingState(true);
+```
+Enabling it requires
+`controller.mobsim = qsim` and `ev.initialSocBehavior = UpdateAfterIteration`;
+configuration consistency checks reject other combinations. **DSim is not
+supported**.
+=======
+## Charger waiting-time and failure estimation
+
+The optional `strategic.estimation` package learns charger-specific waiting times
+and queue-abandonment probabilities between iterations. It provides forecasts for
+custom charger selectors, charging-plan innovators, or other consumers through
+`ChargerEstimator`. Installing it does **not** change charger selection, scoring,
+reservations, or charging/queue behavior automatically.
+
+### Setup and querying
+
+In an otherwise configured EV/WEVC/SEVC run, add the `estimation` parameter set to
+`strategic_charging`.
+
+```java
+var estimation = new ChargerEstimationParameters();
+estimation.setStartTime(0);
+estimation.setEndTime(30 * 3600);
+estimation.setInterval(900);
+estimation.setSmoothingFactor(0.3);
+estimation.setMinimumObservations(5);
+StrategicChargingConfigGroup.get(config).addParameterSet(estimation);
+```
+
+The estimation classes are in
+`org.matsim.contrib.ev.strategic.estimation`. Consumers can inject
+`ChargerEstimator` and call:
+
+```java
+double wait_s = estimator.estimateWaitingTime(chargerId, time);
+double failureProbability = estimator.estimateFailureProbability(chargerId, time);
+```
+
+Both `time` and the returned waiting time are in **seconds**; failure probability
+is in `[0, 1]`. Estimates remain unchanged during Mobsim and are updated at
+iteration end for subsequent use. Without a warm start they initially return
+zero. Unknown chargers also return zero: this means no learned congestion, not a
+guarantee that a charger is available. Estimates are keyed only by charger ID and
+time bin, not by person, tariff, connector class or individual plug.
+
+### Observations and learning
+
+- `QueuedAtChargerEvent` records the start of a vehicle's wait.
+- `ChargingStartEvent` completes a successful attempt. Its waiting sample is the
+  elapsed queue time, or zero if it starts without a preceding queue event.
+- `QuitQueueAtChargerEvent` completes a failed attempt. Its elapsed wait does
+  **not** enter the waiting-time mean.
+- Attempts still queued at iteration end contribute neither a success nor a
+  failure; unfinished queue tracking is discarded on reset.
+
+At each iteration end, each charger/bin is updated independently using
+`newEstimate = smoothingFactor * observation + (1 - smoothingFactor) * oldEstimate`.
+Waiting time requires at least `minimumObservations` successful starts in that
+iteration/bin; failure probability requires at least that many completed
+attempts. If the respective threshold is not met, its old estimate is retained.
+
+### Output and warm starts
+
+Updated snapshots are written as `sevc_charger_estimation.csv` in the selected
+iteration directories. To reuse a snapshot, set `inputFile` to a previous output file and use the same
+`startTime`, `endTime` and `interval`: the CSV stores bin indices but no time-grid
+metadata and does not resample or check grid compatibility. Missing chargers and
+missing bin rows default to zero. Waiting times must be finite and nonnegative,
+and probabilities finite and in `[0,1]`. Learning continues from the loaded values;
+the file does not restore unfinished queues or observation counts.
+>>>>>>> main
+
 ## Configuration parameters
 
 A range of configuration options control the generation of new charging plans:

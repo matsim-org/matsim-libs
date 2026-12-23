@@ -4,6 +4,7 @@ import java.util.stream.Stream;
 
 import org.matsim.contrib.common.util.ReflectiveConfigGroupWithConfigurableParameterSets;
 import org.matsim.contrib.ev.EvConfigGroup;
+import org.matsim.contrib.ev.strategic.estimation.ChargerEstimationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.RandomChargerSelector;
@@ -12,9 +13,9 @@ import org.matsim.contrib.ev.strategic.tariff.config_based.ConfigBasedChargingTa
 import org.matsim.contrib.ev.strategic.tariff.uniform.UniformChargingTariffParameters;
 import org.matsim.contrib.ev.strategic.v2g.V2GOperatorParameters;
 import org.matsim.core.config.Config;
-import org.matsim.core.config.ReflectiveConfigGroup.Parameter;
 import org.matsim.core.config.groups.QSimConfigGroup;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
 
 import jakarta.validation.constraints.DecimalMax;
@@ -66,16 +67,24 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 					innovation = (RandomChargingPlanInnovator.Parameters) i;
 				});
 
+		addDefinition(ChargerEstimationParameters.SET_NAME, //
+				ChargerEstimationParameters::new, //
+				() -> (ChargerEstimationParameters) estimation, //
+				e -> {
+					estimation = (ChargerEstimationParameters) e;
+				});
+
 		addMultiDefinition(ConfigBasedChargingTariffParameters.SET_NAME, //
-			ConfigBasedChargingTariffParameters::new);
+				ConfigBasedChargingTariffParameters::new);
 
 		addMultiDefinition(V2GOperatorParameters.SET_NAME, //
-			V2GOperatorParameters::new);
+				V2GOperatorParameters::new);
 	}
 
 	private ChargingPlanScoringParameters scoring;
 	private UniformChargingTariffParameters uniformTariff;
 	private ChargingInnovationParameters innovation;
+	private ChargerEstimationParameters estimation;
 
 	@Parameter
 	@Comment("Minimum duration of the activity-based charging slots")
@@ -184,6 +193,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 	@Comment("Defines whether a person's power strategy that doesn't exist anymore falls back to the default strategy or throws an error")
 	private boolean ignoreMissingPowerStrategy = true;
 
+	@Parameter
+	@Comment("Continue eligible plugged vehicles at the same charger and tariff in the next iteration, after location/access/compatibility checks. QSim only; requires ev.initialSocBehavior = UpdateAfterIteration.")
+	private boolean propagateChargingState = false;
+
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
@@ -197,6 +210,13 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 					"When using alternative caching, only one alternative can be chosen, so maximumAlternatives must be set to 1!");
 		}
 
+		if (propagateChargingState) {
+			Preconditions.checkArgument(config.controller().getMobsim().equals("qsim"),
+					"Charging state persistence currently supports QSim only");
+			Preconditions.checkArgument(EvConfigGroup.get(config).getInitialSocBehavior()
+					== EvConfigGroup.InitialSocBehavior.UpdateAfterIteration,
+					"Session persistence requires ev.initialSocBehavior = UpdateAfterIteration");
+		}
 	}
 
 	public ChargingPlanScoringParameters getScoringParameters() {
@@ -209,6 +229,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public ChargingInnovationParameters getInnovationParameters() {
 		return innovation;
+	}
+
+	public ChargerEstimationParameters getEstimationParameters() {
+		return estimation;
 	}
 
 	public double getMinimumActivityChargingDuration() {
@@ -380,7 +404,7 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public Stream<ConfigBasedChargingTariffParameters> getTariffs() {
 		return getParameterSets(ConfigBasedChargingTariffParameters.SET_NAME).stream().map(
-			ConfigBasedChargingTariffParameters.class::cast);
+				ConfigBasedChargingTariffParameters.class::cast);
 	}
 
 	public void clearChargingTariffs() {
@@ -395,7 +419,10 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 		this.fallbackEndTime = val;
 	}
 
-	/** Planning horizon: the explicit QSim end time takes precedence over the fallback. */
+	/**
+	 * Planning horizon: the explicit QSim end time takes precedence over the
+	 * fallback.
+	 */
 	public double getPlanningEndTime(QSimConfigGroup qsimConfig) {
 		return qsimConfig.getEndTime().orElse(fallbackEndTime);
 	}
@@ -406,5 +433,13 @@ public class StrategicChargingConfigGroup extends ReflectiveConfigGroupWithConfi
 
 	public void setIgnoreMissingPowerStrategy(boolean val) {
 		this.ignoreMissingPowerStrategy = val;
+	}
+
+	public boolean getPropagateChargingState() {
+		return propagateChargingState;
+	}
+
+	public void setPropagateChargingState(boolean val) {
+		this.propagateChargingState = val;
 	}
 }
