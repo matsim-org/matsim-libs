@@ -31,6 +31,7 @@ import org.matsim.contrib.ev.fleet.ElectricFleet;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
+import org.matsim.contrib.ev.strategic.propagation.ContinuedSlotIterator;
 import org.matsim.contrib.ev.withinday.events.AbortChargingAttemptEvent;
 import org.matsim.contrib.ev.withinday.events.AbortChargingProcessEvent;
 import org.matsim.contrib.ev.withinday.events.FinishChargingAttemptEvent;
@@ -149,6 +150,7 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	@Override
 	public void beforeMobsim() {
 		logger.info("Implementing charging slots ..");
+		firstPluggingStep = true;
 
 		int activityBasedCount = 0;
 		int legBasedCount = 0;
@@ -512,6 +514,9 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	private IdMap<Person, ChargingProcess> active = new IdMap<>(Person.class);
 	private IdMap<Vehicle, ChargingProcess> unplugging = new IdMap<>(Vehicle.class);
 
+	// indicates that we are at the beginning of the iteration, where vehicles may be persisted from previous iteration
+	private boolean firstPluggingStep = true;
+
 	private void processPersonDepartureEvents(double now) {
 		synchronized (personDepartureEvents) {
 			var iterator = personDepartureEvents.iterator();
@@ -683,8 +688,19 @@ public class WithinDayEvEngine implements MobsimEngine, ActivityStartEventHandle
 	}
 
 	private void processPluggingProcesses(double now) {
-		Iterator<ChargingProcess> iterator = plugging.values().iterator();
+		if (firstPluggingStep) {
+			firstPluggingStep = false;
 
+			// first, go through all slots that are a continuation from the previous iteration
+			processPluggingProcesses(now, new ContinuedSlotIterator<>(plugging.values(),
+					process -> process.currentSlot));
+		}
+
+		// second, go through all remaining slots
+		processPluggingProcesses(now, plugging.values().iterator());
+	}
+
+	private void processPluggingProcesses(double now, Iterator<ChargingProcess> iterator) {
 		while (iterator.hasNext()) {
 			ChargingProcess process = iterator.next();
 

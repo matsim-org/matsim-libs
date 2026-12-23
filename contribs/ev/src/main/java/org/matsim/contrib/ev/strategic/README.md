@@ -193,6 +193,31 @@ fees remain included in the global and time-profile expenditure at booking time,
 so these totals can exceed the sum of attempt-level expenditure. Likewise, a bill
 without a matching WEVC attempt contributes only to the aggregate outputs.
 
+<<<<<<< HEAD
+## Plugging-state continuity between iterations
+
+By default, each iteration starts without a remembered plugging state. Set
+`propagateChargingState = true` in `strategic_charging` to continue eligible
+vehicles that are **actually plugged** at the end of one iteration at the same
+charger at the beginning of the next. This is useful when interpreting successive
+iterations as consecutive days, rather than independent repetitions of one day.
+It also changes initial charger occupancy, not just the vehicle's charging plan.
+
+### Setup
+
+In an otherwise configured EV/WEVC/SEVC run, enable both battery and plugging-state
+continuity before starting the controller:
+
+```java
+EvConfigGroup.get(config).setInitialSocBehavior(
+    EvConfigGroup.InitialSocBehavior.UpdateAfterIteration);
+StrategicChargingConfigGroup.get(config).setPropagateChargingState(true);
+```
+Enabling it requires
+`controller.mobsim = qsim` and `ev.initialSocBehavior = UpdateAfterIteration`;
+configuration consistency checks reject other combinations. **DSim is not
+supported**.
+=======
 ## Charger waiting-time and failure estimation
 
 The optional `strategic.estimation` package learns charger-specific waiting times
@@ -257,6 +282,7 @@ metadata and does not resample or check grid compatibility. Missing chargers and
 missing bin rows default to zero. Waiting times must be finite and nonnegative,
 and probabilities finite and in `[0,1]`. Learning continues from the loaded values;
 the file does not restore unfinished queues or observation counts.
+>>>>>>> main
 
 ## Configuration parameters
 

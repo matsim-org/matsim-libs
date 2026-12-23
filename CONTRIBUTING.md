@@ -123,16 +123,20 @@ mvn package -DskipTests
 
 ### Platform-independent tests
 
-Tests should run successfully on all supported platforms (Linux, macOS, and Windows). Avoid assertions that depend on platform-specific behavior such as line endings, file separators, path separators, or default character encodings. 
-The standard test suite is run on Linux, but a nightly Windows build is also conducted.
+Tests must pass on all supported platforms (Linux, macOS, and Windows). In addition to the standard Linux run, we run the test suite nightly on Windows. **The nightly Windows run must pass before each weekly release.**
+
+Windows can prevent deletion of open files. To avoid failures during test cleanup:
+
+* Use try-with-resources to close files, streams, and channels even when an exception is expected.
+* Give each test its own output directory. Use separate subdirectories for each parameterized invocation and for each simulation run within a test.
+
+Avoid assertions that depend on platform-specific behavior such as line endings, file separators, path separators, or default character encodings.
 
 Prefer platform-independent APIs such as:
 
 * `System.lineSeparator()` instead of hardcoded `"\n"` or `"\r\n"`
 * `java.nio.file.Path` and `Path.of(...)` instead of hardcoded path separators
 * Explicit character encodings (for example `StandardCharsets.UTF_8`) instead of platform defaults
-
-Always close files, streams, channels, and other resources (preferably using try-with-resources). Some operating systems, particularly Windows, prevent modifying or deleting files while they are still open, which can lead to tests that pass on Linux or macOS but fail on Windows, especially when running the full test suite.
 
 If platform-specific output cannot be avoided, normalize it before asserting expected values.
 
@@ -240,4 +244,3 @@ please update the relevant documentation in the same pull request.
 * Releases: https://repo.matsim.org/
 * Example Project: https://github.com/matsim-org/matsim-example-project
 * Code Examples: https://github.com/matsim-org/matsim-code-examples
-
