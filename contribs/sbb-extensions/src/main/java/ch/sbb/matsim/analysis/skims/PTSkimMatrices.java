@@ -21,12 +21,15 @@ package ch.sbb.matsim.analysis.skims;
 
 import ch.sbb.matsim.analysis.skims.RooftopUtils.ODConnection;
 import ch.sbb.matsim.routing.pt.raptor.RaptorParameters;
+import ch.sbb.matsim.routing.pt.raptor.InitialStop;
+import ch.sbb.matsim.routing.pt.raptor.RaptorRangeTree;
 import ch.sbb.matsim.routing.pt.raptor.RaptorRoute;
 import ch.sbb.matsim.routing.pt.raptor.SwissRailRaptor;
 import ch.sbb.matsim.routing.pt.raptor.SwissRailRaptorCore.TravelInfo;
 import ch.sbb.matsim.routing.pt.raptor.SwissRailRaptorData;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.geometry.CoordUtils;
@@ -78,6 +81,19 @@ public class PTSkimMatrices {
     public record TimeWindow(double minDepartureTime, double maxDepartureTime) {
     }
 
+    /** How the least cost trees for the departure times of a window are calculated. */
+    public enum TreeCalculation {
+        /** one separate tree per departure time ({@link SwissRailRaptor#calcTree}), the original behaviour */
+        SEPARATE_TREES,
+        /**
+         * one range tree per origin coordinate for all departure times ({@link SwissRailRaptor#calcTreeRange}), about ten
+         * times faster. The trees start from the stops with the access walks of the coordinate, so the router also
+         * chooses the start stop by its access, which separate trees (starting at all stops at the same time) do not;
+         * the results therefore differ somewhat from {@link #SEPARATE_TREES}.
+         */
+        RANGE_TREE
+    }
+
     public static <T> PTSkimMatrices.PtIndicators<T> calculateSkimMatrices(SwissRailRaptorData raptorData, Map<T, Coord[]> coordsPerZone, double minDepartureTime, double maxDepartureTime,
             double stepSize_seconds, RaptorParameters parameters, int numberOfThreads, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
         return calculateSkimMatrices(raptorData, coordsPerZone, List.of(new TimeWindow(minDepartureTime, maxDepartureTime)), stepSize_seconds, parameters, numberOfThreads,
@@ -95,6 +111,17 @@ public class PTSkimMatrices {
      */
     public static <T> List<PtIndicators<T>> calculateSkimMatrices(SwissRailRaptorData raptorData, Map<T, Coord[]> coordsPerZone, List<TimeWindow> timeWindows,
             double stepSize_seconds, RaptorParameters parameters, int numberOfThreads, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
+        return calculateSkimMatrices(raptorData, coordsPerZone, timeWindows, stepSize_seconds, parameters, numberOfThreads, trainDetector, coordAggregator,
+                TreeCalculation.SEPARATE_TREES);
+    }
+
+    /**
+     * As {@link #calculateSkimMatrices(SwissRailRaptorData, Map, List, double, RaptorParameters, int, BiPredicate, CoordAggregator)},
+     * with a choice of how the least cost trees are calculated.
+     */
+    public static <T> List<PtIndicators<T>> calculateSkimMatrices(SwissRailRaptorData raptorData, Map<T, Coord[]> coordsPerZone, List<TimeWindow> timeWindows,
+            double stepSize_seconds, RaptorParameters parameters, int numberOfThreads, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator,
+            TreeCalculation treeCalculation) {
         if (timeWindows.isEmpty()) {
             throw new IllegalArgumentException("at least one time window is required");
         }
@@ -116,7 +143,8 @@ public class PTSkimMatrices {
         Thread[] threads = new Thread[numberOfThreads];
         for (int i = 0; i < numberOfThreads; i++) {
             SwissRailRaptor raptor = new SwissRailRaptor.Builder(raptorData, config).build();
-            RowWorker<T> worker = new RowWorker<>(originZones, zoneIds, coordsPerZone, ptis, raptor, parameters, timeWindows, stepSize_seconds, counter, trainDetector, coordAggregator);
+            RowWorker<T> worker = new RowWorker<>(originZones, zoneIds, coordsPerZone, ptis, raptor, parameters, timeWindows, stepSize_seconds, counter, trainDetector, coordAggregator,
+                    treeCalculation);
             threads[i] = new Thread(worker, label + "-" + i);
             threads[i].start();
         }
@@ -187,9 +215,11 @@ public class PTSkimMatrices {
         private final Counter counter;
         private final BiPredicate<TransitLine, TransitRoute> trainDetector;
 		private final CoordAggregator coordAggregator;
+		private final TreeCalculation treeCalculation;
 
 		RowWorker(ConcurrentLinkedQueue<T> originZones, Set<T> destinationZones, Map<T, Coord[]> coordsPerZone, List<PtIndicators<T>> ptis, SwissRailRaptor raptor, RaptorParameters parameters,
-				  List<TimeWindow> timeWindows, double stepSize, Counter counter, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator) {
+				  List<TimeWindow> timeWindows, double stepSize, Counter counter, BiPredicate<TransitLine, TransitRoute> trainDetector, CoordAggregator coordAggregator,
+				  TreeCalculation treeCalculation) {
             this.originZones = originZones;
             this.destinationZones = destinationZones;
             this.coordsPerZone = coordsPerZone;
@@ -204,6 +234,7 @@ public class PTSkimMatrices {
             this.counter = counter;
             this.trainDetector = trainDetector;
 			this.coordAggregator = coordAggregator;
+			this.treeCalculation = treeCalculation;
         }
 
         private static Collection<TransitStopFacility> findStopCandidates(Coord coord, SwissRailRaptor raptor, RaptorParameters parameters) {
@@ -261,6 +292,10 @@ public class PTSkimMatrices {
         }
 
         private void calcForRow(T fromZoneId, OriginGroup group) {
+            if (this.treeCalculation == TreeCalculation.RANGE_TREE) {
+                calcForRowWithRangeTree(fromZoneId, group);
+                return;
+            }
             Collection<TransitStopFacility> fromStops = group.fromStops();
 
             // Trees by departure time, shared by all windows that search this departure time. The windows are handled in
@@ -282,7 +317,8 @@ public class PTSkimMatrices {
                         Coord[] toCoords = this.coordsPerZone.get(toZoneId);
                         if (toCoords != null) {
                             for (Coord toCoord : toCoords) {
-                                calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, origin.accessTimes(), trees, (float) origin.weight());
+                                calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, origin.accessTimes(),
+                                        egressTimes -> buildODConnections(trees, origin.accessTimes(), egressTimes), (float) origin.weight());
                             }
                         }
                     }
@@ -295,23 +331,103 @@ public class PTSkimMatrices {
             }
         }
 
+        /**
+         * As {@link #calcForRow}, but with one range tree per origin for the departure times of all windows. A connection
+         * to an egress stop is only listed again when it changes from one departure time to the next (repetitions are
+         * dropped by {@link RooftopUtils#sortAndFilterConnections} anyway).
+         */
+        private void calcForRowWithRangeTree(T fromZoneId, OriginGroup group) {
+            List<double[]> timesPerWindow = new ArrayList<>(this.timeWindows.size());
+            TreeSet<Double> allTimes = new TreeSet<>();
+            for (TimeWindow window : this.timeWindows) {
+                List<Double> times = new ArrayList<>();
+                double timeWindow = window.maxDepartureTime() - window.minDepartureTime();
+                double endTime = window.maxDepartureTime() + timeWindow;
+                for (double time = window.minDepartureTime() - timeWindow; time < endTime; time += this.stepSize) {
+                    times.add(time);
+                }
+                allTimes.addAll(times);
+                timesPerWindow.add(times.stream().mapToDouble(Double::doubleValue).toArray());
+            }
+            double[] departureTimes = allTimes.stream().mapToDouble(Double::doubleValue).toArray();
+            double walkCostPerSecond = -this.parameters.getMarginalUtilityOfTravelTime_utl_s(TransportMode.walk);
+            double walkSpeed = this.parameters.getBeelineWalkSpeed();
+
+            for (Origin origin : group.origins()) {
+                // One tree per origin with its access times: the trees do not see the stops' access times otherwise, and
+                // unlike separate trees per departure time, a range tree keeps a tie between start stops for all earlier
+                // departure times, so the rooftop algorithm could not choose the start stop with the shorter access.
+                List<InitialStop> accessStops = new ArrayList<>();
+                for (TransitStopFacility stop : group.fromStops()) {
+                    double accessTime = origin.accessTimes().get(stop.getId());
+                    accessStops.add(new InitialStop(stop, accessTime * walkCostPerSecond, accessTime, accessTime * walkSpeed, TransportMode.walk));
+                }
+                RaptorRangeTree rangeTree = this.raptor.calcTreeRangeFromAccessStops(accessStops, departureTimes, this.parameters, null);
+                for (int w = 0; w < this.timeWindows.size(); w++) {
+                    TimeWindow window = this.timeWindows.get(w);
+                    double[] times = timesPerWindow.get(w);
+                    int[] indices = new int[times.length];
+                    for (int i = 0; i < times.length; i++) {
+                        indices[i] = Arrays.binarySearch(departureTimes, times[i]);
+                    }
+                    for (T toZoneId : this.destinationZones) {
+                        Coord[] toCoords = this.coordsPerZone.get(toZoneId);
+                        if (toCoords != null) {
+                            for (Coord toCoord : toCoords) {
+                                calcForOD(this.ptis.get(w), window.minDepartureTime(), window.maxDepartureTime(), fromZoneId, toZoneId, toCoord, origin.accessTimes(),
+                                        egressTimes -> buildODConnections(rangeTree, indices, origin.accessTimes(), egressTimes), (float) origin.weight());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private List<ODConnection> buildODConnections(RaptorRangeTree rangeTree, int[] departureIndices, Map<Id<TransitStopFacility>, Double> accessTimes,
+                Map<TransitStopFacility, Double> egressTimes) {
+            List<ODConnection> connections = new ArrayList<>();
+            int[] lastConnection = new int[egressTimes.size()];
+            Arrays.fill(lastConnection, -1);
+            for (int departureIndex : departureIndices) {
+                int e = 0;
+                for (Map.Entry<TransitStopFacility, Double> egressEntry : egressTimes.entrySet()) {
+                    int connection = rangeTree.getConnectionId(egressEntry.getKey(), departureIndex);
+                    if (connection >= 0 && connection != lastConnection[e]) {
+                        lastConnection[e] = connection;
+                        TravelInfo info = rangeTree.getTravelInfo(egressEntry.getKey(), departureIndex);
+                        if (!info.isWalkOnly) {
+                            Double accessTime = accessTimes.get(info.departureStop);
+                            connections.add(new ODConnection(info.ptDepartureTime, info.ptTravelTime, accessTime, egressEntry.getValue(), info.transferCount, info));
+                        }
+                    }
+                    e++;
+                }
+            }
+            return connections;
+        }
+
         /** The first departure time searched for a window: the rooftop algorithm also needs connections before and after the window. */
         private static double firstTreeTime(TimeWindow window) {
             return window.minDepartureTime() - (window.maxDepartureTime() - window.minDepartureTime());
         }
 
-        private void calcForOD(PtIndicators<T> pti, double minDepartureTime, double maxDepartureTime, T fromZoneId, T toZoneId, Coord toCoord, Map<Id<TransitStopFacility>, Double> accessTimes, List<Map<Id<TransitStopFacility>, TravelInfo>> trees, float fromCoordWeight) {
+        private void calcForOD(PtIndicators<T> pti, double minDepartureTime, double maxDepartureTime, T fromZoneId, T toZoneId, Coord toCoord, Map<Id<TransitStopFacility>, Double> accessTimes,
+                java.util.function.Function<Map<TransitStopFacility, Double>, List<ODConnection>> connectionBuilder, float fromCoordWeight) {
             double walkSpeed = this.parameters.getBeelineWalkSpeed();
 
             Collection<TransitStopFacility> toStops = findStopCandidates(toCoord, this.raptor, this.parameters);
-            Map<Id<TransitStopFacility>, Double> egressTimes = new HashMap<>();
+            // ordered like the former HashMap by stop id, so that the order of the connections stays the same
+            Map<Id<TransitStopFacility>, TransitStopFacility> stopsById = new HashMap<>();
             for (TransitStopFacility stop : toStops) {
+                stopsById.put(stop.getId(), stop);
+            }
+            Map<TransitStopFacility, Double> egressTimes = new LinkedHashMap<>();
+            for (TransitStopFacility stop : stopsById.values()) {
                 double distance = CoordUtils.calcEuclideanDistance(stop.getCoord(), toCoord);
-                double egressTime = distance / walkSpeed;
-                egressTimes.put(stop.getId(), egressTime);
+                egressTimes.put(stop, distance / walkSpeed);
             }
 
-            List<ODConnection> connections = buildODConnections(trees, accessTimes, egressTimes);
+            List<ODConnection> connections = connectionBuilder.apply(egressTimes);
             if (connections.isEmpty()) {
                 return;
             }
@@ -391,12 +507,12 @@ public class PTSkimMatrices {
         }
 
         private List<ODConnection> buildODConnections(List<Map<Id<TransitStopFacility>, TravelInfo>> trees, Map<Id<TransitStopFacility>, Double> accessTimes,
-                Map<Id<TransitStopFacility>, Double> egressTimes) {
+                Map<TransitStopFacility, Double> egressTimes) {
             List<ODConnection> connections = new ArrayList<>();
 
             for (Map<Id<TransitStopFacility>, TravelInfo> tree : trees) {
-                for (Map.Entry<Id<TransitStopFacility>, Double> egressEntry : egressTimes.entrySet()) {
-                    Id<TransitStopFacility> egressStopId = egressEntry.getKey();
+                for (Map.Entry<TransitStopFacility, Double> egressEntry : egressTimes.entrySet()) {
+                    Id<TransitStopFacility> egressStopId = egressEntry.getKey().getId();
                     Double egressTime = egressEntry.getValue();
                     TravelInfo info = tree.get(egressStopId);
                     if (info != null && !info.isWalkOnly) {

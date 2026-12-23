@@ -477,6 +477,12 @@ provide a few custom functions:
   per window. The pt routing searches departures from one window length before to one window
   length after each window, so consecutive windows overlap; with one call, these routing
   results are calculated once and shared. The matrices are the same as with separate calls.
+- `PTSkimMatrices.TreeCalculation.RANGE_TREE` calculates the routing for all departure times of
+  an origin at once (a range query, see `SwissRailRaptor.calcTreeRange`) instead of one tree per
+  departure time (`SEPARATE_TREES`, the default). It is about ten times faster. The routing then
+  also takes the access walk of every sampling point into account when choosing the start stop,
+  which separate trees do not; the matrices therefore differ somewhat (in a regional test, the
+  average travel time was 1.7 % shorter).
 
 
 ### Invalid values

@@ -128,6 +128,37 @@ public class PTSkimMatricesTest {
 		}
 	}
 
+	@Test
+	void rangeTreeGivesTheSameMatricesOnACorridor() {
+		Scenario scenario = createCorridor();
+		Config config = scenario.getConfig();
+		RaptorStaticConfig staticConfig = RaptorUtils.createStaticConfig(config);
+		staticConfig.setOptimization(RaptorStaticConfig.RaptorOptimization.OneToAllRouting);
+		SwissRailRaptorData data = SwissRailRaptorData.create(scenario.getTransitSchedule(), scenario.getTransitVehicles(), staticConfig, scenario.getNetwork(), null);
+		RaptorParameters parameters = RaptorUtils.createParameters(config);
+		// one stop per coordinate, so there are no ties between start stops
+		parameters.setSearchRadius(400);
+
+		Map<String, Coord[]> coordsPerZone = new LinkedHashMap<>();
+		for (int i = 0; i < STOPS; i++) {
+			double x = i * STOP_SPACING;
+			coordsPerZone.put("z" + i, new Coord[]{new Coord(x + 50, 80), new Coord(x - 120, -60)});
+		}
+		List<TimeWindow> windows = List.of(
+				new TimeWindow(6 * 3600, 9 * 3600),
+				new TimeWindow(9 * 3600, 12 * 3600),
+				new TimeWindow(6 * 3600 + 1830, 7 * 3600 + 900));
+
+		List<PtIndicators<String>> separate = PTSkimMatrices.calculateSkimMatrices(data, coordsPerZone, windows, 120, parameters, 2,
+				(line, route) -> "rail".equals(route.getTransportMode()), new PTSkimMatrices.CoordAggregator() {}, PTSkimMatrices.TreeCalculation.SEPARATE_TREES);
+		List<PtIndicators<String>> range = PTSkimMatrices.calculateSkimMatrices(data, coordsPerZone, windows, 120, parameters, 2,
+				(line, route) -> "rail".equals(route.getTransportMode()), new PTSkimMatrices.CoordAggregator() {}, PTSkimMatrices.TreeCalculation.RANGE_TREE);
+		for (int w = 0; w < windows.size(); w++) {
+			assertSameMatrices(separate.get(w), range.get(w), coordsPerZone, "window " + w);
+		}
+		assertTrue(range.get(0).travelTimeMatrix.get("z0", "z4") < Float.POSITIVE_INFINITY);
+	}
+
 	private static void assertSameMatrices(PtIndicators<String> expected, PtIndicators<String> actual, Map<String, Coord[]> coordsPerZone, String message) {
 		Map<String, FloatMatrix<String>> expectedMatrices = expected.getMatrices();
 		Map<String, FloatMatrix<String>> actualMatrices = actual.getMatrices();
