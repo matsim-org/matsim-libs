@@ -189,7 +189,7 @@ class DistributedWithinDayEvEngineTest {
         var scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
         scenario.getPopulation().addPerson(person);
         var message = new BasicPlanAgentImpl.BasicPlanAgentMessage(person.getId(), plan.getPlanElements(),
-                0, 1000, MobsimAgent.State.ACTIVITY, home.getLinkId(), 0);
+                0, 1000, 0, MobsimAgent.State.ACTIVITY, home.getLinkId(), 0);
         var restored = new BasicPlanAgentImpl(message, scenario, events, new MobsimTimer(1),
                 TimeInterpretation.create(scenario.getConfig()));
         assertNull(restored.getModifiablePlan().getAttributes().getAttribute(ChargingPlans.ATTRIBUTE));

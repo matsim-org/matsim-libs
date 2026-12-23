@@ -51,6 +51,14 @@ class FlexibleTransitParamsTest {
 				.isEqualTo(withWheelchairs.fromArray(1, 0));
 	}
 
+	/** The load type is known only at setup, so a malformed value fails there, naming the parameter. */
+	@Test
+	void requiredCapacity_malformed_failsNamingTheParameter() {
+		FlexibleTransitParams params = new FlexibleTransitParams().setRequiredCapacity("one");
+		assertThatThrownBy(() -> params.getRequiredCapacity(new IntegerLoadType("passengers")))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("requiredCapacity").hasMessageContaining("one");
+	}
+
 	@Test
 	void absentByDefault_soAModeIsOrdinaryDrt() {
 		assertThat(new DrtWithExtensionsConfigGroup().getFlexibleTransitParams()).isEmpty();

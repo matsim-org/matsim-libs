@@ -1,6 +1,7 @@
 package org.matsim.contrib.ev.strategic.power;
 
 import java.util.Map;
+import java.util.Optional;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
@@ -10,6 +11,7 @@ import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.strategic.StrategicChargingListener;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStatePropagation;
 import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 import org.matsim.contrib.ev.strategic.tariff.HasChargingTariff;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
@@ -21,14 +23,17 @@ public class StrategicChargingStrategyProvider implements WithinDayChargingStrat
     private final Map<String, PowerStrategy> strategies;
     private final PowerStrategy defaultStrategy;
     private final EventsManager eventsManager;
+    private final Optional<ChargingStatePropagation> propagation;
 
     private boolean ignoreMissingPowerStrategy = false;
 
-    public StrategicChargingStrategyProvider(Map<String, PowerStrategy> strategies, PowerStrategy defaultStrategy, EventsManager eventsManager, boolean ignoreMissingPowerStrategy) {
+    public StrategicChargingStrategyProvider(Map<String, PowerStrategy> strategies, PowerStrategy defaultStrategy,
+            EventsManager eventsManager, boolean ignoreMissingPowerStrategy, Optional<ChargingStatePropagation> propagation) {
         this.strategies = strategies;
         this.defaultStrategy = defaultStrategy;
         this.eventsManager = eventsManager;
         this.ignoreMissingPowerStrategy = ignoreMissingPowerStrategy;
+        this.propagation = propagation;
     }
 
     @Override
@@ -53,6 +58,7 @@ public class StrategicChargingStrategyProvider implements WithinDayChargingStrat
     @Override
     public ChargingListener createChargingListener(double now, Person person, ElectricVehicle vehicle,
             ChargingSlot slot, ChargingAgentContext context) {
+        propagation.ifPresent(state -> state.recordAttempt(person, vehicle, slot));
         Id<ChargingTariff> tariffId = ((HasChargingTariff) slot).getTariffId();
         return new StrategicChargingListener(eventsManager, person.getId(), tariffId);
     }

@@ -10,7 +10,7 @@
 	<name>hybridsim</name>
 
 	<properties>
-		<protobuf.version>4.37.0</protobuf.version>
+		<protobuf.version>4.37.1</protobuf.version>
 		<grpc.version>1.86.0</grpc.version>
 	</properties>
 
@@ -46,7 +46,7 @@
 		<dependency>
 			<groupId>io.opentelemetry</groupId>
 			<artifactId>opentelemetry-sdk</artifactId>
-			<version>1.69.0</version>
+			<version>1.69.1</version>
 		</dependency>
 		<dependency>
 			<groupId>io.grpc</groupId>

@@ -227,7 +227,7 @@ class OnlineChargingTariffTest {
         assertEquals(5, recovery.getPower(120, 60));
         assertEquals(10, recovery.getPower(180, 60));
         var events = mock(EventsManager.class);
-        var provider = new StrategicChargingStrategyProvider(java.util.Map.of(), new DefaultPowerStrategy(), events, true);
+        var provider = new StrategicChargingStrategyProvider(java.util.Map.of(), new DefaultPowerStrategy(), events, true, Optional.empty());
         provider.createChargingListener(60, person, vehicle, spontaneous, spontaneousContext).notifyChargingStarted(vehicle, 120);
         var event = ArgumentCaptor.forClass(ChargingTariffEvent.class);
         verify(events).processEvent(event.capture());
