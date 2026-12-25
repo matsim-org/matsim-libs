@@ -330,11 +330,22 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 			crs = config.global().getCoordinateSystem();
 
 		Map<Pollutant, Raster> rasterMap = FastEmissionGridAnalyzer.processHandlerEmissions(emissionsEventHandler.getLink2pollutants(), network, gridSize, 20);
+		if (rasterMap.isEmpty()) {
+			log.warn("No emission event before the end of the analyzed day, no avro grids per day are written.");
+			return;
+		}
+
 		List<Integer> xLength = rasterMap.values().stream().map(Raster::getXLength).distinct().toList();
 		List<Integer> yLength = rasterMap.values().stream().map(Raster::getYLength).distinct().toList();
 		Raster raster = rasterMap.values().stream().findFirst().orElseThrow();
 
 		for (Pollutant pollutant : Pollutant.values()) {
+			// Pollutants absent from the emission events (e.g. not in the emission factor tables) have no raster
+			if (!rasterMap.containsKey(pollutant)) {
+				log.info("No emissions of {}, no grid is written for it.", pollutant);
+				continue;
+			}
+
 			XYTData avroData = new XYTData();
 			avroData.setCrs(crs);
 
@@ -385,6 +396,11 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 	private void writeRaster(Network network, Config config, EmissionsOnLinkEventHandler emissionsEventHandler) {
 
 		Map<Pollutant, Raster> rasterMap = FastEmissionGridAnalyzer.processHandlerEmissions(emissionsEventHandler.getLink2pollutants(), network, gridSize, 20);
+
+		if (!rasterMap.containsKey(Pollutant.CO2_TOTAL)) {
+			log.info("No emissions of {}, the csv grid per day is not written.", Pollutant.CO2_TOTAL);
+			return;
+		}
 
 		List<Integer> xLength = rasterMap.values().stream().map(Raster::getXLength).distinct().toList();
 		List<Integer> yLength = rasterMap.values().stream().map(Raster::getYLength).distinct().toList();
@@ -443,12 +459,20 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 
 		TimeBinMap<Map<Pollutant, Raster>> timeBinMap = FastEmissionGridAnalyzer.processHandlerEmissionsPerTimeBin(emissionsEventHandler.getTimeBins(), network, gridSize, 20);
 
-		Map<Pollutant, Raster> firstBin = timeBinMap.getTimeBin(timeBinMap.getStartTime()).getValue();
+		// All bins have the dimensions of the network, so any bin with emissions of the pollutant will do. The bin at
+		// the start time may have none, and requesting it with getTimeBin() would add an empty bin to the map.
+		Raster raster = timeBinMap.getTimeBins().stream()
+			.map(timeBin -> timeBin.getValue().get(Pollutant.CO2_TOTAL))
+			.filter(Objects::nonNull)
+			.findFirst().orElse(null);
 
-		List<Integer> xLength = firstBin.values().stream().map(Raster::getXLength).distinct().toList();
-		List<Integer> yLength = firstBin.values().stream().map(Raster::getYLength).distinct().toList();
+		if (raster == null) {
+			log.info("No emissions of {}, the csv grid per hour is not written.", Pollutant.CO2_TOTAL);
+			return;
+		}
 
-		Raster raster = firstBin.values().stream().findFirst().orElseThrow();
+		int xLength = raster.getXLength();
+		int yLength = raster.getYLength();
 
 		String fileName = output.getPath("emissions_grid_per_hour.%s", "csv").toString();
 		fileName = fileName.replace("emissions_grid_per_hour", Pollutant.CO2_TOTAL + "_" + "emissions_grid_per_hour");
@@ -474,12 +498,16 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 
 			printer.println();
 
-			for (int xi = 0; xi < xLength.get(0); xi++) {
-				for (int yi = 0; yi < yLength.get(0); yi++) {
+			for (int xi = 0; xi < xLength; xi++) {
+				for (int yi = 0; yi < yLength; yi++) {
 					for (TimeBinMap.TimeBin<Map<Pollutant, Raster>> timeBin : timeBinMap.getTimeBins()) {
 
+						Raster binRaster = timeBin.getValue().get(Pollutant.CO2_TOTAL);
+						if (binRaster == null)
+							continue;
+
 						Coord coord = raster.getCoordForIndex(xi, yi);
-						double value = timeBin.getValue().get(Pollutant.CO2_TOTAL).getValueByIndex(xi, yi) * sample.getUpscaleFactor();
+						double value = binRaster.getValueByIndex(xi, yi) * sample.getUpscaleFactor();
 
 						if (value == 0)
 							continue;
@@ -512,11 +540,22 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 			crs = config.global().getCoordinateSystem();
 
 		Map<Pollutant, Raster> rasterMap = FastEmissionGridAnalyzer.processHandlerEmissions(emissionsEventHandler.getLink2pollutants(), network, gridSize, 20);
+		if (rasterMap.isEmpty()) {
+			log.warn("No emission event before the end of the analyzed day, no avro grids per hour are written.");
+			return;
+		}
+
 		List<Integer> xLength = rasterMap.values().stream().map(Raster::getXLength).distinct().toList();
 		List<Integer> yLength = rasterMap.values().stream().map(Raster::getYLength).distinct().toList();
 		Raster raster = rasterMap.values().stream().findFirst().orElseThrow();
 
 		for (Pollutant pollutant : Pollutant.values()) {
+			// Pollutants absent from the emission events (e.g. not in the emission factor tables) have no raster
+			if (!rasterMap.containsKey(pollutant)) {
+				log.info("No emissions of {}, no grid is written for it.", pollutant);
+				continue;
+			}
+
 			XYTData avroData = new XYTData();
 			avroData.setCrs(crs);
 
@@ -541,7 +580,9 @@ public class AirPollutionAnalysis implements MATSimAppCommand {
 						if (yi == 0 && isFirst)
 							xCoords.add((float) coord.getX());
 
-						double value = timeBin.getValue().get(pollutant).getValueByIndex(xi, yi) * sample.getUpscaleFactor();
+						// A time bin may have emissions, but none of this pollutant
+						Raster binRaster = timeBin.getValue().get(pollutant);
+						double value = binRaster != null ? binRaster.getValueByIndex(xi, yi) * sample.getUpscaleFactor() : 0;
 						valuesList.add((float) value);
 					}
 				}
