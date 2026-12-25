@@ -243,7 +243,7 @@
 		<dependency>
 			<groupId>com.github.luben</groupId>
 			<artifactId>zstd-jni</artifactId>
-			<version>1.6.0-2</version>
+			<version>1.6.0-3</version>
 		</dependency>
 		<dependency>
 			<groupId>jakarta.validation</groupId>
