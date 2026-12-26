@@ -234,6 +234,12 @@ public final class QSimConfigGroup extends ReflectiveConfigGroup {
 		map.put(SEEP_MODE, "If link dynamics is set as " + LinkDynamics.SeepageQ + ", set a seep mode. Default is bike.");
 		map.put(IS_SEEP_MODE_STORAGE_FREE, "If link dynamics is set as " + LinkDynamics.SeepageQ + ", set to true if seep mode do not consumes any space on the link. Default is false.");
 		map.put(IS_RESTRICTING_SEEPAGE, "If link dynamics is set as " + LinkDynamics.SeepageQ + ", set to false if all seep modes should perform seepage. Default is true (better option).");
+		map.put(SEEPAGE_IMPLEMENTATION, "If link dynamics is set as " + LinkDynamics.SeepageQ + ", how the next vehicle of a seep mode is found. "
+			+ "Both options apply the same seepage rule. "
+			+ SeepageImplementation.twoQueues + " (default): vehicles of seep modes and all other vehicles are kept in two queues ordered by "
+			+ "earliest link exit time; vehicles with the same exit time leave in the order of their vehicle ids. "
+			+ SeepageImplementation.legacy + ": copies and scans the whole vehicle queue on every lookup, as in earlier releases. Reproduces "
+			+ "their results exactly, but is slow on links with long queues. May be removed in a future release.");
 		map.put(FILTER_SNAPSHOTS, "If set to " + FilterSnapshots.withLinkAttributes + " snapshots will only be generated for links which include " + SnapshotWritersModule.GENERATE_SNAPSHOT_FOR_LINK_KEY + " as attribute key. Default is no filtering.");
 //		map.put(CREATING_VEHICLES_FOR_ALL_NETWORK_MODES, "If set to true, creates a vehicle for each person corresponding to every network mode. However, " +
 //				"this will be overridden if vehicle source is "+ VehiclesSource.fromVehiclesData+".");
@@ -693,6 +699,32 @@ public final class QSimConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(IS_RESTRICTING_SEEPAGE)
 	public void setRestrictingSeepage(boolean isRestrictingSeepage) {
 		this.isRestrictingSeepage = isRestrictingSeepage;
+	}
+
+	// ---
+	private static final String SEEPAGE_IMPLEMENTATION = "seepageImplementation";
+
+	/**
+	 * How {@link LinkDynamics#SeepageQ} finds the next vehicle of a seep mode. Both options apply the same seepage rule; they differ
+	 * only in the order of vehicles with exactly the same earliest link exit time, and in speed on links with long queues.
+	 */
+	public enum SeepageImplementation {
+		/** Vehicles of seep modes and all other vehicles in two queues ordered by earliest link exit time, ties by vehicle id. */
+		twoQueues,
+		/** Copies and scans the whole vehicle queue on every lookup, as in earlier releases. Reproduces their results exactly. */
+		legacy
+	}
+
+	private SeepageImplementation seepageImplementation = SeepageImplementation.twoQueues;
+
+	@StringGetter(SEEPAGE_IMPLEMENTATION)
+	public SeepageImplementation getSeepageImplementation() {
+		return seepageImplementation;
+	}
+
+	@StringSetter(SEEPAGE_IMPLEMENTATION)
+	public void setSeepageImplementation(SeepageImplementation seepageImplementation) {
+		this.seepageImplementation = seepageImplementation;
 	}
 
 	// ---
