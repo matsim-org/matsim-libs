@@ -26,6 +26,9 @@ import com.google.inject.Inject;
 import com.google.inject.Injector;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
@@ -33,6 +36,8 @@ import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PopulationFactory;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.ControllerConfigGroup.MobsimType;
+import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.mobsim.framework.MobsimAgent;
@@ -42,11 +47,17 @@ import org.matsim.core.mobsim.qsim.interfaces.MobsimEngine;
 import org.matsim.core.mobsim.qsim.interfaces.Netsim;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.timing.TimeInterpretation;
+import org.matsim.testcases.MatsimTestUtils;
 
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class AbstractQSimModuleTest {
+	@RegisterExtension
+	private MatsimTestUtils utils = new MatsimTestUtils();
+
 	@Test
 	void testOverrides() {
 		AbstractQSimModule moduleA = new AbstractQSimModule() {
@@ -128,6 +139,37 @@ public class AbstractQSimModuleTest {
 
 		Assertions.assertTrue(value1.get() == 0);
 		Assertions.assertTrue(value2.get() > 0);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = MobsimType.class, names = {"qsim", "dsim"})
+	void testInstallOverridingQSimModule(MobsimType mobsim) {
+		Config config = ConfigUtils.createConfig();
+		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
+		config.controller().setLastIteration(1);
+		config.controller().setMobsim(mobsim.name());
+		config.controller().setOutputDirectory(utils.getOutputDirectory() + mobsim);
+
+		Scenario scenario = ScenarioUtils.loadScenario(config);
+
+		Set<Integer> iterations = new HashSet<>();
+
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				installOverridingQSimModule(new AbstractQSimModule() {
+					@Override
+					protected void configureQSim() {
+						Assertions.assertSame(config, getConfig());
+						iterations.add(getIterationNumber());
+					}
+				});
+			}
+		});
+		controler.run();
+
+		Assertions.assertEquals(Set.of(0, 1), iterations);
 	}
 
 	private static class TestQSimModule extends AbstractQSimModule {

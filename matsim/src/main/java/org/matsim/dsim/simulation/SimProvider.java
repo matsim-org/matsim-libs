@@ -98,6 +98,7 @@ public class SimProvider implements LPProvider {
 		int iterationNumber = iterationCounter.getIterationNumber();
 		modules.forEach(m -> m.setIterationNumber(iterationNumber));
 		overridingModules.forEach(m -> m.setIterationNumber(iterationNumber));
+		overridingModulesFromAbstractModule.forEach(m -> m.setIterationNumber(iterationNumber));
 
 		AbstractQSimModule qsimModule = AbstractQSimModule.overrideQSimModules(modules, Collections.emptyList());
 

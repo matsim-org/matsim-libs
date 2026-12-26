@@ -79,10 +79,12 @@ public class QSimProvider implements Provider<QSim> {
 
 		modules.forEach(m -> m.setConfig(config));
 		overridingModules.forEach(m -> m.setConfig(config));
+		overridingModulesFromAbstractModule.forEach(m -> m.setConfig(config));
 
 		int iterationNumber = iterationCounter.getIterationNumber();
 		modules.forEach(m -> m.setIterationNumber(iterationNumber));
 		overridingModules.forEach(m -> m.setIterationNumber(iterationNumber));
+		overridingModulesFromAbstractModule.forEach(m -> m.setIterationNumber(iterationNumber));
 
 		AbstractQSimModule qsimModule = AbstractQSimModule.overrideQSimModules(modules, Collections.emptyList());
 
