@@ -28,10 +28,10 @@ import java.util.Map;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.LinkEnterEvent;
 import org.matsim.api.core.v01.events.LinkLeaveEvent;
-import org.matsim.api.core.v01.events.PersonArrivalEvent;
+import org.matsim.api.core.v01.events.VehicleLeavesTrafficEvent;
 import org.matsim.api.core.v01.events.handler.LinkEnterEventHandler;
 import org.matsim.api.core.v01.events.handler.LinkLeaveEventHandler;
-import org.matsim.api.core.v01.events.handler.PersonArrivalEventHandler;
+import org.matsim.api.core.v01.events.handler.VehicleLeavesTrafficEventHandler;
 import org.matsim.vehicles.Vehicle;
 
 import com.google.inject.Inject;
@@ -40,7 +40,7 @@ import com.google.inject.Inject;
  * @author ikaddoura
  *
  */
-final class LinkSpeedCalculation implements LinkEnterEventHandler, LinkLeaveEventHandler, PersonArrivalEventHandler {
+final class LinkSpeedCalculation implements LinkEnterEventHandler, LinkLeaveEventHandler, VehicleLeavesTrafficEventHandler {
 
     @Inject
     private NoiseContext noiseContext;
@@ -82,9 +82,10 @@ final class LinkSpeedCalculation implements LinkEnterEventHandler, LinkLeaveEven
     }
 
     @Override
-    public void handleEvent(PersonArrivalEvent event) {
-        // the person has arrived and is no longer traveling
-        this.vehicleId2enterTime.remove(event.getPersonId());
+    public void handleEvent(VehicleLeavesTrafficEvent event) {
+        // the vehicle has arrived and is no longer traveling. Without this, the time it is parked on the link
+        // would be counted as travel time when it departs again and leaves the link.
+        this.vehicleId2enterTime.remove(event.getVehicleId());
     }
 
     @Override
