@@ -70,8 +70,9 @@ public final class CarDirectDistance {
 	}
 
 	/**
-	 * @param carNetwork  the car router's network, e.g. {@code singleModeNetworksCache.getOrCreateSingleModeNetwork(car)};
-	 *                    sharing the instance shares the router factory's cached graph and landmarks
+	 * @param carNetwork  the car router's network, e.g. {@code singleModeNetworksCache.getOrCreateSingleModeNetwork(car)}
+	 * @param routerFactory must not be shared with routers of other travel disutilities: {@code SpeedyALTFactory} caches the
+	 *                    landmarks of the first one per network, which makes the routing slow or wrong for the others
 	 * @param timeBinSize the travel time calculator's bin size, so paths within one bin see the same travel times
 	 * @param threads     worker threads to route on, e.g. {@code global.numberOfThreads}; at least 1 is used
 	 */
