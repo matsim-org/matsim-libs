@@ -36,7 +36,9 @@ import java.util.Set;
 
 /**
  * @author nagel
+ * @deprecated since 2026.12, implement {@link TollCosts} instead. See {@link org.matsim.contrib.roadpricing.run.RunRoadPricingUsingTollFactorExample}.
  */
+@Deprecated(since = "2026.12")
 public final class RoadPricingSchemeUsingTollFactor implements RoadPricingScheme {
 	// needs to be public. kai, sep'14
 

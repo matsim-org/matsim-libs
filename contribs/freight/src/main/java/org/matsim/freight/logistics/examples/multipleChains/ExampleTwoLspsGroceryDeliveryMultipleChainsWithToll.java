@@ -59,7 +59,6 @@ import org.matsim.freight.logistics.resourceImplementations.CarrierSchedulerUtil
 import org.matsim.freight.logistics.resourceImplementations.ResourceImplementationUtils;
 import org.matsim.freight.logistics.shipment.LspShipment;
 import org.matsim.vehicles.VehicleType;
-import org.matsim.vehicles.VehicleUtils;
 
 import java.util.*;
 
@@ -217,7 +216,7 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 		CarrierPlanXmlReader carrierReader = new CarrierPlanXmlReader(carriers, vehicleTypesAvailable);
 		carrierReader.readFile(CARRIER_PLAN_FILE);
 
-		RoadPricingScheme rpScheme = setUpRoadpricing(scenario);
+		setUpRoadpricing(scenario);
 
 		log.info("Add LSP(s) to the scenario");
 		Collection<LSP> lsps = new LinkedList<>();
@@ -309,7 +308,7 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 		LSPUtils.loadLspsIntoScenario(scenario, lsps);
 		LSPUtils.scheduleLsps(LSPUtils.getLSPs(scenario));
 
-		Controller controller = prepareController(scenario, rpScheme);
+		Controller controller = prepareController(scenario);
 
 		log.info("Run MATSim");
 
@@ -349,7 +348,7 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 		return config;
 	}
 
-	private static Controller prepareController(Scenario scenario, RoadPricingScheme rpScheme) {
+	private static Controller prepareController(Scenario scenario) {
 		log.info("Prepare controller");
 		Controller controller = ControllerUtils.createController(scenario);
 		controller.addOverridingModule(
@@ -398,9 +397,9 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 							});
 				}
 			});
-		if (!rpScheme.getTolledLinkIds().isEmpty()) {
+		if (!TOLLED_LINKS.isEmpty()) {
 			// RoadPricing.configure(controller);
-			controller.addOverridingModule(new RoadPricingModule(rpScheme));
+			controller.addOverridingModule(new RoadPricingModule());
 		}
 		return controller;
 	}
@@ -756,7 +755,7 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 		LSPUtils.splitShipmentsIfNeeded(lsp);
 	}
 
-	private static RoadPricingSchemeUsingTollFactor setUpRoadpricing(Scenario scenario) {
+	private static void setUpRoadpricing(Scenario scenario) {
 
 		//Create Rp Scheme from code.
 		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
@@ -772,18 +771,10 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 		TOLLED_LINKS.stream().distinct().forEach(linkId -> linkGroup.addLink(Id.createLinkId(linkId)));
 		///___ End creating from Code
 
-		// Wenn FzgTypId in Liste, erfolgt die Bemautung mit dem Kostensatz (Faktor = 1),
-		// sonst mit 0 (Faktor = 0). ((MATSim seite)
-		TollFactor tollFactor =
-			(personId, vehicleId, linkId, time) -> {
-				var vehTypeId = VehicleUtils.findVehicle(vehicleId, scenario).getType().getId();
-				if (TOLLED_VEHICLE_TYPES.contains(vehTypeId.toString())) {
-					return 1;
-				} else {
-					return 0;
-				}
-			};
-
-		return new RoadPricingSchemeUsingTollFactor(scheme, tollFactor);
+		// Nur die Fahrzeugtypen in der Liste werden bemautet, sowohl in der Tourenplanung (jsprit) als auch in MATSim.
+		TollCosts tollCosts = RoadPricingUtils.getTollCosts(scenario);
+		RoadPricingUtils.setTollCosts(scenario, (link, time, driver, vehicle) ->
+			vehicle != null && TOLLED_VEHICLE_TYPES.contains(vehicle.getType().getId().toString())
+				? tollCosts.getTolls(link, time, driver, vehicle) : List.of());
 	}
 }

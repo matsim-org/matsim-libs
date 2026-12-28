@@ -169,7 +169,7 @@ public class PlansCalcRouteWithTollOrNotTest {
 				new ControlerDefaultCoreListenersModule(),
 				new NewControlerModule()).getProvider(TripRouter.class);
 
-			return new PlansCalcRouteWithTollOrNot( LinkTolls.of(toll), scenario, tripRouterProvider, TimeInterpretation.create(scenario.getConfig()) ) ;
+			return new PlansCalcRouteWithTollOrNot( RoadPricingUtils.asTollCosts(toll), scenario, tripRouterProvider, TimeInterpretation.create(scenario.getConfig()) ) ;
 			// yy might be more plausible to get the full class out of the injector, but that ain't that easy ...  kai, oct'19
 	}
 

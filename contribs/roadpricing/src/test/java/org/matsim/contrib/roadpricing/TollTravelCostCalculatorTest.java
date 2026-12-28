@@ -89,11 +89,9 @@ public class TollTravelCostCalculatorTest {
 
 		final Id<Link> link5Id = Id.create("5", Link.class);
 		final Id<Link> link11Id = Id.create("11", Link.class);
-		RoadPricingSchemes schemes = new RoadPricingSchemes();
 		TollScheme scheme = RoadPricingTestUtils.createTollScheme(RoadPricingScheme.TOLL_TYPE_DISTANCE, "5", "11");
 		CostScheme costs = RoadPricingTestUtils.getCosts(scheme);
 		costs.createAndAddCost(0, 10*3600, 0.0007);
-		schemes.addTollScheme(scheme);
 
 		TravelTime timeCalculator = new FreespeedTravelTimeAndDisutility(config.scoring());
 
@@ -101,7 +99,7 @@ public class TollTravelCostCalculatorTest {
         final TravelDisutilityFactory defaultDisutilityFactory = ControlerDefaults.createDefaultTravelDisutilityFactory(scenario);
 
 		RoadPricingTravelDisutilityFactory travelDisutilityFactory = new RoadPricingTravelDisutilityFactory(
-				defaultDisutilityFactory, schemes, margUtlOfMoney );
+				defaultDisutilityFactory, RoadPricingUtils.asTollCosts(scheme), margUtlOfMoney );
 //        travelDisutilityFactory.setSigma( 0. ) ;
 		TravelDisutility travelDisutility = travelDisutilityFactory.createTravelDisutility(timeCalculator ) ;
 
@@ -145,7 +143,7 @@ public class TollTravelCostCalculatorTest {
 		// yy note: this returns a combined TravelTime and TravelDisutility object.  The TravelDisutility object is used in the next three lines to be wrapped,
 		// and then never again.  Would be nice to be able to get them separately ...  kai, oct'13
 
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory aStarLandmarksFactory = new AStarLandmarksFactory(2, 16);
 
@@ -239,7 +237,7 @@ public class TollTravelCostCalculatorTest {
 		}
 
 		FreespeedTravelTimeAndDisutility timeCostCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory routerFactory = new AStarLandmarksFactory(2, 16);
 
@@ -345,7 +343,7 @@ public class TollTravelCostCalculatorTest {
 		}
 
 		FreespeedTravelTimeAndDisutility timeCostCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory routerFactory = new AStarLandmarksFactory(2, 16);
 

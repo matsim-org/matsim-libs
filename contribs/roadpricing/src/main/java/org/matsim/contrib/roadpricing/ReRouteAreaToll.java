@@ -38,16 +38,16 @@ import com.google.inject.Provider;
  class ReRouteAreaToll implements Provider<PlanStrategy> {
 
 	private final Config config;
-	private final LinkTolls linkTolls;
+	private final TollCosts tollCosts;
 	private final Scenario scenario;
 	private Provider<TripRouter> tripRouterFactory;
 	private final TimeInterpretation timeInterpretation;
 //	private final Provider<PlansCalcRouteWithTollOrNot> factory;
 
-	@Inject ReRouteAreaToll(Config config, LinkTolls linkTolls, Scenario scenario, Provider<TripRouter> tripRouterFactory, TimeInterpretation timeInterpretation) {
+	@Inject ReRouteAreaToll(Config config, TollCosts tollCosts, Scenario scenario, Provider<TripRouter> tripRouterFactory, TimeInterpretation timeInterpretation) {
 		this.config = config;
 //		this.factory = factory;
-		this.linkTolls = linkTolls;
+		this.tollCosts = tollCosts;
 		this.scenario = scenario;
 		this.tripRouterFactory = tripRouterFactory;
 		this.timeInterpretation = timeInterpretation;
@@ -59,7 +59,7 @@ import com.google.inject.Provider;
 		builder.addStrategyModule(new AbstractMultithreadedModule(config.global()) {
 			@Override
 			public PlanAlgorithm getPlanAlgoInstance() {
-				return new PlansCalcRouteWithTollOrNot(linkTolls, scenario, tripRouterFactory, timeInterpretation) ;
+				return new PlansCalcRouteWithTollOrNot(tollCosts, scenario, tripRouterFactory, timeInterpretation) ;
 			}
 		});
 		return builder.build();

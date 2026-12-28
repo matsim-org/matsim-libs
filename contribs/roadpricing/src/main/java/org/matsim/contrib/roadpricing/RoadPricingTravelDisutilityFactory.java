@@ -41,7 +41,7 @@ import org.matsim.core.router.util.TravelTime;
 public final class RoadPricingTravelDisutilityFactory implements TravelDisutilityFactory {
 
 	private final TravelDisutilityFactory delegate;
-	private final LinkTolls linkTolls;
+	private final TollCosts tollCosts;
 	private final double marginalUtilityOfMoney;
 	private final boolean avoidAreaTolls;
 	private double sigma = 3.0;
@@ -52,7 +52,7 @@ public final class RoadPricingTravelDisutilityFactory implements TravelDisutilit
 	 * @param delegate creates the travel disutility the tolls are added to
 	 */
 	public RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, RoadPricingSchemes schemes, double marginalUtilityOfMoney) {
-		this(delegate, new LinkTolls(schemes), marginalUtilityOfMoney, true);
+		this(delegate, new SchemeTollCosts(schemes), marginalUtilityOfMoney, true);
 	}
 
 	/**
@@ -65,23 +65,27 @@ public final class RoadPricingTravelDisutilityFactory implements TravelDisutilit
 		checkConfig(config);
 	}
 
+	/** @param delegate creates the travel disutility the tolls are added to */
+	public RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, TollCosts tollCosts, double marginalUtilityOfMoney) {
+		this(delegate, tollCosts, marginalUtilityOfMoney, true);
+	}
+
 	/**
 	 * Uses the randomness specified in the config, if the delegate is randomized.
 	 *
 	 * @param delegate creates the travel disutility the tolls are added to
 	 * @param avoidAreaTolls whether areas with a toll should be avoided. If <code>false</code>, the area tolls are not considered at all.
-	 * @throws IllegalArgumentException if the tolls or the routing algorithm are not supported
+	 * @throws IllegalArgumentException if the routing algorithm is not supported
 	 */
-	RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, LinkTolls linkTolls, Config config, boolean avoidAreaTolls) {
-		this(delegate, linkTolls, config.scoring().getMarginalUtilityOfMoney(), avoidAreaTolls);
+	RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, TollCosts tollCosts, Config config, boolean avoidAreaTolls) {
+		this(delegate, tollCosts, config.scoring().getMarginalUtilityOfMoney(), avoidAreaTolls);
 		checkConfig(config);
 		this.sigma = delegate instanceof RandomizingTimeDistanceTravelDisutilityFactory ? config.routing().getRoutingRandomness() : 0.0;
 	}
 
-	private RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, LinkTolls linkTolls, double marginalUtilityOfMoney, boolean avoidAreaTolls) {
-		TravelDisutilityIncludingToll.checkSchemes(linkTolls.getSchemes());
+	private RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, TollCosts tollCosts, double marginalUtilityOfMoney, boolean avoidAreaTolls) {
 		this.delegate = delegate;
-		this.linkTolls = linkTolls;
+		this.tollCosts = tollCosts;
 		this.marginalUtilityOfMoney = marginalUtilityOfMoney;
 		this.avoidAreaTolls = avoidAreaTolls;
 	}
@@ -103,7 +107,7 @@ public final class RoadPricingTravelDisutilityFactory implements TravelDisutilit
 		if (this.sigma != 0.0 && !(this.delegate instanceof RandomizingTimeDistanceTravelDisutilityFactory)) {
 			throw new IllegalStateException("The tolls can only be randomized if the other travel disutility is randomized as well. Please use setSigma(0).");
 		}
-		return new TravelDisutilityIncludingToll(this.delegate.createTravelDisutility(timeCalculator), this.linkTolls,
+		return new TravelDisutilityIncludingToll(this.delegate.createTravelDisutility(timeCalculator), this.tollCosts,
 			this.marginalUtilityOfMoney, this.sigma, this.avoidAreaTolls);
 	}
 

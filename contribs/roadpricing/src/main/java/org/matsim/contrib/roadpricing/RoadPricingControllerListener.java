@@ -46,16 +46,16 @@ class RoadPricingControllerListener implements StartupListener, IterationEndsLis
 
 	final static private Logger log = LogManager.getLogger(RoadPricingControllerListener.class);
 
-	private final LinkTolls linkTolls;
+	private final RoadPricingSchemes schemes;
 	private final Scenario scenario;
 	private final RoadPricingTollCalculator tollCalculator;
 	private final OutputDirectoryHierarchy controllerIO;
 
 	@Inject
-	RoadPricingControllerListener(LinkTolls linkTolls, Scenario scenario, EventsManager events, OutputDirectoryHierarchy controllerIO) {
-		this.linkTolls = linkTolls;
+	RoadPricingControllerListener(RoadPricingSchemes schemes, TollCosts tollCosts, Scenario scenario, EventsManager events, OutputDirectoryHierarchy controllerIO) {
+		this.schemes = schemes;
 		this.scenario = scenario;
-		this.tollCalculator = new RoadPricingTollCalculator(scenario, linkTolls, events);
+		this.tollCalculator = new RoadPricingTollCalculator(scenario, tollCosts, events);
 		this.controllerIO = controllerIO;
 		Gbl.printBuildInfo("RoadPricing", "/org.matsim.contrib/roadpricing/revision.txt");
 	}
@@ -64,7 +64,8 @@ class RoadPricingControllerListener implements StartupListener, IterationEndsLis
 	public void notifyStartup(final StartupEvent event) {
 		boolean hasStrategy = this.scenario.getConfig().replanning().getStrategySettings().stream()
 			.map(StrategySettings::getStrategyName).anyMatch(RoadPricingModule.RE_ROUTE_AREA_TOLL::equals);
-		if (this.linkTolls.hasAreaTolls() && !hasStrategy) {
+		boolean hasAreaTolls = this.schemes.getTollSchemes().values().stream().anyMatch(s -> RoadPricingScheme.TOLL_TYPE_AREA.equals(s.getType()));
+		if (hasAreaTolls && !hasStrategy) {
 			log.warn("There is an area toll, but the strategy \"{}\" is not used. The other re-routing strategies always avoid"
 				+ " areas with a toll if possible, no matter how low the toll is.", RoadPricingModule.RE_ROUTE_AREA_TOLL);
 		}
@@ -72,7 +73,7 @@ class RoadPricingControllerListener implements StartupListener, IterationEndsLis
 
 	@Override
 	public void notifyIterationEnds(final IterationEndsEvent event) {
-		for (String id : this.linkTolls.getTollSchemeIds()) {
+		for (String id : this.tollCalculator.getTollSchemeIds()) {
 			log.info("Toll scheme \"{}\": {} people paid a total of {} monetary units.", id,
 				this.tollCalculator.getNumberOfPayers(id), this.tollCalculator.getTotalToll(id));
 		}
@@ -83,7 +84,10 @@ class RoadPricingControllerListener implements StartupListener, IterationEndsLis
 
 	@Override
 	public void notifyShutdown(ShutdownEvent event) {
-		new RoadPricingWriterXMLv2(this.linkTolls.getSchemes()).writeFile(this.controllerIO.getOutputFilename("output_toll.xml.gz"));
+		// custom toll costs cannot be written, only the schemes they might be based on
+		if (!this.schemes.getTollSchemes().isEmpty()) {
+			new RoadPricingWriterXMLv2(this.schemes).writeFile(this.controllerIO.getOutputFilename("output_toll.xml.gz"));
+		}
 	}
 
 }

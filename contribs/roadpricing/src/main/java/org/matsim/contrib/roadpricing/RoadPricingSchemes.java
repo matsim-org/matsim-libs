@@ -2,8 +2,6 @@ package org.matsim.contrib.roadpricing;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,15 +9,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.utils.objectattributes.attributable.Attributable;
 import org.matsim.utils.objectattributes.attributable.Attributes;
 import org.matsim.utils.objectattributes.attributable.AttributesImpl;
-import org.matsim.utils.objectattributes.attributable.AttributesUtils;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 
@@ -27,7 +22,7 @@ import org.matsim.vehicles.VehicleType;
  * Contains toll schemes and the cost schemes they use. The structure corresponds to the file format
  * <code>roadpricing_v2.dtd</code>, files in the format <code>roadpricing_v1.dtd</code> are converted when they are read.
  * <p>
- * Custom implementations of {@link RoadPricingScheme} can be added as well, see {@link #addTollScheme(RoadPricingScheme)}.
+ * To customize the tolls beyond what can be stored here, see {@link TollCosts}.
  * <p>
  * This is a pure data container. Use {@link MatsimRoadPricingReader} to read it from a file, and {@link RoadPricingModule}
  * to simulate the tolls.
@@ -36,8 +31,6 @@ public final class RoadPricingSchemes implements Attributable {
 
 	/** The name used to store the schemes as scenario element. */
 	public static final String ELEMENT_NAME = "roadPricingSchemes";
-
-	private static final Logger log = LogManager.getLogger(RoadPricingSchemes.class);
 
 	private final Attributes attributes = new AttributesImpl();
 	private final Map<String, CostScheme> costSchemes = new LinkedHashMap<>();
@@ -87,77 +80,9 @@ public final class RoadPricingSchemes implements Attributable {
 		if (this.tollSchemes.containsKey(id)) {
 			throw new IllegalArgumentException("There is already a tollScheme with id \"" + id + "\".");
 		}
-		TollScheme tollScheme = new TollScheme(this, id, type, null);
+		TollScheme tollScheme = new TollScheme(this, id, type);
 		this.tollSchemes.put(id, tollScheme);
 		return tollScheme;
-	}
-
-	/**
-	 * Adds a scheme that was created independently of this container.
-	 * <ul>
-	 *   <li>A {@link TollScheme} of another container is copied, including its costs per vehicle type.</li>
-	 *   <li>For any other implementation, the returned toll scheme keeps using the given object to determine the costs, so that
-	 *   they can still depend on the person or vehicle. The link groups only contain a copy of its typical costs. They
-	 *   are used to write the scheme to a file, as custom code cannot be stored there.</li>
-	 * </ul>
-	 * An existing toll scheme with the same name is replaced. This makes it possible to add a scheme that wraps an existing one, like
-	 * {@link RoadPricingSchemeUsingTollFactor}, without vehicles having to pay twice.
-	 *
-	 * @return the toll scheme in this container that represents the given scheme
-	 */
-	public TollScheme addTollScheme(RoadPricingScheme scheme) {
-		String id = String.valueOf(scheme.getName());
-		TollScheme existing = this.tollSchemes.get(id);
-		if (existing == scheme) {
-			return existing;
-		}
-		if (existing != null) {
-			log.warn("Replacing the existing toll scheme \"{}\" with another one of the same name.", id);
-			removeTollScheme(existing);
-		}
-		if (this.description == null) {
-			this.description = scheme.getDescription();
-		}
-
-		RoadPricingScheme customScheme = scheme instanceof TollScheme other ? other.customScheme : scheme;
-		TollScheme tollScheme = new TollScheme(this, id, scheme.getType(), customScheme);
-		this.tollSchemes.put(id, tollScheme);
-		if (scheme instanceof TollScheme other) {
-			copyLinkGroups(other, tollScheme);
-		} else {
-			RoadPricingReaderXMLv1.addLinkGroups(this, tollScheme, scheme.getTypicalCosts(), scheme.getTypicalCostsForLink());
-		}
-		return tollScheme;
-	}
-
-	private void copyLinkGroups(TollScheme from, TollScheme to) {
-		AttributesUtils.copyTo(from.getAttributes(), to.getAttributes());
-		Map<CostScheme, CostScheme> copies = new HashMap<>();
-		for (LinkGroup linkGroup : from.linkGroups) {
-			LinkGroup newGroup = to.createAndAddLinkGroup();
-			for (CostRef costRef : linkGroup.costRefs) {
-				CostScheme costScheme = copies.computeIfAbsent(costRef.costScheme(), original -> {
-					CostScheme copy = createAndAddCostScheme(getUnusedCostSchemeId(original.id));
-					copy.costs.addAll(original.costs);
-					AttributesUtils.copyTo(original.attributes, copy.attributes);
-					return copy;
-				});
-				newGroup.addCostRef(costRef.vehicleTypeId(), costScheme, costRef.factor());
-			}
-			linkGroup.linkIds.forEach(newGroup::addLink);
-		}
-	}
-
-	/** Removes the toll scheme and those of its cost schemes that are not used by any other toll scheme. */
-	private void removeTollScheme(TollScheme tollScheme) {
-		this.tollSchemes.remove(tollScheme.id);
-		Set<CostScheme> stillUsed = new HashSet<>();
-		this.tollSchemes.values().forEach(other -> stillUsed.addAll(other.getCostSchemes()));
-		for (CostScheme costScheme : tollScheme.getCostSchemes()) {
-			if (!stillUsed.contains(costScheme)) {
-				this.costSchemes.remove(costScheme.id, costScheme);
-			}
-		}
 	}
 
 	/** @return the given id, extended by a number if there is already a cost scheme with this id */
@@ -276,14 +201,11 @@ public final class RoadPricingSchemes implements Attributable {
 		private final Attributes attributes = new AttributesImpl();
 		private final List<LinkGroup> linkGroups = new ArrayList<>();
 		private final Map<Id<Link>, LinkGroup> linkGroupPerLink = new LinkedHashMap<>();
-		/** Determines the costs instead of the link groups if it is not <code>null</code>. */
-		private final RoadPricingScheme customScheme;
 
-		private TollScheme(RoadPricingSchemes schemes, String id, String type, RoadPricingScheme customScheme) {
+		private TollScheme(RoadPricingSchemes schemes, String id, String type) {
 			this.schemes = schemes;
 			this.id = id;
 			this.type = type;
-			this.customScheme = customScheme;
 		}
 
 		public String getId() {
@@ -300,21 +222,6 @@ public final class RoadPricingSchemes implements Attributable {
 		@Override
 		public String getDescription() {
 			return this.schemes.getDescription();
-		}
-
-		/** @return the custom implementation that determines the costs, or <code>null</code> if the link groups do. */
-		RoadPricingScheme getCustomScheme() {
-			return this.customScheme;
-		}
-
-		private Set<CostScheme> getCostSchemes() {
-			Set<CostScheme> costSchemes = new HashSet<>();
-			this.linkGroups.forEach(linkGroup -> linkGroup.costRefs.forEach(costRef -> costSchemes.add(costRef.costScheme())));
-			return costSchemes;
-		}
-
-		RoadPricingSchemes getSchemes() {
-			return this.schemes;
 		}
 
 		@Override
@@ -334,18 +241,14 @@ public final class RoadPricingSchemes implements Attributable {
 		/** @return the ids of the links of all link groups. */
 		@Override
 		public Set<Id<Link>> getTolledLinkIds() {
-			return this.customScheme != null ? this.customScheme.getTolledLinkIds() : Collections.unmodifiableSet(this.linkGroupPerLink.keySet());
+			return Collections.unmodifiableSet(this.linkGroupPerLink.keySet());
 		}
 
 		/**
-		 * @return the default cost of the link, or <code>null</code> if there is none. It is independent of the person and the vehicle,
-		 * 	except for custom schemes added with {@link RoadPricingSchemes#addTollScheme(RoadPricingScheme)}.
+		 * @return the default cost of the link, or <code>null</code> if there is none. It is independent of the person and the vehicle.
 		 */
 		@Override
 		public Cost getLinkCostInfo(Id<Link> linkId, double time, Id<Person> personId, Id<Vehicle> vehicleId) {
-			if (this.customScheme != null) {
-				return this.customScheme.getLinkCostInfo(linkId, time, personId, vehicleId);
-			}
 			LinkGroup linkGroup = this.linkGroupPerLink.get(linkId);
 			CostRef costRef = linkGroup == null ? null : linkGroup.getCostRef(null);
 			return costRef == null ? null : costRef.getCost(time);
@@ -353,7 +256,7 @@ public final class RoadPricingSchemes implements Attributable {
 
 		@Override
 		public Cost getTypicalLinkCostInfo(Id<Link> linkId, double time) {
-			return this.customScheme != null ? this.customScheme.getTypicalLinkCostInfo(linkId, time) : getLinkCostInfo(linkId, time, null, null);
+			return getLinkCostInfo(linkId, time, null, null);
 		}
 
 		/** @return the default costs of the first link group. */

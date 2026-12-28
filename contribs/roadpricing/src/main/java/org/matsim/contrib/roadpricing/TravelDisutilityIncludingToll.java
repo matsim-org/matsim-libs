@@ -20,21 +20,12 @@
 
 package org.matsim.contrib.roadpricing;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
-import org.matsim.contrib.roadpricing.LinkTolls.LinkToll;
-import org.matsim.contrib.roadpricing.LinkTolls.TollType;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostRef;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes.LinkGroup;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
+import org.matsim.contrib.roadpricing.TollCosts.Toll;
 import org.matsim.core.config.Config;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.vehicles.Vehicle;
-import org.matsim.vehicles.VehicleType;
 
 /**
  * Calculates the travel disutility for links, including tolls. This is another travel disutility plus the tolls, considering
@@ -48,45 +39,38 @@ import org.matsim.vehicles.VehicleType;
  */
 class TravelDisutilityIncludingToll implements TravelDisutility {
 
-	private static final Logger log = LogManager.getLogger(TravelDisutilityIncludingToll.class);
-
 	/** In monetary units per link. It is finite, as there might be no other way than through the area. */
 	private static final double AREA_TOLL_PENALTY = 1000.0;
 
 	private final TravelDisutility normalTravelDisutility;
-	private final LinkTolls linkTolls;
+	private final TollCosts tollCosts;
 	private final double marginalUtilityOfMoney;
 	private final double sigma;
 	private final boolean avoidAreaTolls;
-
-	private boolean warnedAboutMissingVehicle = false;
 
 	/**
 	 * The tolls are not randomized.
 	 *
 	 * @param normalTravelDisutility the travel disutility the tolls are added to
-	 * @throws IllegalArgumentException if the type of the scheme is not supported, or if there are negative tolls
 	 */
-	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, RoadPricingScheme scheme, Config config) {
-		this(normalTravelDisutility, scheme, config.scoring().getMarginalUtilityOfMoney(), 0.0);
+	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, TollCosts tollCosts, Config config) {
+		this(normalTravelDisutility, tollCosts, config.scoring().getMarginalUtilityOfMoney(), 0.0);
 	}
 
 	/**
 	 * @param normalTravelDisutility the travel disutility the tolls are added to
 	 * @param sigma if it is not 0, the tolls are multiplied with the random value the normal travel disutility uses for the person.
 	 * 	So it must be 0 if the normal travel disutility is not randomized.
-	 * @throws IllegalArgumentException if the type of the scheme is not supported, or if there are negative tolls
 	 */
-	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, RoadPricingScheme scheme, double marginalUtilityOfMoney, double sigma) {
-		this(normalTravelDisutility, LinkTolls.of(scheme), marginalUtilityOfMoney, sigma, true);
-		checkSchemes(this.linkTolls.getSchemes());
+	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, TollCosts tollCosts, double marginalUtilityOfMoney, double sigma) {
+		this(normalTravelDisutility, tollCosts, marginalUtilityOfMoney, sigma, true);
 	}
 
 	/**
 	 * Adds the tolls of all toll schemes. The tolls are not randomized.
 	 *
 	 * @param normalTravelDisutility the travel disutility the tolls are added to
-	 * @throws IllegalArgumentException if the type of a toll scheme is not supported, or if there are negative tolls
+	 * @throws IllegalArgumentException if the type of a toll scheme is not supported
 	 */
 	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, RoadPricingSchemes schemes, Config config) {
 		this(normalTravelDisutility, schemes, config.scoring().getMarginalUtilityOfMoney(), 0.0);
@@ -98,41 +82,21 @@ class TravelDisutilityIncludingToll implements TravelDisutility {
 	 * @param normalTravelDisutility the travel disutility the tolls are added to
 	 * @param sigma if it is not 0, the tolls are multiplied with the random value the normal travel disutility uses for the person.
 	 * 	So it must be 0 if the normal travel disutility is not randomized.
-	 * @throws IllegalArgumentException if the type of a toll scheme is not supported, or if there are negative tolls
+	 * @throws IllegalArgumentException if the type of a toll scheme is not supported
 	 */
 	public TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, RoadPricingSchemes schemes, double marginalUtilityOfMoney, double sigma) {
-		this(normalTravelDisutility, new LinkTolls(schemes), marginalUtilityOfMoney, sigma, true);
-		checkSchemes(schemes);
+		this(normalTravelDisutility, new SchemeTollCosts(schemes), marginalUtilityOfMoney, sigma, true);
 	}
 
 	/**
-	 * Does not check the schemes, as this would be repeated for every router. Call {@link #checkSchemes(RoadPricingSchemes)} once instead.
-	 *
 	 * @param avoidAreaTolls whether areas with a toll should be avoided. If <code>false</code>, the area tolls are not considered at all.
 	 */
-	TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, LinkTolls linkTolls, double marginalUtilityOfMoney, double sigma, boolean avoidAreaTolls) {
+	TravelDisutilityIncludingToll(TravelDisutility normalTravelDisutility, TollCosts tollCosts, double marginalUtilityOfMoney, double sigma, boolean avoidAreaTolls) {
 		this.normalTravelDisutility = normalTravelDisutility;
-		this.linkTolls = linkTolls;
+		this.tollCosts = tollCosts;
 		this.marginalUtilityOfMoney = marginalUtilityOfMoney;
 		this.sigma = sigma;
 		this.avoidAreaTolls = avoidAreaTolls;
-	}
-
-	/** @throws IllegalArgumentException if there are negative tolls */
-	static void checkSchemes(RoadPricingSchemes schemes) {
-		for (TollScheme tollScheme : schemes.getTollSchemes().values()) {
-			for (LinkGroup linkGroup : tollScheme.getLinkGroups()) {
-				for (CostRef costRef : linkGroup.getCostRefs()) {
-					for (Cost cost : costRef.costScheme().getCosts()) {
-						if (cost.amount * costRef.factor() < 0) {
-							// the minimum travel disutility would be too high, resulting in wrong routes
-							throw new IllegalArgumentException("The routing does not support negative tolls, but tollScheme \""
-								+ tollScheme.getId() + "\" contains one: " + cost + " factor: " + costRef.factor());
-						}
-					}
-				}
-			}
-		}
 	}
 
 	@Override
@@ -142,18 +106,15 @@ class TravelDisutilityIncludingToll implements TravelDisutility {
 
 		double toll = 0.0;
 		double penalty = 0.0;
-		for (LinkToll linkToll : this.linkTolls.get(link.getId())) {
-			if (linkToll.type() == TollType.AREA && !this.avoidAreaTolls) {
-				continue;
+		for (Toll linkToll : this.tollCosts.getTolls(link, time, person, vehicle)) {
+			if (linkToll.amount() < 0.0) {
+				// the minimum travel disutility would be too high, resulting in wrong routes
+				throw new IllegalArgumentException("The routing does not support negative tolls, but there is one on link \"" + link.getId()
+					+ "\" at time " + time + ": " + linkToll);
 			}
-			if (vehicle == null && linkToll.dependsOnVehicleType()) {
-				warnAboutMissingVehicle(linkToll);
-			}
-			Id<VehicleType> vehicleTypeId = vehicle == null ? null : vehicle.getType().getId();
-			double amount = linkToll.getTypicalAmount(link, time, vehicleTypeId);
-			if (linkToll.type() != TollType.AREA) {
-				toll += amount;
-			} else if (amount != 0.0) {
+			if (!linkToll.oncePerVehicle()) {
+				toll += linkToll.amount();
+			} else if (this.avoidAreaTolls && linkToll.amount() != 0.0) {
 				penalty = AREA_TOLL_PENALTY;
 			}
 		}
@@ -171,15 +132,6 @@ class TravelDisutilityIncludingToll implements TravelDisutility {
 	public double getLinkMinimumTravelDisutility(Link link) {
 		// tolls are never negative, and there might be times or vehicle types without a toll
 		return this.normalTravelDisutility.getLinkMinimumTravelDisutility(link);
-	}
-
-	private void warnAboutMissingVehicle(LinkToll linkToll) {
-		if (!this.warnedAboutMissingVehicle) {
-			this.warnedAboutMissingVehicle = true;
-			log.warn("Routing without a vehicle, although the toll of tollScheme \"{}\" depends on the vehicle type. "
-				+ "Using the default costs where available, otherwise no toll is considered. "
-				+ "This message is only shown once, other toll schemes might be affected as well.", linkToll.tollSchemeId());
-		}
 	}
 
 }

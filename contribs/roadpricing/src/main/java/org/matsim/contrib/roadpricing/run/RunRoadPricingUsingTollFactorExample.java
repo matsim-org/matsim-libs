@@ -18,6 +18,7 @@
  * *********************************************************************** */
 package org.matsim.contrib.roadpricing.run;
 
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.roadpricing.*;
 import org.matsim.core.config.Config;
@@ -57,26 +58,23 @@ public class RunRoadPricingUsingTollFactorExample {
 		// load the scenario from file.  This will _not_ load the road pricing file, since it is not part of the main distribution.
 		final Scenario scenario = ScenarioUtils.loadScenario(config);
 
-		// define the toll factor as an anonymous class.  If more flexibility is needed, convert to "full" class.
-		TollFactor tollFactor = (personId, vehicleId, linkId, time) -> {
-			VehicleType someVehicleType = null; // --> replace by something meaningful <--
-			//noinspection ConstantConditions
-			if (scenario.getVehicles().getVehicles().get(vehicleId).getType().equals(someVehicleType)) {
-				return 2;
-			} else {
-				return 1;
-			}
-		};
-
-		// instantiate the road pricing scheme, with the toll factor inserted:
+		// read the road pricing file:
 		URL roadpricingUrl = IOUtils.extendUrl(config.getContext(), rpConfig.getTollLinksFile());
-		RoadPricingSchemeUsingTollFactor scheme = RoadPricingSchemeUsingTollFactor.createAndRegisterRoadPricingSchemeUsingTollFactor(roadpricingUrl, tollFactor, scenario );
+		new MatsimRoadPricingReader(RoadPricingUtils.addOrGetRoadPricingSchemes(scenario)).readURL(roadpricingUrl);
+
+		// multiply the tolls with a factor.  If more flexibility is needed, implement TollCosts in a "full" class.
+		Id<VehicleType> someVehicleTypeId = Id.create("truck", VehicleType.class); // --> replace by something meaningful <--
+		TollCosts baseCosts = RoadPricingUtils.getTollCosts(scenario);
+		RoadPricingUtils.setTollCosts(scenario, (link, time, driver, vehicle) -> {
+			double factor = vehicle != null && vehicle.getType().getId().equals(someVehicleTypeId) ? 2 : 1;
+			return baseCosts.getTolls(link, time, driver, vehicle).stream().map(toll -> toll.multipliedBy(factor)).toList();
+		});
 
 		// instantiate the control(l)er:
 		Controler controler = new Controler(scenario);
 
-		// add the road pricing module, with our scheme from above inserted:
-		controler.addOverridingModule( new RoadPricingModule( scheme ) );
+		// add the road pricing module, which uses the toll costs from above:
+		controler.addOverridingModule( new RoadPricingModule() );
 
 		// run everything:
 		controler.run();

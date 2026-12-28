@@ -151,7 +151,7 @@ public class RoadPricingTravelDisutilityFactoryTest {
 		TravelDisutilityFactory baseFactory = new RandomizingTimeDistanceTravelDisutilityFactory(TransportMode.car, this.config);
 		addTollScheme("t", "link", "5").addCostRef(null, cost("c", 2.0), 1.0);
 		this.config.scoring().setMarginalUtilityOfMoney(3.0);
-		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(baseFactory, new LinkTolls(this.schemes), this.config, true).createTravelDisutility(this.travelTime);
+		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(baseFactory, new SchemeTollCosts(this.schemes), this.config, true).createTravelDisutility(this.travelTime);
 
 		// both links have the same length and speed, but only link 5 is tolled
 		double toll1 = getDisutility(disutility, "5", 0, null) - getDisutility(disutility, "2", 0, null);
@@ -178,7 +178,7 @@ public class RoadPricingTravelDisutilityFactoryTest {
 
 		// the variant that pays the area toll must still consider the other tolls
 		addTollScheme("bridge", "link", "5").addCostRef(null, cost("c2", 2.0), 1.0);
-		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(this.secondsFactory, new LinkTolls(this.schemes), this.config, false)
+		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(this.secondsFactory, new SchemeTollCosts(this.schemes), this.config, false)
 			.createTravelDisutility(this.travelTime);
 		assertEquals(22, getDisutility(disutility, "5", 1000, vehicle("car")), MatsimTestUtils.EPSILON);
 	}
@@ -188,12 +188,13 @@ public class RoadPricingTravelDisutilityFactoryTest {
 	void testStandaloneTravelDisutility() {
 		TollScheme toll = RoadPricingTestUtils.createTollScheme("link", "5");
 		RoadPricingTestUtils.getCosts(toll).createAndAddCost(0, 100, 2.0);
+		TollCosts tollCosts = RoadPricingUtils.asTollCosts(toll);
 		TravelDisutility base = this.secondsFactory.createTravelDisutility(this.travelTime);
-		assertEquals(22, getDisutility(new TravelDisutilityIncludingToll(base, toll, this.config), "5", 0, null), MatsimTestUtils.EPSILON);
-		assertEquals(26, getDisutility(new TravelDisutilityIncludingToll(base, toll, 3.0, 0.0), "5", 0, null), MatsimTestUtils.EPSILON);
+		assertEquals(22, getDisutility(new TravelDisutilityIncludingToll(base, tollCosts, this.config), "5", 0, null), MatsimTestUtils.EPSILON);
+		assertEquals(26, getDisutility(new TravelDisutilityIncludingToll(base, tollCosts, 3.0, 0.0), "5", 0, null), MatsimTestUtils.EPSILON);
 
 		RoadPricingTestUtils.getCosts(toll).createAndAddCost(100, 200, -2.0);
-		assertThrows(IllegalArgumentException.class, () -> new TravelDisutilityIncludingToll(base, toll, this.config));
+		assertThrows(IllegalArgumentException.class, () -> getDisutility(new TravelDisutilityIncludingToll(base, tollCosts, this.config), "5", 100, null));
 	}
 
 	/** The public constructors must consider all toll schemes. */
@@ -225,7 +226,7 @@ public class RoadPricingTravelDisutilityFactoryTest {
 		this.config.routing().setRoutingRandomness(3.0);
 		TravelDisutilityFactory baseFactory = new RandomizingTimeDistanceTravelDisutilityFactory(TransportMode.car, this.config);
 		addTollScheme("t", "area", "5").addCostRef(null, cost("c", 2.0), 1.0);
-		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(baseFactory, new LinkTolls(this.schemes), this.config, true)
+		TravelDisutility disutility = new RoadPricingTravelDisutilityFactory(baseFactory, new SchemeTollCosts(this.schemes), this.config, true)
 			.createTravelDisutility(this.travelTime);
 		for (int i = 0; i < 1000; i++) {
 			this.person = this.scenario.getPopulation().getFactory().createPerson(Id.createPersonId(i));
@@ -235,12 +236,8 @@ public class RoadPricingTravelDisutilityFactoryTest {
 
 	@Test
 	void testPublicConstructorRequiresMatchingRandomness() {
-		RoadPricingSchemes schemes = new RoadPricingSchemes();
-		TollScheme toll = RoadPricingTestUtils.createTollScheme("link", "5");
-		RoadPricingTestUtils.getCosts(toll).createAndAddCost(0, 100, 2.0);
-		schemes.addTollScheme(toll);
-
-		RoadPricingTravelDisutilityFactory factory = new RoadPricingTravelDisutilityFactory(this.secondsFactory, schemes, this.config);
+		addTollScheme("t", "link", "5").addCostRef(null, cost("c", 2.0), 1.0);
+		RoadPricingTravelDisutilityFactory factory = new RoadPricingTravelDisutilityFactory(this.secondsFactory, this.schemes, this.config);
 		assertThrows(IllegalStateException.class, () -> factory.createTravelDisutility(this.travelTime));
 		factory.setSigma(0.0);
 		assertEquals(22, getDisutility(factory.createTravelDisutility(this.travelTime), "5", 0, null), MatsimTestUtils.EPSILON);
@@ -249,7 +246,7 @@ public class RoadPricingTravelDisutilityFactoryTest {
 	@Test
 	void testUnsupported() {
 		addTollScheme("t", "link", "5").addCostRef(null, cost("c", -1.0), 1.0);
-		assertThrows(IllegalArgumentException.class, this::createDisutility);
+		assertThrows(IllegalArgumentException.class, () -> getDisutility(createDisutility(), "5", 0, null));
 
 		this.schemes = new RoadPricingSchemes();
 		createDisutility();
@@ -258,7 +255,7 @@ public class RoadPricingTravelDisutilityFactoryTest {
 	}
 
 	private TravelDisutility createDisutility() {
-		return new RoadPricingTravelDisutilityFactory(this.secondsFactory, new LinkTolls(this.schemes), this.config, true).createTravelDisutility(this.travelTime);
+		return new RoadPricingTravelDisutilityFactory(this.secondsFactory, new SchemeTollCosts(this.schemes), this.config, true).createTravelDisutility(this.travelTime);
 	}
 
 	private double getDisutility(TravelDisutility disutility, String linkId, double time, Vehicle vehicle) {

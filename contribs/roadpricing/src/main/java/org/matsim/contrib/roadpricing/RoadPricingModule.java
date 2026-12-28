@@ -15,14 +15,11 @@ import com.google.inject.Provider;
 import com.google.inject.Singleton;
 
 /**
- * Simulates the tolls of {@link RoadPricingSchemes}, or of a custom implementation of {@link RoadPricingScheme}. They are taken from
- * the first of the following sources that is available:
- * <ol>
- *   <li>the constructor</li>
- *   <li>the {@link RoadPricingSchemes} of the scenario (see {@link RoadPricingUtils#addOrGetRoadPricingSchemes})</li>
- *   <li>the file specified in the {@link RoadPricingConfigGroup}</li>
- * </ol>
- * It is an error to pass schemes to the constructor if the scenario contains different ones, as those would be ignored.
+ * Simulates the tolls of the {@link RoadPricingSchemes} in the scenario. If there are none, they are read from the file specified in the
+ * {@link RoadPricingConfigGroup}. Use {@link RoadPricingUtils#setTollCosts} to customize the tolls.
+ * <p>
+ * It is also possible to pass the schemes to the constructor. This is an error if the scenario contains different ones, as those would
+ * be ignored.
  * <p>
  * The tolls have to be paid by all vehicles, except transit vehicles (see {@link RoadPricingConfigGroup}). Therefore, this module replaces the travel disutility for the routing of all network modes.
  * Custom travel disutilities bound by modules that are added earlier have no effect for these modes.
@@ -39,8 +36,8 @@ public final class RoadPricingModule extends AbstractModule {
 
 	public RoadPricingModule() {	}
 
-	/* For the time being this has to be public, otherwise the roadpricing TollFactor
-	cannot be considered, rendering integration tests useless, JWJ Jan'20 */
+	/** @deprecated since 2026.12, use {@link RoadPricingUtils#setTollCosts} to customize the tolls. */
+	@Deprecated(since = "2026.12")
 	public RoadPricingModule( RoadPricingScheme scheme ) {
 		this.scheme = scheme;
 	}
@@ -53,9 +50,8 @@ public final class RoadPricingModule extends AbstractModule {
 	public void install() {
 		ConfigUtils.addOrGetModule(getConfig(), RoadPricingConfigGroup.class);
 
-		bind(LinkTolls.class).toProvider(new LinkTollsProvider(scheme, schemes)).in(Singleton.class);
-		// not used by this module, but custom code can get the schemes by injection
-		bind(RoadPricingSchemes.class).toProvider(RoadPricingSchemesProvider.class);
+		bind(RoadPricingSchemes.class).toProvider(new SchemesProvider(this.scheme, this.schemes)).in(Singleton.class);
+		bind(TollCosts.class).toProvider(new TollCostsProvider(this.scheme, this.schemes)).in(Singleton.class);
 
 		for (String mode : getConfig().routing().getNetworkModes()) {
 			// add the toll to the routing disutility.  also includes "randomizing":
@@ -72,58 +68,42 @@ public final class RoadPricingModule extends AbstractModule {
 		addControllerListenerBinding().to(RoadPricingControllerListener.class);
 	}
 
-	private static final class LinkTollsProvider implements Provider<LinkTolls> {
+	private static final class SchemesProvider implements Provider<RoadPricingSchemes> {
 		private final RoadPricingScheme scheme;
 		private final RoadPricingSchemes schemes;
 		@Inject
-		private Config config;
-		@Inject
 		private Scenario scenario;
 
-		private LinkTollsProvider(RoadPricingScheme scheme, RoadPricingSchemes schemes) {
+		private SchemesProvider(RoadPricingScheme scheme, RoadPricingSchemes schemes) {
 			this.scheme = scheme;
 			this.schemes = schemes;
 		}
 
 		@Override
-		public LinkTolls get() {
-			checkForConflictingSchemes();
-			if (this.schemes != null) {
-				return new LinkTolls(this.schemes);
-			}
-			if (this.scheme != null) {
-				return LinkTolls.of(this.scheme);
-			}
+		public RoadPricingSchemes get() {
 			RoadPricingSchemes scenarioSchemes = RoadPricingUtils.addOrGetRoadPricingSchemes(this.scenario);
-			if (scenarioSchemes.getTollSchemes().isEmpty()) {
-				String filename = ConfigUtils.addOrGetModule(this.config, RoadPricingConfigGroup.class).getTollLinksFile();
+			boolean hasCustomTollCosts = RoadPricingUtils.hasCustomTollCosts(this.scenario);
+			if (this.schemes != null || this.scheme != null) {
+				boolean isSame = this.schemes == scenarioSchemes || !hasCustomTollCosts
+					&& scenarioSchemes.getTollSchemes().values().stream().allMatch(s -> this.scheme != null && isSameOrBasedOn(this.scheme, s));
+				if (!isSame) {
+					throw new IllegalStateException("The tolls of the scenario would be ignored, because different road pricing schemes were passed"
+						+ " to the RoadPricingModule. Please add all toll schemes to RoadPricingUtils.addOrGetRoadPricingSchemes(scenario) and use"
+						+ " the RoadPricingModule without arguments. Toll schemes of the scenario: " + scenarioSchemes.getTollSchemes().keySet());
+				}
+				return this.schemes != null ? this.schemes : scenarioSchemes;
+			}
+			if (scenarioSchemes.getTollSchemes().isEmpty() && !hasCustomTollCosts) {
+				String filename = ConfigUtils.addOrGetModule(this.scenario.getConfig(), RoadPricingConfigGroup.class).getTollLinksFile();
 				if (filename == null) {
-					throw new RuntimeException("Road pricing inserted but neither toll links file nor RoadPricingScheme given.  "
+					throw new RuntimeException("Road pricing inserted but neither toll links file nor RoadPricingSchemes given.  "
 							+ "Such an execution path is not allowed.  If you want a base case without toll, "
 							+ "construct a zero toll file and insert that. ");
 				}
-				URL url = ConfigGroup.getInputFileURL(this.config.getContext(), filename);
+				URL url = ConfigGroup.getInputFileURL(this.scenario.getConfig().getContext(), filename);
 				new MatsimRoadPricingReader(scenarioSchemes).readURL(url);
 			}
-			return new LinkTolls(scenarioSchemes);
-		}
-
-		/** Makes sure that no toll schemes of the scenario are ignored because of the ones passed to the constructor. */
-		private void checkForConflictingSchemes() {
-			if (this.schemes == null && this.scheme == null) {
-				return;
-			}
-			RoadPricingSchemes scenarioSchemes = (RoadPricingSchemes) this.scenario.getScenarioElement(RoadPricingSchemes.ELEMENT_NAME);
-			if (scenarioSchemes == null || scenarioSchemes == this.schemes) {
-				return;
-			}
-			for (RoadPricingScheme scenarioScheme : scenarioSchemes.getTollSchemes().values()) {
-				if (this.schemes != null || !isSameOrBasedOn(this.scheme, scenarioScheme)) {
-					throw new IllegalStateException("The toll scheme \"" + scenarioScheme.getName() + "\" of the scenario would be ignored, because different"
-						+ " road pricing schemes were passed to the RoadPricingModule. Please add all toll schemes to"
-						+ " RoadPricingUtils.addOrGetRoadPricingSchemes(scenario) and use the RoadPricingModule without arguments.");
-				}
-			}
+			return scenarioSchemes;
 		}
 
 		/** Custom schemes, e.g. {@link RoadPricingSchemeUsingTollFactor}, have the same name as the scheme they are based on. */
@@ -133,13 +113,26 @@ public final class RoadPricingModule extends AbstractModule {
 		}
 	}
 
-	private static final class RoadPricingSchemesProvider implements Provider<RoadPricingSchemes> {
+	private static final class TollCostsProvider implements Provider<TollCosts> {
+		private final RoadPricingScheme scheme;
+		private final RoadPricingSchemes schemes;
 		@Inject
-		private LinkTolls linkTolls;
+		private Scenario scenario;
+		@Inject
+		private RoadPricingSchemes loadedSchemes; // makes sure that the schemes are checked and loaded first
+
+		private TollCostsProvider(RoadPricingScheme scheme, RoadPricingSchemes schemes) {
+			this.scheme = scheme;
+			this.schemes = schemes;
+		}
 
 		@Override
-		public RoadPricingSchemes get() {
-			return this.linkTolls.getSchemes();
+		public TollCosts get() {
+			if (this.scheme != null) {
+				return RoadPricingUtils.asTollCosts(this.scheme);
+			}
+			return this.schemes != null && !RoadPricingUtils.hasCustomTollCosts(this.scenario)
+				? new SchemeTollCosts(this.schemes) : RoadPricingUtils.getTollCosts(this.scenario);
 		}
 	}
 
@@ -150,7 +143,7 @@ public final class RoadPricingModule extends AbstractModule {
 		@Inject
 		private Config config;
 		@Inject
-		private LinkTolls linkTolls;
+		private TollCosts tollCosts;
 
 		private TravelDisutilityFactoryProvider(String mode, boolean avoidAreaTolls) {
 			this.mode = mode;
@@ -160,7 +153,7 @@ public final class RoadPricingModule extends AbstractModule {
 		@Override
 		public TravelDisutilityFactory get() {
 			TravelDisutilityFactory defaultFactory = new RandomizingTimeDistanceTravelDisutilityFactory(this.mode, this.config);
-			return new RoadPricingTravelDisutilityFactory(defaultFactory, this.linkTolls, this.config, this.avoidAreaTolls);
+			return new RoadPricingTravelDisutilityFactory(defaultFactory, this.tollCosts, this.config, this.avoidAreaTolls);
 		}
 	}
 }

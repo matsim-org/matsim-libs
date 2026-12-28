@@ -159,12 +159,32 @@ public class RoadPricingTollCalculatorTest {
 	void testCustomScheme() {
 		TollScheme base = addTollScheme("t", "link");
 		addLinkGroup(base, "1", "2").addCostRef(null, cost("c", 2.0), 1.0);
+		addPersons();
 		RoadPricingScheme custom = new RoadPricingSchemeUsingTollFactor(base,
 			(personId, vehicleId, linkId, time) -> personId.toString().equals("p1") ? 3.0 : 0.0);
-		new RoadPricingTollCalculator(this.scenario, LinkTolls.of(custom), this.events);
+		new RoadPricingTollCalculator(this.scenario, RoadPricingUtils.asTollCosts(custom), this.events);
 		drive("p1", "v1", 10, "0", "1", "3");
 		drive("p2", "v2", 20, "0", "1", "3");
 		assertEquals(List.of(new Payment(11, "p1", -6.0, "t")), this.payments);
+	}
+
+	@Test
+	void testTollAvoidance() {
+		addLinkGroup(addTollScheme("t", "link"), "1").addCostRef(null, cost("c", 2.0), 1.0);
+		addPersons();
+		this.scenario.getPopulation().getPersons().get(Id.createPersonId("p1")).getAttributes()
+			.putAttribute(RoadPricingSchemeWithTollAvoidance.ATTR_AVOIDANCE, true);
+		new RoadPricingTollCalculator(this.scenario, new RoadPricingSchemeWithTollAvoidance(new SchemeTollCosts(this.schemes)), this.events);
+		drive("p1", "v1", 10, "0", "1", "3");
+		drive("p2", "v2", 20, "0", "1", "3");
+		drive("unknown", "v3", 30, "0", "1", "3");
+		assertEquals(List.of(new Payment(21, "p2", -2.0, "t"), new Payment(31, "unknown", -2.0, "t")), this.payments);
+	}
+
+	private void addPersons() {
+		for (String id : List.of("p1", "p2")) {
+			this.scenario.getPopulation().addPerson(this.scenario.getPopulation().getFactory().createPerson(Id.createPersonId(id)));
+		}
 	}
 
 	@Test
@@ -214,11 +234,13 @@ public class RoadPricingTollCalculatorTest {
 
 	@Test
 	void testUnknownVehicle() {
-		addLinkGroup(addTollScheme("t", "link"), "1").addCostRef(id("truck"), cost("c", 2.0), 1.0);
-		RoadPricingTollCalculator calculator = startCalculator();
-		calculator.handleEvent(new VehicleEntersTrafficEvent(10, Id.createPersonId("p"), Id.createLinkId("0"), Id.createVehicleId("v"), TransportMode.car, 1.0));
-		assertThrows(IllegalStateException.class,
-			() -> calculator.handleEvent(new LinkEnterEvent(11, Id.createVehicleId("v"), Id.createLinkId("1"))));
+		LinkGroup linkGroup = addLinkGroup(addTollScheme("t1", "link"), "1");
+		linkGroup.addCostRef(id("truck"), cost("c1", 2.0), 1.0);
+		linkGroup.addCostRef(null, cost("c2", 1.0), 1.0);
+		addLinkGroup(addTollScheme("t2", "link"), "1").addCostRef(id("truck"), cost("c3", 2.0), 1.0);
+		startCalculator();
+		drive("p", "v", 10, "0", "1");
+		assertEquals(List.of(new Payment(11, "p", -1.0, "t1")), this.payments); // only the default costs
 	}
 
 	@Test
@@ -228,7 +250,7 @@ public class RoadPricingTollCalculatorTest {
 	}
 
 	private RoadPricingTollCalculator startCalculator() {
-		return new RoadPricingTollCalculator(this.scenario, new LinkTolls(this.schemes), this.events);
+		return new RoadPricingTollCalculator(this.scenario, new SchemeTollCosts(this.schemes), this.events);
 	}
 
 	private TollScheme addTollScheme(String id, String type) {

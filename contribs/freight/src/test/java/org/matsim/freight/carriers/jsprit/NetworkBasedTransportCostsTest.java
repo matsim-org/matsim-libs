@@ -308,6 +308,34 @@ public class NetworkBasedTransportCostsTest {
 
 	}
 
+	/** Checks that all toll schemes are considered, including their type and the costs per vehicle type. */
+	@Test
+	void considersAllTollSchemesOfScenario() {
+		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		new MatsimNetworkReader(scenario.getNetwork()).readFile(utils.getClassInputDirectory() + "network.xml");
+		double tolledLength = scenario.getNetwork().getLinks().get(Id.createLinkId("21")).getLength();
+
+		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
+		RoadPricingSchemes.CostScheme costScheme = schemes.createAndAddCostScheme("costs");
+		costScheme.createAndAddCost(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, 1.0);
+		RoadPricingSchemes.LinkGroup distance = schemes.createAndAddTollScheme("distance", RoadPricingScheme.TOLL_TYPE_DISTANCE).createAndAddLinkGroup();
+		distance.addLink(Id.createLinkId("21"));
+		distance.addCostRef(null, costScheme, 0.01);
+		RoadPricingSchemes.LinkGroup bridge = schemes.createAndAddTollScheme("bridge", RoadPricingScheme.TOLL_TYPE_LINK).createAndAddLinkGroup();
+		bridge.addLink(Id.createLinkId("21"));
+		bridge.addCostRef(Id.createVehicleTypeId(TYPE_2), costScheme, 7.0);
+
+		NetworkBasedTransportCosts.Builder builder = NetworkBasedTransportCosts.Builder.newInstance(scenario.getNetwork());
+		builder.addVehicleTypeSpecificCosts(TYPE_1, 10.0, 0.0, 2.0);
+		builder.addVehicleTypeSpecificCosts(TYPE_2, 20.0, 0.0, 4.0);
+		NetworkBasedTransportCosts c = builder.setTollCosts(RoadPricingUtils.getTollCosts(scenario)).build();
+
+		Location from = Location.newInstance("20");
+		Location to = Location.newInstance("21");
+		Assertions.assertEquals(20000.0 + 0.01 * tolledLength, c.getTransportCost(from, to, 0.0, mock(Driver.class), mockVehicle("vehicle1", TYPE_1)), 1e-6);
+		Assertions.assertEquals(40000.0 + 0.01 * tolledLength + 7.0, c.getTransportCost(from, to, 0.0, mock(Driver.class), mockVehicle("vehicle2", TYPE_2)), 1e-6);
+	}
+
 	/** Checks that registered MATSim vehicle types require a nonblank network mode before routing. */
 	@ParameterizedTest
 	@NullAndEmptySource

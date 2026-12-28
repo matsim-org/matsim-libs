@@ -31,9 +31,13 @@ import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
 import org.matsim.vehicles.Vehicle;
 
 /**
+ * A single toll scheme without costs per vehicle type.
  *
  * @author nagel, mrieser, michaz
+ * @deprecated since 2026.12. Use {@link RoadPricingSchemes} for the data, and implement {@link TollCosts} to customize the tolls.
+ * 	Existing implementations can be converted with {@link RoadPricingUtils#asTollCosts(RoadPricingScheme)}.
  */
+@Deprecated(since = "2026.12")
 public interface RoadPricingScheme {
 	/**
 	 * The name single schemes were associated with in the scenario.

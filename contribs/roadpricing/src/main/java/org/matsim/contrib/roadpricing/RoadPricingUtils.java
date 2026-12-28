@@ -20,28 +20,40 @@
 
 package org.matsim.contrib.roadpricing;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
 import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.scenario.MutableScenario;
 import org.matsim.vehicles.Vehicle;
 
 /**
  * Utility to access the road pricing schemes of a scenario.
  * <p>
- * All schemes are stored in the {@link RoadPricingSchemes} of the scenario. Custom implementations of {@link RoadPricingScheme},
- * e.g. {@link RoadPricingSchemeUsingTollFactor}, can be added with {@link RoadPricingSchemes#addTollScheme(RoadPricingScheme)}.
+ * All schemes are stored in the {@link RoadPricingSchemes} of the scenario. Use {@link #setTollCosts(Scenario, TollCosts)} to customize
+ * the tolls.
  *
  * @author jwjoubert
  */
 public class RoadPricingUtils {
+
+	private static final String TOLL_COSTS = "tollCosts";
+
+	/** Remembers the scheme for code that does not support {@link TollCosts}. */
+	private record TollCostsOfScheme(RoadPricingScheme scheme, TollCosts delegate) implements TollCosts {
+		@Override
+		public List<Toll> getTolls(Link link, double time, Person driver, Vehicle vehicle) {
+			return this.delegate.getTolls(link, time, driver, vehicle);
+		}
+	}
 
 	private static final Logger log = LogManager.getLogger(RoadPricingUtils.class);
 
@@ -66,7 +78,7 @@ public class RoadPricingUtils {
 	public static RoadPricingSchemes addOrGetRoadPricingSchemes(Scenario scenario) {
 		if (scenario.getScenarioElement(RoadPricingScheme.ELEMENT_NAME) != null) {
 			throw new IllegalStateException("The scenario element \"" + RoadPricingScheme.ELEMENT_NAME + "\" is not supported anymore and would be ignored."
-				+ " Please use RoadPricingUtils.addOrGetRoadPricingSchemes(scenario).addTollScheme(scheme) to add a scheme to the scenario.");
+				+ " Please use RoadPricingUtils.addOrGetRoadPricingSchemes(scenario), or RoadPricingUtils.setTollCosts(scenario, tollCosts) for custom tolls.");
 		}
 		RoadPricingSchemes schemes = (RoadPricingSchemes) scenario.getScenarioElement(RoadPricingSchemes.ELEMENT_NAME);
 		if (schemes == null) {
@@ -91,11 +103,14 @@ public class RoadPricingUtils {
 	/**
 	 * To be used by code that only supports a single scheme.
 	 *
-	 * @return the only toll scheme of the {@link RoadPricingSchemes}
+	 * @return the scheme added with {@link #addRoadPricingScheme}, otherwise the only toll scheme of the {@link RoadPricingSchemes}
 	 * @throws IllegalStateException if the scenario contains no toll scheme, or more than one
 	 */
 	@Deprecated(since = "2026.12")
 	public static RoadPricingScheme getRoadPricingScheme(Scenario sc) {
+		if (sc.getScenarioElement(TOLL_COSTS) instanceof TollCostsOfScheme tollCosts) {
+			return tollCosts.scheme;
+		}
 		RoadPricingSchemes schemes = addOrGetRoadPricingSchemes(sc);
 		if (schemes.getTollSchemes().isEmpty()) {
 			throw new IllegalStateException("The scenario does not contain a road pricing scheme. Typical ways to resolve this are to call"
@@ -106,26 +121,66 @@ public class RoadPricingUtils {
 	}
 
 	/**
-	 * @return the only toll scheme of the {@link RoadPricingSchemes}, or empty if there is none
+	 * @return the same as {@link #getRoadPricingScheme(Scenario)}, or empty if there is no toll scheme
 	 * @throws IllegalStateException if the scenario contains more than one toll scheme
 	 * @deprecated since 2026.12, a scenario can contain multiple toll schemes. Use {@link #addOrGetRoadPricingSchemes(Scenario)}
 	 * 	and {@link RoadPricingSchemes#getTollSchemes()} instead.
 	 */
 	@Deprecated(since = "2026.12")
 	public static Optional<RoadPricingScheme> findRoadPricingScheme(Scenario sc) {
-		return addOrGetRoadPricingSchemes(sc).getTollSchemes().isEmpty() ? Optional.empty() : Optional.of(getRoadPricingScheme(sc));
+		boolean hasScheme = sc.getScenarioElement(TOLL_COSTS) instanceof TollCostsOfScheme || !addOrGetRoadPricingSchemes(sc).getTollSchemes().isEmpty();
+		return hasScheme ? Optional.of(getRoadPricingScheme(sc)) : Optional.empty();
 	}
 
 	/**
-	 * Adds the scheme to the {@link RoadPricingSchemes} of the scenario, in addition to the toll schemes that are already there.
-	 * Only a toll scheme with the same name is replaced.
+	 * Uses the tolls of this scheme instead of the {@link RoadPricingSchemes} of the scenario.
 	 *
-	 * @deprecated since 2026.12, use {@link #addOrGetRoadPricingSchemes(Scenario)} and
-	 * 	{@link RoadPricingSchemes#addTollScheme(RoadPricingScheme)} instead.
+	 * @deprecated since 2026.12, use {@link #addOrGetRoadPricingSchemes(Scenario)} to add toll schemes, or
+	 * 	{@link #setTollCosts(Scenario, TollCosts)} for custom tolls.
 	 */
 	@Deprecated(since = "2026.12")
 	public static void addRoadPricingScheme(Scenario scenario, RoadPricingScheme roadPricingScheme) {
-		addOrGetRoadPricingSchemes(scenario).addTollScheme(roadPricingScheme);
+		scenario.addScenarioElement(TOLL_COSTS, new TollCostsOfScheme(roadPricingScheme, asTollCosts(roadPricingScheme)));
+	}
+
+	/** Uses custom tolls instead of the ones of the {@link RoadPricingSchemes} in the scenario. */
+	public static void setTollCosts(Scenario scenario, TollCosts tollCosts) {
+		if (hasCustomTollCosts(scenario)) {
+			((MutableScenario) scenario).removeScenarioElement(TOLL_COSTS);
+		}
+		scenario.addScenarioElement(TOLL_COSTS, tollCosts);
+	}
+
+	/** @return whether custom tolls are used, see {@link #setTollCosts(Scenario, TollCosts)} */
+	public static boolean hasCustomTollCosts(Scenario scenario) {
+		return scenario.getScenarioElement(TOLL_COSTS) != null;
+	}
+
+	/**
+	 * @return the custom toll costs of the scenario, or by default the ones of its current {@link RoadPricingSchemes}. The file
+	 * 	specified in the {@link RoadPricingConfigGroup} is not read, see {@link #loadRoadPricingSchemesAccordingToRoadPricingConfig(Scenario)}.
+	 */
+	public static TollCosts getTollCosts(Scenario scenario) {
+		return hasCustomTollCosts(scenario) ? (TollCosts) scenario.getScenarioElement(TOLL_COSTS)
+			: new SchemeTollCosts(addOrGetRoadPricingSchemes(scenario));
+	}
+
+	/**
+	 * Converts custom implementations of {@link RoadPricingScheme}. They only get the ids of persons that are part of the population and
+	 * of vehicles that are part of the scenario.
+	 *
+	 * @throws IllegalArgumentException if the type of the scheme is not supported
+	 */
+	@Deprecated(since = "2026.12")
+	public static TollCosts asTollCosts(RoadPricingScheme scheme) {
+		if (scheme instanceof TollScheme tollScheme) {
+			return new SchemeTollCosts(List.of(tollScheme));
+		}
+		SchemeTollCosts.checkType(scheme);
+		return (link, time, driver, vehicle) -> {
+			Cost cost = scheme.getLinkCostInfo(link.getId(), time, driver == null ? null : driver.getId(), vehicle == null ? null : vehicle.getId());
+			return cost == null ? List.of() : List.of(SchemeTollCosts.createToll(scheme, cost.amount, link));
+		};
 	}
 
 	/** @return the only toll scheme, to be used where only the default costs of a single scheme are supported. */
@@ -148,16 +203,6 @@ public class RoadPricingUtils {
 		RoadPricingConfigGroup rpConfig = ConfigUtils.addOrGetModule(scenario.getConfig(), RoadPricingConfigGroup.class);
 		new MatsimRoadPricingReader(schemes).readFile(rpConfig.getTollLinksFile());
 		return schemes;
-	}
-
-	public static RoadPricingSchemes.Cost getLinkCostInfo(RoadPricingSchemes schemes, Id<Link> linkId, double time, Id<Person> personId, Id<Vehicle> vehicleId) {
-		for (RoadPricingScheme scheme : schemes.getTollSchemes().values()) {
-			RoadPricingSchemes.Cost cost = scheme.getLinkCostInfo(linkId, time, personId, vehicleId);
-			if (cost != null) {
-				return cost;
-			}
-		}
-		return null;
 	}
 
 }

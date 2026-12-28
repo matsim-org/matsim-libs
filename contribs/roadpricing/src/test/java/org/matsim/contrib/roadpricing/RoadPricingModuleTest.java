@@ -27,7 +27,6 @@ import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PopulationFactory;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
 import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostScheme;
 import org.matsim.contrib.roadpricing.RoadPricingSchemes.LinkGroup;
 import org.matsim.core.config.Config;
@@ -246,25 +245,38 @@ public class RoadPricingModuleTest {
 		assertEquals(List.of("car highway -0.001", "car zone -0.001", "truck highway -0.001"), payments.stream().sorted().toList());
 	}
 
-	/** Custom schemes are simulated in addition to the other ones, but replace the scheme with the same name that they are based on. */
+	/** Custom toll costs are used for the payment and the routing. */
 	@Test
-	void testCustomSchemeInScenario() {
+	void testCustomTollCosts() {
 		MutableScenario scenario = createScenarioWithVehicleTypes();
 		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
 		CostScheme costScheme = schemes.createAndAddCostScheme("c");
 		costScheme.createAndAddCost(0, 24 * 3600, 0.001);
-		addTollScheme(schemes, "other", "link", "6").addCostRef(Id.create(TransportMode.car, VehicleType.class), costScheme, 1.0);
-		addTollScheme(schemes, "t", "link", "6").addCostRef(null, costScheme, 1.0);
-		schemes.addTollScheme(new RoadPricingSchemeUsingTollFactor(schemes.getTollSchemes().get("t"),
-			(personId, vehicleId, linkId, time) -> personId.toString().equals("truck") ? 2.0 : 0.0));
+		addTollScheme(schemes, "t", "link", "5", "6").addCostRef(null, costScheme, 1.0);
+		TollCosts base = RoadPricingUtils.getTollCosts(scenario);
+		RoadPricingUtils.setTollCosts(scenario, (link, time, driver, vehicle) ->
+			// the toll on link 5 is prohibitive for trucks
+			base.getTolls(link, time, driver, vehicle).stream()
+				.map(toll -> toll.multipliedBy(!vehicle.getType().getId().toString().equals("truck") ? 0.0 : link.getId().toString().equals("5") ? 1e6 : 2.0))
+				.toList());
 
-		assertEquals(List.of("car other -0.001", "truck t -0.002"),
-			runAndCollectPayments(scenario, new RoadPricingModule()).stream().sorted().toList());
+		assertEquals(List.of("truck t -0.002"), runAndCollectPayments(scenario, new RoadPricingModule()));
+		assertEquals("2 5 6", getRoute(scenario, TransportMode.car));
+		assertEquals("2 3 4 6", getRoute(scenario, TransportMode.truck));
 
 		RoadPricingSchemes output = new RoadPricingSchemes();
 		new MatsimRoadPricingReader(output).readFile(scenario.getConfig().controller().getOutputDirectory() + "/output_toll.xml.gz");
-		assertEquals(Set.of("other", "t"), output.getTollSchemes().keySet());
-		assertEquals(List.of(new Cost(0, 24 * 3600, 0.001)), output.getTollSchemes().get("t").getTypicalCosts());
+		assertEquals(Set.of("t"), output.getTollSchemes().keySet());
+	}
+
+	/** Custom toll costs do not require any schemes or files. */
+	@Test
+	void testCustomTollCostsWithoutSchemes() {
+		MutableScenario scenario = createScenarioWithVehicleTypes();
+		RoadPricingUtils.setTollCosts(scenario, (link, time, driver, vehicle) ->
+			link.getId().toString().equals("6") ? List.of(new TollCosts.Toll("custom", 0.001, false)) : List.of());
+		assertEquals(List.of("car custom -0.001", "truck custom -0.001"),
+			runAndCollectPayments(scenario, new RoadPricingModule()).stream().sorted().toList());
 	}
 
 	/** Multiple schemes that are already part of the scenario do not have to be passed to the module. */
@@ -299,6 +311,12 @@ public class RoadPricingModuleTest {
 		assertConflict("tunnel", scenario, new RoadPricingModule(other));
 		assertConflict("tunnel", scenario, new RoadPricingModule(otherTunnel));
 
+		// custom toll costs are part of the scenario
+		RoadPricingUtils.setTollCosts(scenario, (link, time, driver, vehicle) -> List.of());
+		assertSame(schemes, getSchemesOfModule(scenario, new RoadPricingModule(schemes)));
+		assertConflict("tunnel", scenario, new RoadPricingModule(tunnel));
+		scenario.removeScenarioElement("tollCosts");
+
 		// only one of the schemes of the scenario is passed to the module
 		addTollScheme(schemes, "highway", "link", "6").addCostRef(null, costScheme, 1.0);
 		assertSame(schemes, getSchemesOfModule(scenario, new RoadPricingModule(schemes)));
@@ -309,7 +327,7 @@ public class RoadPricingModuleTest {
 	private static void assertConflict(String ignoredScheme, MutableScenario scenario, RoadPricingModule module) {
 		// Guice wraps the exception, but includes its message
 		RuntimeException e = assertThrows(RuntimeException.class, () -> getSchemesOfModule(scenario, module));
-		assertTrue(e.getMessage().contains("The toll scheme \"" + ignoredScheme + "\" of the scenario would be ignored"), e.getMessage());
+		assertTrue(e.getMessage().contains("The tolls of the scenario would be ignored") && e.getMessage().contains(ignoredScheme), e.getMessage());
 	}
 
 	private static RoadPricingSchemes getSchemesOfModule(MutableScenario scenario, RoadPricingModule module) {

@@ -37,7 +37,8 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
-import org.matsim.contrib.roadpricing.RoadPricingSchemes;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
+import org.matsim.contrib.roadpricing.TollCosts;
 import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.network.TimeDependentNetwork;
 import org.matsim.core.router.SingleModeNetworksCache;
@@ -233,42 +234,31 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 	}
 
 	/**
-	 * Calculates disutilities including toll.
+	 * Calculates disutilities including toll. Tolls that have to be paid only once per vehicle are added on every link, as it is not known
+	 * here if they have already been paid.
 	 *
 	 * @author stefan
 	 *
 	 */
 	static class VehicleTransportCostsIncludingToll implements TravelDisutility {
 
-
 		private final TravelDisutility baseTransportDisutility;
 
-		private final RoadPricingScheme roadPricingScheme;
+		private final TollCosts tollCosts;
 
-		public VehicleTransportCostsIncludingToll( TravelDisutility baseTransportDisutility,
-							   RoadPricingScheme roadPricingScheme ) {
-			super();
+		public VehicleTransportCostsIncludingToll(TravelDisutility baseTransportDisutility, TollCosts tollCosts) {
 			this.baseTransportDisutility = baseTransportDisutility;
-			this.roadPricingScheme = roadPricingScheme;
+			this.tollCosts = tollCosts;
 		}
 
 		@Override
 		public double getLinkTravelDisutility(Link link, double time, Person person,
 				org.matsim.vehicles.Vehicle vehicle) {
 			double costs = baseTransportDisutility.getLinkTravelDisutility(link, time, person, vehicle);
-
-			RoadPricingSchemes.Cost costInfo;
-			if (person == null) {
-				costInfo = roadPricingScheme.getLinkCostInfo( link.getId(), time, null, vehicle.getId() );
-			} else {
-				costInfo = roadPricingScheme.getLinkCostInfo( link.getId(), time, person.getId(), vehicle.getId() );
+			for (TollCosts.Toll toll : tollCosts.getTolls(link, time, person, vehicle)) {
+				costs += toll.amount();
 			}
-
-			double toll = 0.;
-			if ( costInfo != null ){
-				toll = costInfo.amount;
-			}
-			return costs + toll;
+			return costs;
 		}
 
 		@Override
@@ -308,10 +298,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 
 		private LeastCostPathCalculatorFactory leastCostPathCalculatorFactory = new SpeedyALTFactory();
 
-//		private VehicleTypeDependentRoadPricingCalculator roadPricingScheme = new VehicleTypeDependentRoadPricingCalculator();
-		private RoadPricingScheme roadPricingScheme;
-
-		private boolean withToll = false;
+		private TollCosts tollCosts;
 
 		private final Network network;
 
@@ -408,14 +395,21 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 			return this;
 		}
 
-		public Builder setRoadPricingScheme( RoadPricingScheme roadPricingScheme) {
-			if (roadPricingScheme != null) {
-				withToll = true;
-				this.roadPricingScheme = roadPricingScheme;
-			} else {
-				log.debug("RoadPricingScheme is null. Tolls cannot be considered.");
-			}
+		/**
+		 * Adds tolls to the transport costs. The costs are calculated only once per vehicle type, so the tolls should be the same for all
+		 * vehicles of a type.
+		 *
+		 * @return this builder
+		 */
+		public Builder setTollCosts(TollCosts tollCosts) {
+			this.tollCosts = tollCosts;
 			return this;
+		}
+
+		/** @deprecated since 2026.12, use {@link #setTollCosts(TollCosts)} */
+		@Deprecated(since = "2026.12")
+		public Builder setRoadPricingScheme( RoadPricingScheme roadPricingScheme) {
+			return setTollCosts(roadPricingScheme == null ? null : RoadPricingUtils.asTollCosts(roadPricingScheme));
 		}
 
 		/**
@@ -440,10 +434,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 					travelTime = new FiFoTravelTime(travelTime, timeSliceWidth);
 				baseDisutility = new BaseVehicleTransportCosts(typeSpecificCosts, travelTime);
 			}
-			if (withToll) {
-				finalDisutility = new VehicleTransportCostsIncludingToll(baseDisutility, roadPricingScheme );
-			} else
-				finalDisutility = baseDisutility;
+			finalDisutility = tollCosts == null ? baseDisutility : new VehicleTransportCostsIncludingToll(baseDisutility, tollCosts);
 			return new NetworkBasedTransportCosts(this);
 		}
 

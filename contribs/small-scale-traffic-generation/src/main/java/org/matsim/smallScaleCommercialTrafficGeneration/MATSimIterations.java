@@ -124,7 +124,7 @@ class MATSimIterations{
 		sw.addDashboard(new TrafficDashboard(modes));
 		Controller controller = prepareController(scenario);
 
-		if (!RoadPricingUtils.addOrGetRoadPricingSchemes(scenario).getTolledLinkIds().isEmpty()) {
+		if (RoadPricingUtils.hasCustomTollCosts(scenario) || !RoadPricingUtils.addOrGetRoadPricingSchemes(scenario).getTolledLinkIds().isEmpty()) {
 			controller.addOverridingModule(new RoadPricingModule());
 		}
 		controller.addOverridingModule(new AbstractModule() {
