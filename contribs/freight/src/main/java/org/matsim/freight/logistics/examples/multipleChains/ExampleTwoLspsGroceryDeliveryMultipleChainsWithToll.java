@@ -759,22 +759,17 @@ final class ExampleTwoLspsGroceryDeliveryMultipleChainsWithToll {
 	private static RoadPricingSchemeUsingTollFactor setUpRoadpricing(Scenario scenario) {
 
 		//Create Rp Scheme from code.
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario);
-
-		/* Configure roadpricing scheme. */
-		RoadPricingUtils.setName(scheme, "MautFromCodeKMT");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Mautdaten erstellt aus Link-Liste.");
+		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
+		schemes.setDescription("Mautdaten erstellt aus Link-Liste.");
 
 		/* Add general toll. */
-		for (String linkIdString : TOLLED_LINKS) {
-			RoadPricingUtils.addLink(scheme, Id.createLinkId(linkIdString));
-		}
+		RoadPricingSchemes.CostScheme costScheme = schemes.createAndAddCostScheme("MautFromCodeKMT");
+		costScheme.createAndAddCost(Time.parseTime("00:00:00"), Time.parseTime("72:00:00"), TOLL_VALUE);
 
-		RoadPricingUtils.createAndAddGeneralCost(scheme,
-			Time.parseTime("00:00:00"),
-			Time.parseTime("72:00:00"),
-			TOLL_VALUE);
+		RoadPricingSchemes.TollScheme scheme = schemes.createAndAddTollScheme("MautFromCodeKMT", RoadPricingScheme.TOLL_TYPE_LINK);
+		RoadPricingSchemes.LinkGroup linkGroup = scheme.createAndAddLinkGroup();
+		linkGroup.addCostRef(null, costScheme, 1.0);
+		TOLLED_LINKS.stream().distinct().forEach(linkId -> linkGroup.addLink(Id.createLinkId(linkId)));
 		///___ End creating from Code
 
 		// Wenn FzgTypId in Liste, erfolgt die Bemautung mit dem Kostensatz (Faktor = 1),

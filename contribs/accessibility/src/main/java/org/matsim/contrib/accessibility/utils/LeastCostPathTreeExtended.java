@@ -17,9 +17,6 @@
  *                                                                         *
  * *********************************************************************** */
 
-/**
- *
- */
 package org.matsim.contrib.accessibility.utils;
 
 import java.util.Map;
@@ -34,6 +31,7 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.matrixbasedptrouter.utils.TempDirectoryUtil;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup;
@@ -44,8 +42,8 @@ import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.MutableScenario;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.utils.leastcostpathtree.LeastCostPathTree;
 
 /**
@@ -63,24 +61,14 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 	protected static final Logger log = LogManager.getLogger(LeastCostPathTreeExtended.class);
 
 	private Map<Id<Node>, NodeDataExtended> nodeDataExt = null;
-	private RoadPricingScheme scheme = null;
+	private RoadPricingSchemes schemes = null;
 
-	/**
-	 * constructor
-	 * @param controler Controler, to get the RoadPricingScheme if available
-	 */
-	public LeastCostPathTreeExtended(final TravelTime tt, final TravelDisutility td, final RoadPricingScheme scheme) {
+	public LeastCostPathTreeExtended(final TravelTime tt, final TravelDisutility td, final RoadPricingSchemes schemes) {
 		super(tt, td);
-		this.scheme = scheme;
+		this.schemes = schemes;
 	}
 
-	/**
-	 *
-	 * @param network
-	 * @param origin
-	 * @param time
-	 */
-	public final void calculateExtended(final Network network, final Node origin, final double time) {
+	public void calculateExtended(final Network network, final Node origin, final double time) {
 
 		this.nodeDataExt = new ConcurrentHashMap<Id<Node>, NodeDataExtended>((int) (network.getNodes().size() * 1.1), 0.95f);
 		if(this.nodeDataExt.get(origin.getId()) == null){
@@ -108,10 +96,11 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 
 		// query toll
 		double toll = 0.;
-		if(this.scheme != null){
-			Cost cost = scheme.getLinkCostInfo(link.getId(), currTime, null, null);
-			if(cost != null)
+		if (this.schemes != null) {
+			Cost cost = RoadPricingUtils.getLinkCostInfo(this.schemes, link.getId(), currTime, null, null);
+			if (cost != null) {
 				toll = cost.amount;
+			}
 		}
 
 		double visitDistance = currDistance + link.getLength();
@@ -189,7 +178,8 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 		Controler controler = new Controler(scenario);
 		controler.run();
 		// init lcpte
-		LeastCostPathTreeExtended lcpte = new LeastCostPathTreeExtended(controler.getLinkTravelTimes(), controler.createTravelDisutilityCalculator(), (RoadPricingSchemeImpl) controler.getScenario().getScenarioElement(RoadPricingScheme.ELEMENT_NAME));
+		boolean hasToll = RoadPricingUtils.hasRoadPricingSchemes(controler.getScenario());
+		LeastCostPathTreeExtended lcpte = new LeastCostPathTreeExtended(controler.getLinkTravelTimes(), controler.createTravelDisutilityCalculator(), hasToll ? RoadPricingUtils.getRoadPricingSchemes(controler.getScenario()) : null);
 
 		// contains all network nodes
 		Map<Id<Node>, ? extends Node> networkNodesMap = network.getNodes();

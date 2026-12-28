@@ -36,10 +36,10 @@ public class RoadPricingSchemeWithTollAvoidance implements RoadPricingScheme {
 	public static final String ATTR_AVOIDANCE = "toll_evader";
 	private static final String DESCRIPTION = "Scheme adapted with person-specific toll avoidance";
 
-	private final RoadPricingSchemeImpl delegate;
+	private final RoadPricingScheme delegate;
 	private Scenario scenario;
 
-	public RoadPricingSchemeWithTollAvoidance(RoadPricingSchemeImpl scheme, Scenario scenario) {
+	public RoadPricingSchemeWithTollAvoidance(RoadPricingScheme scheme, Scenario scenario) {
 		this.delegate = scheme;
 		this.scenario = scenario;
 	}
@@ -65,7 +65,7 @@ public class RoadPricingSchemeWithTollAvoidance implements RoadPricingScheme {
 	}
 
 	@Override
-	public RoadPricingSchemeImpl.Cost getLinkCostInfo(Id<Link> linkId, double time, Id<Person> personId, Id<Vehicle> vehicleId) {
+	public RoadPricingSchemes.Cost getLinkCostInfo(Id<Link> linkId, double time, Id<Person> personId, Id<Vehicle> vehicleId) {
 		Person person = this.scenario.getPopulation().getPersons().get(personId);
 		Object attr = person.getAttributes().getAttribute(ATTR_AVOIDANCE);
 		if (attr == null) {
@@ -73,7 +73,7 @@ public class RoadPricingSchemeWithTollAvoidance implements RoadPricingScheme {
 		} else {
 			boolean tollEvader = (boolean) attr;
 			if (tollEvader) {
-				return new RoadPricingSchemeImpl.Cost(0.0, Double.NEGATIVE_INFINITY, 0.0);
+				return new RoadPricingSchemes.Cost(0.0, Double.NEGATIVE_INFINITY, 0.0);
 			} else {
 				return delegate.getLinkCostInfo(linkId, time, personId, vehicleId);
 			}
@@ -81,17 +81,17 @@ public class RoadPricingSchemeWithTollAvoidance implements RoadPricingScheme {
 	}
 
 	@Override
-	public RoadPricingSchemeImpl.Cost getTypicalLinkCostInfo(Id<Link> linkId, double time) {
+	public RoadPricingSchemes.Cost getTypicalLinkCostInfo(Id<Link> linkId, double time) {
 		return delegate.getTypicalLinkCostInfo(linkId, time);
 	}
 
 	@Override
-	public Iterable<RoadPricingSchemeImpl.Cost> getTypicalCosts() {
+	public Iterable<RoadPricingSchemes.Cost> getTypicalCosts() {
 		return delegate.getTypicalCosts();
 	}
 
 	@Override
-	public Map<Id<Link>, List<RoadPricingSchemeImpl.Cost>> getTypicalCostsForLink() {
+	public Map<Id<Link>, List<RoadPricingSchemes.Cost>> getTypicalCostsForLink() {
 		return delegate.getTypicalCostsForLink();
 	}
 

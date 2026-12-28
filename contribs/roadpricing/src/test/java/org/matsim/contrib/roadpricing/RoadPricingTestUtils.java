@@ -34,6 +34,9 @@ import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.Population;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostScheme;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.LinkGroup;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.controler.PrepareForSimUtils;
@@ -286,5 +289,21 @@ import org.matsim.core.utils.misc.Time;
 		}
 		String route = strBuilder.toString();
 		Assertions.assertEquals(expectedRoute + " ", route);
+	}
+
+	/** Creates a toll scheme with a single link group, use {@link #getCosts(TollScheme)} to add costs. */
+	static TollScheme createTollScheme(String type, String... linkIds) {
+		RoadPricingSchemes schemes = new RoadPricingSchemes();
+		TollScheme tollScheme = schemes.createAndAddTollScheme("toll", type);
+		LinkGroup linkGroup = tollScheme.createAndAddLinkGroup();
+		linkGroup.addCostRef(null, schemes.createAndAddCostScheme("costs"), 1.0);
+		for (String linkId : linkIds) {
+			linkGroup.addLink(Id.createLinkId(linkId));
+		}
+		return tollScheme;
+	}
+
+	static CostScheme getCosts(TollScheme tollScheme) {
+		return tollScheme.getLinkGroups().getFirst().getCostRef(null).costScheme();
 	}
 }

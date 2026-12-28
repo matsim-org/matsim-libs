@@ -27,7 +27,7 @@ import java.util.Set;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
 import org.matsim.vehicles.Vehicle;
 
 /**
@@ -35,7 +35,12 @@ import org.matsim.vehicles.Vehicle;
  * @author nagel, mrieser, michaz
  */
 public interface RoadPricingScheme {
-	/** the name to which schemes should be associated in Scenario */
+	/**
+	 * The name single schemes were associated with in the scenario.
+	 *
+	 * @deprecated since 2026.12, not supported anymore. Use {@link RoadPricingUtils#addOrGetRoadPricingSchemes} instead.
+	 */
+	@Deprecated(since = "2026.12")
 	String ELEMENT_NAME = "roadPricingScheme";
 
 	/**

@@ -65,10 +65,9 @@ public class CarrierSchedulerUtils {
 		NetworkBasedTransportCosts netbasedTransportCosts;
 		Network network = scenario.getNetwork();
 		RoadPricingScheme roadPricingScheme = null;
-		try {
+		if (!RoadPricingUtils.addOrGetRoadPricingSchemes(scenario).getTollSchemes().isEmpty()) {
+			// fails if there are multiple schemes, as the VRP only supports a single one and would ignore the others
 			roadPricingScheme = RoadPricingUtils.getRoadPricingScheme(scenario);
-		} catch (Exception e) {
-			log.info("Was not able getting RoadPricingScheme. Tolls cannot be considered.", e);
 		}
 		if (roadPricingScheme != null) {
 			netbasedTransportCosts = NetworkBasedTransportCosts.Builder.newInstance(network, ResourceImplementationUtils.getVehicleTypeCollection(carrier))

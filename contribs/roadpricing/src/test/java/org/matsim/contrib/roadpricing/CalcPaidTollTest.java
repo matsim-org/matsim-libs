@@ -213,9 +213,8 @@ public class CalcPaidTollTest {
 	private Population runTollSimulation(final String tollFile, final String tollType, final Config config) {
 		MutableScenario scenario = (MutableScenario) ScenarioUtils.createScenario( config );
 		RoadPricingTestUtils.createNetwork1(scenario);
-        RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		RoadPricingReaderXMLv1 reader = new RoadPricingReaderXMLv1(scheme);
-		reader.readFile(tollFile);
+		new MatsimRoadPricingReader(RoadPricingUtils.addOrGetRoadPricingSchemes(scenario)).readFile(tollFile);
+		RoadPricingScheme scheme = RoadPricingUtils.getRoadPricingScheme(scenario);
 		Assertions.assertEquals(tollType, scheme.getType());
 
 		RoadPricingTestUtils.createPopulation1(scenario);
@@ -226,7 +225,7 @@ public class CalcPaidTollTest {
 	private void runTollSimulation(final Scenario scenario, final RoadPricingScheme toll) {
 		EventsManager eventsManager = EventsUtils.createEventsManager();
 		@SuppressWarnings("unused")
-		RoadPricingTollCalculator paidToll = new RoadPricingTollCalculator(scenario.getNetwork(), toll, eventsManager);
+		RoadPricingTollCalculator paidToll = new RoadPricingTollCalculator(scenario, LinkTolls.of(toll), eventsManager);
 		EventsToScore scoring = EventsToScore.createWithScoreUpdating(scenario, new CharyparNagelScoringFunctionFactory(scenario), eventsManager);
 		scoring.beginIteration(0, false);
 

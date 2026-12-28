@@ -45,9 +45,11 @@ public final class RoadPricingConfigGroup extends ReflectiveConfigGroup {
 
 	private static final String TOLL_LINKS_FILE = "tollLinksFile";
 	private static final String TOLL_ENFORCEMENT_PROBABILITY = "enforcementEfficiency";
+	private static final String EXEMPT_TRANSIT_VEHICLES = "exemptTransitVehiclesFromTolls";
 
 	private String tollLinksFile = null;
 	private double enforcementProbability = 1.0;
+	private boolean exemptTransitVehiclesFromTolls = true;
 
 	/**
 	 * Create using {@link RoadPricingUtils#createConfigGroup()}.
@@ -60,7 +62,9 @@ public final class RoadPricingConfigGroup extends ReflectiveConfigGroup {
 
     @Override
     public Map<String, String> getComments() {
-		return super.getComments();
+		Map<String, String> comments = super.getComments();
+		comments.put(EXEMPT_TRANSIT_VEHICLES, "Whether transit vehicles are exempt from all tolls. If false, transit drivers have to pay the tolls like all other drivers. Default is true.");
+		return comments;
     }
 
     @StringGetter(TOLL_LINKS_FILE)
@@ -87,6 +91,17 @@ public final class RoadPricingConfigGroup extends ReflectiveConfigGroup {
 			LOG.warn("The probability of collecting toll is less than 1. Make sure this is what you want!");
 		}
 		this.enforcementProbability = enforcementProbability;
+	}
+
+	@StringGetter(EXEMPT_TRANSIT_VEHICLES)
+	public boolean isExemptTransitVehiclesFromTolls() {
+		return this.exemptTransitVehiclesFromTolls;
+	}
+
+	/** @param exemptTransitVehiclesFromTolls whether the vehicles in {@link org.matsim.api.core.v01.Scenario#getTransitVehicles()} do not have to pay any tolls */
+	@StringSetter(EXEMPT_TRANSIT_VEHICLES)
+	public void setExemptTransitVehiclesFromTolls(boolean exemptTransitVehiclesFromTolls) {
+		this.exemptTransitVehiclesFromTolls = exemptTransitVehiclesFromTolls;
 	}
 
 

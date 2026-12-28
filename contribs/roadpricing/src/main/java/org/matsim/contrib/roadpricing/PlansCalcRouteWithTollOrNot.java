@@ -22,90 +22,122 @@
 
 package org.matsim.contrib.roadpricing;
 
-import org.matsim.api.core.v01.TransportMode;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.api.core.v01.population.PlanElement;
+import org.matsim.contrib.roadpricing.LinkTolls.LinkToll;
+import org.matsim.contrib.roadpricing.LinkTolls.TollType;
 import org.matsim.core.population.algorithms.PlanAlgorithm;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.router.PlanRouter;
 import org.matsim.core.router.TripRouter;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.utils.timing.TimeInterpretation;
+import org.matsim.vehicles.Vehicle;
+import org.matsim.vehicles.VehicleType;
+import org.matsim.vehicles.VehicleUtils;
 
-import com.google.inject.Inject;
 import com.google.inject.Provider;
 
- class PlansCalcRouteWithTollOrNot implements PlanAlgorithm {
+/**
+ * Calculates the routes of a plan twice, once paying the area tolls and once avoiding the areas, and keeps the better option.
+ * If there are multiple area tolls, either all or none of them are avoided. Without area tolls, this is an ordinary re-routing.
+ */
+class PlansCalcRouteWithTollOrNot implements PlanAlgorithm {
 
-	static final String CAR_WITH_PAYED_AREA_TOLL = "car_with_payed_area_toll";
-	private RoadPricingScheme roadPricingScheme;
-	private final PlanRouter planRouter ;
+	private static final String PAID_TOLL_SUFFIX = "_with_payed_area_toll";
 
-	@Inject
-	PlansCalcRouteWithTollOrNot(RoadPricingScheme roadPricingScheme, Provider<TripRouter> tripRouterProvider, TimeInterpretation timeInterpretation) {
-		this.roadPricingScheme = roadPricingScheme;
-		this.planRouter = new PlanRouter( tripRouterProvider.get(), timeInterpretation ) ;
+	private final LinkTolls linkTolls;
+	private final Scenario scenario;
+	private final PlanRouter planRouter;
+
+	PlansCalcRouteWithTollOrNot(LinkTolls linkTolls, Scenario scenario, Provider<TripRouter> tripRouterProvider, TimeInterpretation timeInterpretation) {
+		this.linkTolls = linkTolls;
+		this.scenario = scenario;
+		this.planRouter = new PlanRouter(tripRouterProvider.get(), timeInterpretation);
+	}
+
+	/** @return the routing mode that does not avoid the area tolls */
+	static String getModeWithPaidToll(String networkMode) {
+		return networkMode + PAID_TOLL_SUFFIX;
 	}
 
 	@Override
 	public void run(final Plan plan) {
-		handlePlan(plan);
-	}
+		if (!this.linkTolls.hasAreaTolls()) {
+			this.planRouter.run(plan);
+			return;
+		}
 
-	private void handlePlan(Plan plan) {
 		// This calculates a best-response plan from the two options, paying area toll or not.
 		// From what I understand, it may be simpler/better to just throw a coin and produce
 		// one of the two options.
-		replaceCarModeWithTolledCarMode(plan);
-		planRouter.run( plan );
-		double areaToll = roadPricingScheme.getTypicalCosts().iterator().next().amount;
-		double routeCostWithAreaToll = sumNetworkModeCosts(plan) + areaToll;
-		replaceTolledCarModeWithCarMode(plan);
-		planRouter.run( plan );
+		replaceModesWithPaidTollModes(plan);
+		this.planRouter.run(plan);
+		double routeCostWithAreaToll = sumNetworkModeCosts(plan)
+			+ getAreaTolls(plan) * this.scenario.getConfig().scoring().getMarginalUtilityOfMoney();
+		replacePaidTollModesWithModes(plan);
+		this.planRouter.run(plan);
 		double routeCostWithoutAreaToll = sumNetworkModeCosts(plan);
 		if (routeCostWithAreaToll < routeCostWithoutAreaToll) {
-			replaceCarModeWithTolledCarMode(plan);
-			planRouter.run( plan );
+			replaceModesWithPaidTollModes(plan);
+			this.planRouter.run(plan);
 		}
 	}
 
 	// This most likely will not work for intermodal setups with car e.g. as access mode to pt and routing mode of the trip
 	// something else than car.
 	// However, it did not work before the switch to routing mode either. - gl-nov'19
-	private void replaceCarModeWithTolledCarMode(Plan plan) {
-		for (PlanElement planElement : plan.getPlanElements()) {
-			if (planElement instanceof Leg) {
-				if (TripStructureUtils.getRoutingMode((Leg) planElement).equals(TransportMode.car)) {
-					TripStructureUtils.setRoutingMode( (Leg)planElement , CAR_WITH_PAYED_AREA_TOLL );
-				}
-			}
+	private void replaceModesWithPaidTollModes(Plan plan) {
+		replaceRoutingModes(plan, mode ->
+			this.scenario.getConfig().routing().getNetworkModes().contains(mode) ? getModeWithPaidToll(mode) : mode);
+	}
+
+	private static void replacePaidTollModesWithModes(Plan plan) {
+		replaceRoutingModes(plan, mode ->
+			mode.endsWith(PAID_TOLL_SUFFIX) ? mode.substring(0, mode.length() - PAID_TOLL_SUFFIX.length()) : mode);
+	}
+
+	private static void replaceRoutingModes(Plan plan, UnaryOperator<String> replacement) {
+		for (Leg leg : TripStructureUtils.getLegs(plan)) {
+			TripStructureUtils.setRoutingMode(leg, replacement.apply(TripStructureUtils.getRoutingMode(leg)));
 		}
 	}
 
-	private void replaceTolledCarModeWithCarMode(Plan plan) {
-		for (PlanElement planElement : plan.getPlanElements()) {
-			if (planElement instanceof Leg) {
-				if (TripStructureUtils.getRoutingMode((Leg) planElement).equals(CAR_WITH_PAYED_AREA_TOLL)) {
-					TripStructureUtils.setRoutingMode( (Leg)planElement , TransportMode.car );
-				}
-			}
-		}
+	private static double sumNetworkModeCosts(Plan plan) {
+		return getNetworkRoutes(plan).stream().mapToDouble(NetworkRoute::getTravelCost).sum();
 	}
 
-	private double sumNetworkModeCosts(Plan plan) {
-		double sum = 0.0;
-		for (PlanElement planElement : plan.getPlanElements()) {
-			if (planElement instanceof Leg) {
-				Leg leg = (Leg) planElement;
-				if (leg.getRoute() instanceof NetworkRoute) {
-					NetworkRoute networkRoute = (NetworkRoute) leg.getRoute();
-					sum += networkRoute.getTravelCost();
-				}
-			}
+	/** @return the sum of the area tolls for the current routes of the plan, with each area being paid once per vehicle */
+	private double getAreaTolls(Plan plan) {
+		record AreaPerVehicle(String tollSchemeId, Id<Vehicle> vehicleId) {
 		}
-		return sum;
+		Map<AreaPerVehicle, Double> tolls = new HashMap<>();
+		for (NetworkRoute route : getNetworkRoutes(plan)) {
+			Vehicle vehicle = route.getVehicleId() == null ? null : VehicleUtils.findVehicle(route.getVehicleId(), this.scenario);
+			Id<VehicleType> vehicleTypeId = vehicle == null ? null : vehicle.getType().getId();
+			Stream.concat(Stream.of(route.getStartLinkId(), route.getEndLinkId()), route.getLinkIds().stream()).forEach((Id<Link> linkId) -> {
+				for (LinkToll linkToll : this.linkTolls.get(linkId)) {
+					if (linkToll.type() == TollType.AREA) {
+						tolls.merge(new AreaPerVehicle(linkToll.tollSchemeId(), route.getVehicleId()), linkToll.getMaximumAmount(linkId, vehicleTypeId), Math::max);
+					}
+				}
+			});
+		}
+		return tolls.values().stream().mapToDouble(Double::doubleValue).sum();
+	}
+
+	private static List<NetworkRoute> getNetworkRoutes(Plan plan) {
+		return TripStructureUtils.getLegs(plan).stream()
+			.map(Leg::getRoute).filter(NetworkRoute.class::isInstance).map(NetworkRoute.class::cast).toList();
 	}
 
 }
-

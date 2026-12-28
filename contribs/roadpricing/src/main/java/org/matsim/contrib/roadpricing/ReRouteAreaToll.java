@@ -22,6 +22,7 @@
 
 package org.matsim.contrib.roadpricing;
 
+import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.Config;
 import org.matsim.core.population.algorithms.PlanAlgorithm;
 import org.matsim.core.replanning.PlanStrategy;
@@ -37,15 +38,17 @@ import com.google.inject.Provider;
  class ReRouteAreaToll implements Provider<PlanStrategy> {
 
 	private final Config config;
-	private RoadPricingScheme roadPricingScheme;
+	private final LinkTolls linkTolls;
+	private final Scenario scenario;
 	private Provider<TripRouter> tripRouterFactory;
 	private final TimeInterpretation timeInterpretation;
 //	private final Provider<PlansCalcRouteWithTollOrNot> factory;
 
-	@Inject ReRouteAreaToll( Config config, RoadPricingScheme roadPricingScheme, Provider<TripRouter> tripRouterFactory, TimeInterpretation timeInterpretation ) {
+	@Inject ReRouteAreaToll(Config config, LinkTolls linkTolls, Scenario scenario, Provider<TripRouter> tripRouterFactory, TimeInterpretation timeInterpretation) {
 		this.config = config;
 //		this.factory = factory;
-		this.roadPricingScheme = roadPricingScheme;
+		this.linkTolls = linkTolls;
+		this.scenario = scenario;
 		this.tripRouterFactory = tripRouterFactory;
 		this.timeInterpretation = timeInterpretation;
 	}
@@ -56,7 +59,7 @@ import com.google.inject.Provider;
 		builder.addStrategyModule(new AbstractMultithreadedModule(config.global()) {
 			@Override
 			public PlanAlgorithm getPlanAlgoInstance() {
-				return new PlansCalcRouteWithTollOrNot( roadPricingScheme, tripRouterFactory, timeInterpretation ) ;
+				return new PlansCalcRouteWithTollOrNot(linkTolls, scenario, tripRouterFactory, timeInterpretation) ;
 			}
 		});
 		return builder.build();

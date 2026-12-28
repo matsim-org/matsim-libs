@@ -299,10 +299,11 @@ public class CarriersUtils {
 		// Create the NetBasedCosts based on the network and the vehicle types
 		//Consider tolls if a RoadPricingScheme is available in the scenario.
 		RoadPricingScheme roadPricingScheme = null;
-		try {
+		if (!RoadPricingUtils.hasRoadPricingSchemes(scenario)) {
+			log.debug("There is no RoadPricingScheme in the scenario. Tolls cannot be considered.");
+		} else {
+			// fails if there are multiple schemes, as the VRP only supports a single one and would ignore the others
 			roadPricingScheme = RoadPricingUtils.getRoadPricingScheme(scenario);
-		} catch (Exception e) {
-			log.debug("Was not able to get a RoadPricingScheme from scenario. Tolls cannot be considered.", e);
 		}
 
 		//Check if the inputs of the carrier(s) are consistent before starting the planning

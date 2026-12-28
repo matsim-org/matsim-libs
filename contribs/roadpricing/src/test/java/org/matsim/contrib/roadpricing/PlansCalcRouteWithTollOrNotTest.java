@@ -38,6 +38,8 @@ import org.matsim.api.core.v01.population.Population;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.groups.RoutingConfigGroup;
 import org.matsim.core.config.groups.RoutingConfigGroup.AccessEgressType;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.ControlerDefaultsModule;
 import org.matsim.core.controler.Injector;
 import org.matsim.core.controler.NewControlerModule;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
@@ -51,7 +53,9 @@ import org.matsim.core.scenario.MutableScenario;
 import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.timing.TimeInterpretation;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostScheme;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.testcases.MatsimTestUtils;
 
 import com.google.inject.Provider;
@@ -87,11 +91,9 @@ public class PlansCalcRouteWithTollOrNotTest {
 		log.warn( "access/egress?" + config.routing().getAccessEgressType() );
 
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		toll.setType("area");
-		toll.addLink(Id.createLinkId("5"));
-		toll.addLink(Id.createLinkId("11"));
-		Cost morningCost = toll.createAndAddCost(6 * 3600, 10 * 3600, 0.12);
+		TollScheme toll = RoadPricingTestUtils.createTollScheme("area", "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
+		Cost morningCost = costs.createAndAddCost(6 * 3600, 10 * 3600, 0.12);
 		/* Start with a rather low toll. The toll is also so low, because we only
 		 * have small network with short links: the cost to travel across one link
 		 * is: 20s * (-6 EUR / h) = 20 * (-6) / 3600 = 0.03333
@@ -110,7 +112,7 @@ public class PlansCalcRouteWithTollOrNotTest {
 		RoadPricingTestUtils.compareRoutes("8 11 12", (NetworkRoute) getLeg3(config, population, id1).getRoute());
 
 		// case 2: now add a toll in the afternoon too, so it is cheaper to pay the toll
-		Cost afternoonCost = toll.createAndAddCost(14*3600, 18*3600, 0.12);
+		Cost afternoonCost = costs.createAndAddCost(14*3600, 18*3600, 0.12);
 		log.warn( "access/egress? " + config.routing().getAccessEgressType() );
 		runOnAll(testee(scenario, toll), population);
 		log.warn( "access/egress? " + config.routing().getAccessEgressType() );
@@ -133,10 +135,10 @@ public class PlansCalcRouteWithTollOrNotTest {
 		TripStructureUtils.setRoutingMode(leg3, oldRoutingMode);
 
 		// case 4: now remove the costs and add them again, but with a higher amount
-		toll.removeCost(morningCost);
-		toll.removeCost(afternoonCost);
-		toll.createAndAddCost(6*3600, 10*3600, 0.7);
-		toll.createAndAddCost(14*3600, 18*3600, 0.7);
+		costs.removeCost(morningCost);
+		costs.removeCost(afternoonCost);
+		costs.createAndAddCost(6*3600, 10*3600, 0.7);
+		costs.createAndAddCost(14*3600, 18*3600, 0.7);
 		// the agent should now decide to drive around
 		runOnAll(testee(scenario, toll), population);
 		RoadPricingTestUtils.compareRoutes("2 3 4 6", (NetworkRoute) getLeg1(config, population, id1).getRoute());
@@ -161,23 +163,13 @@ public class PlansCalcRouteWithTollOrNotTest {
 	}
 
 	private PlansCalcRouteWithTollOrNot testee(final Scenario scenario, final RoadPricingScheme toll) {
-//		return Injector.createInjector(
-//				scenario.getConfig(),
-//				new RoadPricingModuleDefaults(toll),
-//				/* FIXME Check/understand why the following is INcorrect, jwj '19. What's the difference? */
-////				RoadPricingUtils.createModule(toll),
-//				new ScenarioByInstanceModule(scenario),
-//				new ControlerDefaultCoreListenersModule(),
-//				new NewControlerModule())
-//				.getInstance(PlansCalcRouteWithTollOrNot.class);
-
 		Provider<TripRouter> tripRouterProvider = Injector.createInjector(scenario.getConfig(),
-				new RoadPricingModuleDefaults(toll),
+				AbstractModule.override(List.of(new ControlerDefaultsModule()), new RoadPricingModule(toll)),
 				new ScenarioByInstanceModule(scenario),
 				new ControlerDefaultCoreListenersModule(),
 				new NewControlerModule()).getProvider(TripRouter.class);
 
-			return new PlansCalcRouteWithTollOrNot( toll, tripRouterProvider, TimeInterpretation.create(scenario.getConfig()) ) ;
+			return new PlansCalcRouteWithTollOrNot( LinkTolls.of(toll), scenario, tripRouterProvider, TimeInterpretation.create(scenario.getConfig()) ) ;
 			// yy might be more plausible to get the full class out of the injector, but that ain't that easy ...  kai, oct'19
 	}
 
@@ -192,10 +184,9 @@ public class PlansCalcRouteWithTollOrNotTest {
 		RoadPricingTestUtils.createNetwork2(scenario);
 
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		toll.setType("area");
-		Id.createLinkId("7");
-		toll.createAndAddCost(6*3600, 10*3600, 0.06);
+		TollScheme toll = RoadPricingTestUtils.createTollScheme("area");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
+		costs.createAndAddCost(6*3600, 10*3600, 0.06);
 
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();
@@ -233,11 +224,9 @@ public class PlansCalcRouteWithTollOrNotTest {
 		RoadPricingTestUtils.createNetwork2(scenario);
 
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		toll.setType("area");
-		toll.addLink(Id.createLinkId("3"));
-		toll.addLink(Id.createLinkId("5"));
-		toll.createAndAddCost(6*3600, 10*3600, 0.06);
+		TollScheme toll = RoadPricingTestUtils.createTollScheme("area", "3", "5");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
+		costs.createAndAddCost(6*3600, 10*3600, 0.06);
 
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();
@@ -287,11 +276,9 @@ public class PlansCalcRouteWithTollOrNotTest {
 		RoadPricingTestUtils.createNetwork2(scenario);
 
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		toll.setType("area");
-		toll.addLink(Id.createLinkId("5"));
-		toll.addLink(Id.createLinkId("11"));
-		toll.createAndAddCost(8*3600, 10*3600, 1.0); // high costs!
+		TollScheme toll = RoadPricingTestUtils.createTollScheme("area", "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
+		costs.createAndAddCost(8*3600, 10*3600, 1.0); // high costs!
 
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();

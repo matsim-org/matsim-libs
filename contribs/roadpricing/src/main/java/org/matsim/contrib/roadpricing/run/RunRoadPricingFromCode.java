@@ -20,6 +20,9 @@ package org.matsim.contrib.roadpricing.run;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.roadpricing.*;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostScheme;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.LinkGroup;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
@@ -77,7 +80,7 @@ public class RunRoadPricingFromCode {
 		// prepare scenario:
 
 		Scenario sc = ScenarioUtils.loadScenario(config);
-		RoadPricingUtils.loadRoadPricingSchemeAccordingToRoadPricingConfig( sc );
+		RoadPricingUtils.loadRoadPricingSchemesAccordingToRoadPricingConfig( sc );
 
 		// prepare scenario:
 
@@ -90,27 +93,24 @@ public class RunRoadPricingFromCode {
 
 
 	private static void createCustomRoadPricingScheme( Scenario scenario){
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-
 		/* Configure roadpricing scheme. */
-		RoadPricingUtils.setName(scheme, "custom");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Custom coded road pricing scheme");
-
-		/* Add the link-specific toll. */
-		RoadPricingUtils.addLinkSpecificCost(scheme,
-				Id.createLinkId("link_4_5"),
-				Time.parseTime("00:00:00"),
-				Time.parseTime("30:00:00"),
-				100.0);
+		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
+		schemes.setDescription("Custom coded road pricing scheme");
+		TollScheme tollScheme = schemes.createAndAddTollScheme("custom", RoadPricingScheme.TOLL_TYPE_LINK);
 
 		/* Add general toll. */
-		RoadPricingUtils.addLink(scheme, Id.createLinkId("link_1_2"));
-		RoadPricingUtils.addLink(scheme, Id.createLinkId("link_2_1"));
-		RoadPricingUtils.createAndAddGeneralCost(scheme,
-				Time.parseTime("06:00:00"),
-				Time.parseTime("10:00:00"),
-				10.0);
+		CostScheme generalCosts = schemes.createAndAddCostScheme("general");
+		generalCosts.createAndAddCost(Time.parseTime("06:00:00"), Time.parseTime("10:00:00"), 10.0);
+		LinkGroup generalLinks = tollScheme.createAndAddLinkGroup();
+		generalLinks.addCostRef(null, generalCosts, 1.0);
+		generalLinks.addLink(Id.createLinkId("link_1_2"));
+		generalLinks.addLink(Id.createLinkId("link_2_1"));
 
+		/* Add the link-specific toll. */
+		CostScheme specificCosts = schemes.createAndAddCostScheme("link-specific");
+		specificCosts.createAndAddCost(Time.parseTime("00:00:00"), Time.parseTime("30:00:00"), 100.0);
+		LinkGroup specificLinks = tollScheme.createAndAddLinkGroup();
+		specificLinks.addCostRef(null, specificCosts, 1.0);
+		specificLinks.addLink(Id.createLinkId("link_4_5"));
 	}
 }

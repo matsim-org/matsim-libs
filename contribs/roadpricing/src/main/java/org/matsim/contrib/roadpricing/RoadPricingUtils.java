@@ -20,118 +20,144 @@
 
 package org.matsim.contrib.roadpricing;
 
+import java.util.Map;
+import java.util.Optional;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Link;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.vehicles.Vehicle;
 
 /**
- * Utility to create different road pricing schemes.
+ * Utility to access the road pricing schemes of a scenario.
+ * <p>
+ * All schemes are stored in the {@link RoadPricingSchemes} of the scenario. Custom implementations of {@link RoadPricingScheme},
+ * e.g. {@link RoadPricingSchemeUsingTollFactor}, can be added with {@link RoadPricingSchemes#addTollScheme(RoadPricingScheme)}.
  *
  * @author jwjoubert
  */
 public class RoadPricingUtils {
 
+	private static final Logger log = LogManager.getLogger(RoadPricingUtils.class);
+
 	public static RoadPricingConfigGroup createConfigGroup() {
 		return new RoadPricingConfigGroup();
-	}
-
-	//	public static RoadPricingModule createModule(RoadPricingScheme scheme)
-//		return new RoadPricingModule(scheme);
-//	}
-
-
-	/**
-	 * @deprecated -- please inline.  Reason: move syntax closer ot how it is in {@link ConfigUtils}.
-	 */
-	public static RoadPricingSchemeImpl createAndRegisterMutableScheme( Scenario scenario ) {
-		return addOrGetMutableRoadPricingScheme( scenario );
-	}
-	public static RoadPricingSchemeImpl addOrGetMutableRoadPricingScheme( Scenario scenario ) {
-		return (RoadPricingSchemeImpl) addOrGetRoadPricingScheme( scenario );
-	}
-
-	/**
-	 * Creates a new RoadPricingSchemeImpl.
-	 * KMT Jun'25: This is a bit hacky, but I need a way to create an empty RoadPricingSchemeImpl and does not want to make it public.
-	 * Reason: I want to use a RoadPricingSchemeUsingTollFactor, but all many other methods here return a RoadPricingSchemeImpl.
-	 * <p></p>
-	 * @deprecated: Since this is a hack, please do not use use this method in new code. We will need to find a better way to directly add
-	 * @return an empty RoadPricingSchemeImpl.
-	 */
-	public static RoadPricingSchemeImpl createRoadPricingSchemeImpl(){
-		return new RoadPricingSchemeImpl();
-	}
-
-	/**
-	 * @deprecated -- please inline.  Reason: make syntax more consistent.
-	 */
-	public static RoadPricingScheme getScheme(Scenario sc){
-		return getRoadPricingScheme( sc );
 	}
 
 	/**
 	 * This method will fail if it is not there.
 	 */
-	public static RoadPricingScheme getRoadPricingScheme( Scenario sc ) {
-		if ( sc.getScenarioElement( RoadPricingScheme.ELEMENT_NAME ) == null ) {
-			throw new RuntimeException( "\n\ncannot retreive RoadPricingScheme from scenario; typical ways to resolve" +
-								    "that are to call RoadPricingUtils.loadRoadPricingScheme... " +
-								    " or RoadPricingUtils.addOrGetRoadPricingScheme... " +
-								    "or RoadPricingUtils.addRoadPricingScheme... early enough.");
-
+	public static RoadPricingSchemes getRoadPricingSchemes( Scenario sc ) {
+		if ( sc.getScenarioElement( RoadPricingSchemes.ELEMENT_NAME ) == null ) {
+			throw new RuntimeException( "\n\ncannot retrieve RoadPricingSchemes from scenario; typical ways to resolve" +
+				"that are to call RoadPricingUtils.loadRoadPricingSchemes... " +
+				" or RoadPricingUtils.addOrGetRoadPricingSchemes... " +
+				"or RoadPricingUtils.addRoadPricingSchemes... early enough.");
 		}
-		return (RoadPricingScheme) sc.getScenarioElement( RoadPricingScheme.ELEMENT_NAME );
+		return (RoadPricingSchemes) sc.getScenarioElement(RoadPricingSchemes.ELEMENT_NAME);
 	}
 
-	public static RoadPricingScheme addOrGetRoadPricingScheme( Scenario sc ) {
-		Object o = sc.getScenarioElement(RoadPricingScheme.ELEMENT_NAME);
-		if (o == null) {
-			sc.addScenarioElement(RoadPricingScheme.ELEMENT_NAME, new RoadPricingSchemeImpl());
+	/** @return the road pricing schemes of the scenario. If there are none, empty ones are added to the scenario first. */
+	public static RoadPricingSchemes addOrGetRoadPricingSchemes(Scenario scenario) {
+		if (scenario.getScenarioElement(RoadPricingScheme.ELEMENT_NAME) != null) {
+			throw new IllegalStateException("The scenario element \"" + RoadPricingScheme.ELEMENT_NAME + "\" is not supported anymore and would be ignored."
+				+ " Please use RoadPricingUtils.addOrGetRoadPricingSchemes(scenario).addTollScheme(scheme) to add a scheme to the scenario.");
 		}
-		return (RoadPricingScheme) sc.getScenarioElement(RoadPricingScheme.ELEMENT_NAME);
+		RoadPricingSchemes schemes = (RoadPricingSchemes) scenario.getScenarioElement(RoadPricingSchemes.ELEMENT_NAME);
+		if (schemes == null) {
+			schemes = new RoadPricingSchemes();
+			scenario.addScenarioElement(RoadPricingSchemes.ELEMENT_NAME, schemes);
+		}
+		return schemes;
 	}
 
-	public static void addRoadPricingScheme( Scenario scenario, RoadPricingScheme roadPricingScheme ) {
-		scenario.addScenarioElement(RoadPricingScheme.ELEMENT_NAME, roadPricingScheme);
+	public static void addRoadPricingSchemes(Scenario scenario, RoadPricingSchemes roadPricingSchemes) {
+		scenario.addScenarioElement(RoadPricingSchemes.ELEMENT_NAME, roadPricingSchemes);
 	}
 
-	public static void setType(RoadPricingSchemeImpl scheme, String type) {
-		scheme.setType(type);
-	}
-
-	public static void setName(RoadPricingSchemeImpl scheme, String name){
-		scheme.setName(name);
-	}
-
-	public static void setDescription(RoadPricingSchemeImpl scheme, String description){
-		scheme.setDescription(description);
-	}
-
-	public static Cost createAndAddGeneralCost(RoadPricingSchemeImpl scheme, final double startTime, final double endTime, final double amount){
-		return scheme.createAndAddCost(startTime, endTime, amount);
-	}
-
-	public static void addLink(RoadPricingSchemeImpl scheme, Id<Link> linkId){
-		scheme.addLink(linkId);
-	}
-
-	public static void addLinkSpecificCost(RoadPricingSchemeImpl scheme, Id<Link> linkId, double startTime, double endTime, double amount){
-		scheme.addLinkCost(linkId, startTime, endTime, amount);
+	public static boolean hasRoadPricingSchemes(Scenario scenario) {
+		RoadPricingSchemes schemes = (RoadPricingSchemes) scenario.getScenarioElement(RoadPricingSchemes.ELEMENT_NAME);
+		if (schemes == null) {
+			return false;
+		}
+		return !schemes.getTollSchemes().isEmpty();
 	}
 
 	/**
-	 * @deprecated -- please inline.  Reason: Make syntax more consistent across contribs.
+	 * To be used by code that only supports a single scheme.
+	 *
+	 * @return the only toll scheme of the {@link RoadPricingSchemes}
+	 * @throws IllegalStateException if the scenario contains no toll scheme, or more than one
 	 */
-	public static RoadPricingSchemeImpl loadRoadPricingScheme( Scenario sc ){
-		return loadRoadPricingSchemeAccordingToRoadPricingConfig( sc );
+	@Deprecated(since = "2026.12")
+	public static RoadPricingScheme getRoadPricingScheme(Scenario sc) {
+		RoadPricingSchemes schemes = addOrGetRoadPricingSchemes(sc);
+		if (schemes.getTollSchemes().isEmpty()) {
+			throw new IllegalStateException("The scenario does not contain a road pricing scheme. Typical ways to resolve this are to call"
+				+ " RoadPricingUtils.loadRoadPricingSchemesAccordingToRoadPricingConfig or to add toll schemes to"
+				+ " RoadPricingUtils.addOrGetRoadPricingSchemes early enough.");
+		}
+		return getSingleTollScheme(schemes);
 	}
-	public static RoadPricingSchemeImpl loadRoadPricingSchemeAccordingToRoadPricingConfig( Scenario sc ){
-		RoadPricingSchemeImpl scheme = (RoadPricingSchemeImpl) addOrGetRoadPricingScheme( sc );
-		RoadPricingConfigGroup rpConfig = ConfigUtils.addOrGetModule( sc.getConfig(), RoadPricingConfigGroup.class );
-		;
-		new RoadPricingReaderXMLv1( scheme ).readFile( rpConfig.getTollLinksFile() );
-		return scheme;
+
+	/**
+	 * @return the only toll scheme of the {@link RoadPricingSchemes}, or empty if there is none
+	 * @throws IllegalStateException if the scenario contains more than one toll scheme
+	 * @deprecated since 2026.12, a scenario can contain multiple toll schemes. Use {@link #addOrGetRoadPricingSchemes(Scenario)}
+	 * 	and {@link RoadPricingSchemes#getTollSchemes()} instead.
+	 */
+	@Deprecated(since = "2026.12")
+	public static Optional<RoadPricingScheme> findRoadPricingScheme(Scenario sc) {
+		return addOrGetRoadPricingSchemes(sc).getTollSchemes().isEmpty() ? Optional.empty() : Optional.of(getRoadPricingScheme(sc));
 	}
+
+	/**
+	 * Adds the scheme to the {@link RoadPricingSchemes} of the scenario, in addition to the toll schemes that are already there.
+	 * Only a toll scheme with the same name is replaced.
+	 *
+	 * @deprecated since 2026.12, use {@link #addOrGetRoadPricingSchemes(Scenario)} and
+	 * 	{@link RoadPricingSchemes#addTollScheme(RoadPricingScheme)} instead.
+	 */
+	@Deprecated(since = "2026.12")
+	public static void addRoadPricingScheme(Scenario scenario, RoadPricingScheme roadPricingScheme) {
+		addOrGetRoadPricingSchemes(scenario).addTollScheme(roadPricingScheme);
+	}
+
+	/** @return the only toll scheme, to be used where only the default costs of a single scheme are supported. */
+	static TollScheme getSingleTollScheme(RoadPricingSchemes schemes) {
+		Map<String, TollScheme> tollSchemes = schemes.getTollSchemes();
+		if (tollSchemes.size() != 1) {
+			throw new IllegalStateException("Exactly one toll scheme is required here, but there are " + tollSchemes.size() + ": "
+				+ tollSchemes.keySet() + ". Only the RoadPricingModule supports multiple toll schemes.");
+		}
+		TollScheme tollScheme = tollSchemes.values().iterator().next();
+		if (tollScheme.hasVehicleTypeCosts()) {
+			log.warn("The toll scheme \"{}\" has costs for specific vehicle types, but only the default costs are considered here.", tollScheme.getId());
+		}
+		return tollScheme;
+	}
+
+	/** Reads the file specified in the {@link RoadPricingConfigGroup} and adds its contents to the schemes of the scenario. */
+	public static RoadPricingSchemes loadRoadPricingSchemesAccordingToRoadPricingConfig(Scenario scenario) {
+		RoadPricingSchemes schemes = addOrGetRoadPricingSchemes(scenario);
+		RoadPricingConfigGroup rpConfig = ConfigUtils.addOrGetModule(scenario.getConfig(), RoadPricingConfigGroup.class);
+		new MatsimRoadPricingReader(schemes).readFile(rpConfig.getTollLinksFile());
+		return schemes;
+	}
+
+	public static RoadPricingSchemes.Cost getLinkCostInfo(RoadPricingSchemes schemes, Id<Link> linkId, double time, Id<Person> personId, Id<Vehicle> vehicleId) {
+		for (RoadPricingScheme scheme : schemes.getTollSchemes().values()) {
+			RoadPricingSchemes.Cost cost = scheme.getLinkCostInfo(linkId, time, personId, vehicleId);
+			if (cost != null) {
+				return cost;
+			}
+		}
+		return null;
+	}
+
 }

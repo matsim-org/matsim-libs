@@ -37,7 +37,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes;
 import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.network.TimeDependentNetwork;
 import org.matsim.core.router.SingleModeNetworksCache;
@@ -257,7 +257,7 @@ public class NetworkBasedTransportCosts implements VRPTransportCosts {
 				org.matsim.vehicles.Vehicle vehicle) {
 			double costs = baseTransportDisutility.getLinkTravelDisutility(link, time, person, vehicle);
 
-			RoadPricingSchemeImpl.Cost costInfo;
+			RoadPricingSchemes.Cost costInfo;
 			if (person == null) {
 				costInfo = roadPricingScheme.getLinkCostInfo( link.getId(), time, null, vehicle.getId() );
 			} else {
