@@ -111,7 +111,7 @@ public final class NetworkRoutingModule implements RoutingModule {
 		if (toLink != fromLink) { // (a "true" route)
 			Vehicle vehicle = scenario.getVehicles().getVehicles().get(vehicleId);
 
-			Path path = this.routeAlgo.calcLeastCostPath(fromLink, toLink, departureTime, person, null);
+			Path path = this.routeAlgo.calcLeastCostPath(fromLink, toLink, departureTime, person, vehicle);
 			if (path == null)
 				throw new RuntimeException("No route found from link " + fromLink.getId() + " to link " + toLink.getId() + " by mode " + this.mode + ".");
 			NetworkRoute route = this.populationFactory.getRouteFactories().createRoute(NetworkRoute.class, fromLink.getId(), toLink.getId());

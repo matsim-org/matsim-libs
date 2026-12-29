@@ -182,7 +182,7 @@
  *   <li>The file format <code>roadpricing_v1.dtd</code> only supports a single toll scheme. Use <code>roadpricing_v2.dtd</code>
  *   for multiple toll schemes and for costs per vehicle type.</li>
  *   <li>If there are multiple area tolls, the strategy <code>ReRouteAreaToll</code> does not find the option to pay only some of them.</li>
- *   <li>Negative tolls and the routing algorithm <code>CHRouter</code> are not supported.</li>
+ *   <li>Negative tolls, the routing algorithm <code>CHRouter</code> and link-to-link routing are not supported.</li>
  * </ul>
  *
  * @author mrieser

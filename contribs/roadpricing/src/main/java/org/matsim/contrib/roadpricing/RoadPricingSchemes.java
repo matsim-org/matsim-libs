@@ -88,7 +88,8 @@ public final class RoadPricingSchemes implements Attributable {
 	/** @return the given id, extended by a number if there is already a cost scheme with this id */
 	String getUnusedCostSchemeId(String id) {
 		String unusedId = id;
-		for (int i = 2; this.costSchemes.containsKey(unusedId); i++) {
+		// starting at 2 would be slow for many cost schemes
+		for (int i = this.costSchemes.size() + 1; this.costSchemes.containsKey(unusedId); i++) {
 			unusedId = id + "-" + i;
 		}
 		return unusedId;

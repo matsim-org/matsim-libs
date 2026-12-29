@@ -75,7 +75,7 @@ public final class RoadPricingTravelDisutilityFactory implements TravelDisutilit
 	 *
 	 * @param delegate creates the travel disutility the tolls are added to
 	 * @param avoidAreaTolls whether areas with a toll should be avoided. If <code>false</code>, the area tolls are not considered at all.
-	 * @throws IllegalArgumentException if the routing algorithm is not supported
+	 * @throws IllegalArgumentException if the routing algorithm or link-to-link routing is not supported
 	 */
 	RoadPricingTravelDisutilityFactory(TravelDisutilityFactory delegate, TollCosts tollCosts, Config config, boolean avoidAreaTolls) {
 		this(delegate, tollCosts, config.scoring().getMarginalUtilityOfMoney(), avoidAreaTolls);
@@ -99,6 +99,10 @@ public final class RoadPricingTravelDisutilityFactory implements TravelDisutilit
 		if (config.controller().getRoutingAlgorithmType() == RoutingAlgorithmType.CHRouter) {
 			throw new IllegalArgumentException("The routing algorithm " + RoutingAlgorithmType.CHRouter
 				+ " only considers travel times and would ignore all tolls. Please use another one, e.g. " + RoutingAlgorithmType.SpeedyALT + ".");
+		}
+		if (config.controller().isLinkToLinkRoutingEnabled()) {
+			throw new IllegalArgumentException("Link-to-link routing uses an inverted network with different link ids, so the tolls cannot be assigned to the links."
+				+ " Please disable it (enableLinkToLinkRouting) to use road pricing.");
 		}
 	}
 

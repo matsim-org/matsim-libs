@@ -254,6 +254,15 @@ public class RoadPricingTravelDisutilityFactoryTest {
 		assertThrows(IllegalArgumentException.class, this::createDisutility);
 	}
 
+	/** The inverted network has its own link ids, so the tolls would be ignored or used for the wrong links. */
+	@Test
+	void linkToLinkRoutingIsNotSupported() {
+		this.schemes = new RoadPricingSchemes();
+		createDisutility();
+		this.config.controller().setLinkToLinkRoutingEnabled(true);
+		assertThrows(IllegalArgumentException.class, this::createDisutility);
+	}
+
 	private TravelDisutility createDisutility() {
 		return new RoadPricingTravelDisutilityFactory(this.secondsFactory, new SchemeTollCosts(this.schemes), this.config, true).createTravelDisutility(this.travelTime);
 	}
