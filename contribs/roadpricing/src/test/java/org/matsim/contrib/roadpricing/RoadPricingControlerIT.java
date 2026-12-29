@@ -67,8 +67,6 @@ public class RoadPricingControlerIT {
 		ConfigUtils.addOrGetModule(config, RoadPricingConfigGroup.GROUP_NAME, RoadPricingConfigGroup.class).setTollLinksFile( "distanceToll.xml" ) ;
 		config.controller().setOutputDirectory(utils.getOutputDirectory() + "/tollcase/");
 		Controler controler2 = new Controler(config);
-		/* FIXME Check if the following is correct, jwj '19. What's the difference? */
-//		controler2.setModules(new RoadPricingModuleDefaults());
 		controler2.addOverridingModule( new RoadPricingModule() );
 		controler2.getConfig().controller().setCreateGraphs(false);
 		controler2.getConfig().controller().setDumpDataAtEnd(false);

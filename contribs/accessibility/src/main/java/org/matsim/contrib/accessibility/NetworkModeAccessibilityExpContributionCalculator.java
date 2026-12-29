@@ -10,7 +10,7 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.accessibility.utils.*;
-import org.matsim.contrib.roadpricing.RoadPricingScheme;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.NetworkConfigGroup;
 import org.matsim.core.config.groups.ScoringConfigGroup;
@@ -85,11 +85,10 @@ final class NetworkModeAccessibilityExpContributionCalculator implements Accessi
 		this.includeDailyMonetaryConstant = acg.isIncludeDailyMonetaryConstant();
 		this.defaultModeParams = ModeUtilityParams.fromConfig(scoringConfigGroup, mode, includeDailyMonetaryConstant);
 
-		RoadPricingScheme scheme = (RoadPricingScheme) scenario.getScenarioElement( RoadPricingScheme.ELEMENT_NAME );
 		if (personBased) {
 			// The route is the least-cost route of the default travel disutility. Its travel time, distance and toll are then valued
 			// with the person's scoring parameters (e.g. an income-dependent marginal utility of money).
-			this.lcptExtended = new LeastCostPathTreeExtended(travelTime, travelDisutility, scheme);
+			this.lcptExtended = new LeastCostPathTreeExtended(travelTime, travelDisutility, RoadPricingUtils.getTollCosts(scenario));
 			this.lcpt = this.lcptExtended;
 		} else {
 			this.lcpt = new LeastCostPathTree(travelTime, travelDisutility);

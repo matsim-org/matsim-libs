@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!ELEMENT roadpricing    (attributes?,description?,costScheme*,tollScheme*)>
+
+<!ELEMENT description    (#PCDATA)>
+
+<!ELEMENT costScheme     (attributes?,cost*)>
+<!ATTLIST costScheme
+          id             CDATA #REQUIRED>
+
+<!ELEMENT cost           EMPTY>
+<!ATTLIST cost
+          startTime      CDATA #IMPLIED
+          endTime        CDATA #IMPLIED
+          amount         CDATA #REQUIRED>
+
+<!ELEMENT tollScheme     (attributes?,linkGroup+)>
+<!ATTLIST tollScheme
+          id             CDATA #REQUIRED
+          type           CDATA #REQUIRED>
+
+<!ELEMENT linkGroup      (costs,links)>
+
+<!ELEMENT costs          (costRef*)>
+<!ELEMENT costRef        EMPTY>
+<!ATTLIST costRef
+          vehType        CDATA #IMPLIED
+          costScheme     CDATA #REQUIRED
+          factor         CDATA "1.0">
+
+<!ELEMENT links          (link*)>
+
+<!ELEMENT link           EMPTY>
+<!ATTLIST link
+          id             CDATA #REQUIRED>
+
+<!ELEMENT attributes     (attribute*)>
+
+<!ELEMENT attribute      (#PCDATA)>
+<!ATTLIST attribute
+          name           CDATA #REQUIRED
+          class          CDATA #REQUIRED>
+
+<!--
+Currently, only the following road-pricing types are supported in code:
+- distance
+- area
+- link
+
+The interpretation of the cost.amount differs from type to type:
+- distance: amount = [monetary unit] / [link length unit]
+- area:     amount = [monetary unit] / [day traveling in the area]
+- link:     amount = [monetary unit] / [traveling across a tolled link]
+
+A tollScheme consists of one or more linkGroups. Each linkGroup assigns costs
+to a list of links, which allows different links of the same tollScheme to have
+different costs. A link must not be part of more than one linkGroup within the
+same tollScheme.
+
+The links of all linkGroups together are always the complete list of all tolled
+links of a tollScheme. In the case of the area toll, these links build the area
+which is tolled. As it makes no sense to have different costs for the same area,
+an area toll should only contain one linkGroup.
+
+If a costRef does not specify a vehType, it acts as default/fall-back for
+any vehicle type.
+
+The cost.amount of the referenced costScheme is multiplied with costRef.factor.
+This allows to re-use a costScheme with a different price level, e.g. for other
+vehicle types or other links. A factor of 0 means that no toll has to be paid.
+-->

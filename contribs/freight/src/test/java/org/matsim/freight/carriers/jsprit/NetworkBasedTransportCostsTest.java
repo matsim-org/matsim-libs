@@ -174,15 +174,7 @@ public class NetworkBasedTransportCostsTest {
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(utils.getClassInputDirectory() + "network.xml");
 
 		//Create Rp Scheme from code.
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		/* Configure roadpricing scheme. */
-		RoadPricingUtils.setName(scheme, "DemoToll4Test");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Tolling scheme for test.");
-
-		/* Add general link based toll for one link */
-		RoadPricingUtils.addLink(scheme, Id.createLinkId("21"));
-		RoadPricingUtils.createAndAddGeneralCost(scheme, Time.parseTime("00:00:00"), Time.parseTime("72:00:00"), 99.99);
+		RoadPricingScheme scheme = createLinkToll("DemoToll4Test");
 
 		NetworkBasedTransportCosts.Builder builder = NetworkBasedTransportCosts.Builder.newInstance(scenario.getNetwork());
 		builder.addVehicleTypeSpecificCosts(TYPE_1, 10.0, 0.0, 2.0);
@@ -212,15 +204,7 @@ public class NetworkBasedTransportCostsTest {
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(utils.getClassInputDirectory() + "network.xml");
 
 		//*** Begin: Create RoadPricing Scheme from code.
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		/* Configure roadpricing scheme. */
-		RoadPricingUtils.setName(scheme, "DemoToll4Test");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Tolling scheme for test.");
-
-		/* Add general link based toll for one link */
-		RoadPricingUtils.addLink(scheme, Id.createLinkId("21"));
-		RoadPricingUtils.createAndAddGeneralCost(scheme, Time.parseTime("00:00:00"), Time.parseTime("72:00:00"), 99.99);
+		RoadPricingScheme scheme = createLinkToll("DemoToll4Test");
 
 		//Use toll factor to only toll vehicles of type1.
 		TollFactor tollFactor = (personId, vehicleId, linkId, time) -> {
@@ -290,15 +274,7 @@ public class NetworkBasedTransportCostsTest {
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(utils.getClassInputDirectory() + "network.xml");
 
 		//Create Rp Scheme from code.
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme(scenario );
-		/* Configure roadpricing scheme. */
-		RoadPricingUtils.setName(scheme, "DemoToll4TestType1");
-		RoadPricingUtils.setType(scheme, RoadPricingScheme.TOLL_TYPE_LINK);
-		RoadPricingUtils.setDescription(scheme, "Tolling scheme for test.");
-
-		/* Add general link based toll for one link */
-		RoadPricingUtils.addLink(scheme, Id.createLinkId("21"));
-		RoadPricingUtils.createAndAddGeneralCost(scheme, Time.parseTime("00:00:00"), Time.parseTime("72:00:00"), 99.99);
+		RoadPricingScheme scheme = createLinkToll("DemoToll4TestType1");
 
 		//Use a factor to take into account the different types. type2 gehts tolled with 50% of the toll of type1
 		TollFactor tollFactor = (personId, vehicleId, linkId, time) -> {
@@ -330,6 +306,34 @@ public class NetworkBasedTransportCostsTest {
 		Assertions.assertEquals(40049.995, c.getTransportCost(Location.newInstance("20"), Location.newInstance("21"), 0.0, mock(Driver.class), vehicle2), 0.01);
 		Assertions.assertEquals(20000.0, c.getDistance(Location.newInstance("6"), Location.newInstance("21"), 0.0, vehicle2), 0.01);
 
+	}
+
+	/** Checks that all toll schemes are considered, including their type and the costs per vehicle type. */
+	@Test
+	void considersAllTollSchemesOfScenario() {
+		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		new MatsimNetworkReader(scenario.getNetwork()).readFile(utils.getClassInputDirectory() + "network.xml");
+		double tolledLength = scenario.getNetwork().getLinks().get(Id.createLinkId("21")).getLength();
+
+		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes(scenario);
+		RoadPricingSchemes.CostScheme costScheme = schemes.createAndAddCostScheme("costs");
+		costScheme.createAndAddCost(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, 1.0);
+		RoadPricingSchemes.LinkGroup distance = schemes.createAndAddTollScheme("distance", RoadPricingScheme.TOLL_TYPE_DISTANCE).createAndAddLinkGroup();
+		distance.addLink(Id.createLinkId("21"));
+		distance.addCostRef(null, costScheme, 0.01);
+		RoadPricingSchemes.LinkGroup bridge = schemes.createAndAddTollScheme("bridge", RoadPricingScheme.TOLL_TYPE_LINK).createAndAddLinkGroup();
+		bridge.addLink(Id.createLinkId("21"));
+		bridge.addCostRef(Id.createVehicleTypeId(TYPE_2), costScheme, 7.0);
+
+		NetworkBasedTransportCosts.Builder builder = NetworkBasedTransportCosts.Builder.newInstance(scenario.getNetwork());
+		builder.addVehicleTypeSpecificCosts(TYPE_1, 10.0, 0.0, 2.0);
+		builder.addVehicleTypeSpecificCosts(TYPE_2, 20.0, 0.0, 4.0);
+		NetworkBasedTransportCosts c = builder.setTollCosts(RoadPricingUtils.getTollCosts(scenario)).build();
+
+		Location from = Location.newInstance("20");
+		Location to = Location.newInstance("21");
+		Assertions.assertEquals(20000.0 + 0.01 * tolledLength, c.getTransportCost(from, to, 0.0, mock(Driver.class), mockVehicle("vehicle1", TYPE_1)), 1e-6);
+		Assertions.assertEquals(40000.0 + 0.01 * tolledLength + 7.0, c.getTransportCost(from, to, 0.0, mock(Driver.class), mockVehicle("vehicle2", TYPE_2)), 1e-6);
 	}
 
 	/** Checks that registered MATSim vehicle types require a nonblank network mode before routing. */
@@ -564,5 +568,17 @@ public class NetworkBasedTransportCostsTest {
 		// Cars can continue east along the bottom row; trucks must take the northern detour.
 		network.getLinks().get(Id.createLinkId(CAR_ONLY_LINK)).setAllowedModes(Set.of(TransportMode.car));
 		return network;
+	}
+
+	/** Creates a toll of 99.99 for link 21. */
+	private static RoadPricingScheme createLinkToll(String name) {
+		RoadPricingSchemes schemes = new RoadPricingSchemes();
+		RoadPricingSchemes.CostScheme costScheme = schemes.createAndAddCostScheme(name);
+		costScheme.createAndAddCost(Time.parseTime("00:00:00"), Time.parseTime("72:00:00"), 99.99);
+		RoadPricingSchemes.TollScheme tollScheme = schemes.createAndAddTollScheme(name, RoadPricingScheme.TOLL_TYPE_LINK);
+		RoadPricingSchemes.LinkGroup linkGroup = tollScheme.createAndAddLinkGroup();
+		linkGroup.addCostRef(null, costScheme, 1.0);
+		linkGroup.addLink(Id.createLinkId("21"));
+		return tollScheme;
 	}
 }

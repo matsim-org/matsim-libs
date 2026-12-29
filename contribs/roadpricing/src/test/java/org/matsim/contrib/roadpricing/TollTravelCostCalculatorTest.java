@@ -40,10 +40,11 @@ import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.api.core.v01.population.PopulationFactory;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.CostScheme;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes.TollScheme;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
-import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.core.config.groups.RoutingConfigGroup;
 import org.matsim.core.controler.ControlerDefaults;
 import org.matsim.core.population.algorithms.PersonAlgorithm;
@@ -86,14 +87,11 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.createNetwork2((MutableScenario)scenario);
 		Network net = scenario.getNetwork() ;
 
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme( ScenarioUtils.createScenario( ConfigUtils.createConfig() ) );
-		scheme.setType(RoadPricingScheme.TOLL_TYPE_DISTANCE);
 		final Id<Link> link5Id = Id.create("5", Link.class);
-		scheme.addLink(link5Id);
 		final Id<Link> link11Id = Id.create("11", Link.class);
-		scheme.addLink(link11Id);
-		scheme.createAndAddCost(0, 10*3600, 0.0007);
-
+		TollScheme scheme = RoadPricingTestUtils.createTollScheme(RoadPricingScheme.TOLL_TYPE_DISTANCE, "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(scheme);
+		costs.createAndAddCost(0, 10*3600, 0.0007);
 
 		TravelTime timeCalculator = new FreespeedTravelTimeAndDisutility(config.scoring());
 
@@ -101,7 +99,7 @@ public class TollTravelCostCalculatorTest {
         final TravelDisutilityFactory defaultDisutilityFactory = ControlerDefaults.createDefaultTravelDisutilityFactory(scenario);
 
 		RoadPricingTravelDisutilityFactory travelDisutilityFactory = new RoadPricingTravelDisutilityFactory(
-				defaultDisutilityFactory, scheme, margUtlOfMoney );
+				defaultDisutilityFactory, RoadPricingUtils.asTollCosts(scheme), margUtlOfMoney );
 //        travelDisutilityFactory.setSigma( 0. ) ;
 		TravelDisutility travelDisutility = travelDisutilityFactory.createTravelDisutility(timeCalculator ) ;
 
@@ -137,21 +135,19 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.createNetwork2(scenario);
 		Network network = scenario.getNetwork();
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(ScenarioUtils.createScenario( config ) );
-		toll.setType(RoadPricingScheme.TOLL_TYPE_DISTANCE);
-		toll.addLink(Id.create("5", Link.class));
-		toll.addLink(Id.create("11", Link.class));
+		TollScheme toll = RoadPricingTestUtils.createTollScheme(RoadPricingScheme.TOLL_TYPE_DISTANCE, "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();
-		TravelTime timeCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
+		FreespeedTravelTimeAndDisutility timeCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
 		// yy note: this returns a combined TravelTime and TravelDisutility object.  The TravelDisutility object is used in the next three lines to be wrapped,
 		// and then never again.  Would be nice to be able to get them separately ...  kai, oct'13
 
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll((TravelDisutility)timeCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory aStarLandmarksFactory = new AStarLandmarksFactory(2, 16);
 
-		PreProcessLandmarks commonRouterData = new PreProcessLandmarks((TravelDisutility)timeCalc);
+		PreProcessLandmarks commonRouterData = new PreProcessLandmarks(timeCalc);
 		commonRouterData.run(network);
 
 		int carLegIndex = 1 ;
@@ -177,7 +173,7 @@ public class TollTravelCostCalculatorTest {
 				costCalc );
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
 
-		Cost morningCost = toll.createAndAddCost(6*3600, 10*3600, 0.0006); // 0.0006 * link_length(100m) = 0.06, which is slightly below the threshold of 0.0666
+		Cost morningCost = costs.createAndAddCost(6*3600, 10*3600, 0.0006); // 0.0006 * link_length(100m) = 0.06, which is slightly below the threshold of 0.0666
 		// 2nd case: with a low toll, agent still chooses shortest path
 		clearRoutes(population);
 		routePopulation(
@@ -196,8 +192,8 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
 
 		// 3rd case: with a higher toll, agent decides to drive around tolled link
-		toll.removeCost(morningCost);
-		toll.createAndAddCost(6*3600, 10*3600, 0.0007); // new morning toll, this should be slightly over the threshold
+		costs.removeCost(morningCost);
+		costs.createAndAddCost(6*3600, 10*3600, 0.0007); // new morning toll, this should be slightly over the threshold
 		clearRoutes(population);
 		routePopulation(
 				scenario,
@@ -223,10 +219,8 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.createNetwork2(scenario);
 		Network network = scenario.getNetwork();
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(ScenarioUtils.createScenario( config ) );
-		toll.setType(RoadPricingScheme.TOLL_TYPE_LINK);
-		toll.addLink(Id.create("5", Link.class));
-		toll.addLink(Id.create("11", Link.class));
+		TollScheme toll = RoadPricingTestUtils.createTollScheme(RoadPricingScheme.TOLL_TYPE_LINK, "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();
 
@@ -243,7 +237,7 @@ public class TollTravelCostCalculatorTest {
 		}
 
 		FreespeedTravelTimeAndDisutility timeCostCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory routerFactory = new AStarLandmarksFactory(2, 16);
 
@@ -284,7 +278,7 @@ public class TollTravelCostCalculatorTest {
 		}
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (planElements2.get(carLegIndex))).getRoute());
 
-		Cost morningCost = toll.createAndAddCost(6*3600, 10*3600, 0.06); // 0.06, which is slightly below the threshold of 0.0666
+		Cost morningCost = costs.createAndAddCost(6*3600, 10*3600, 0.06); // 0.06, which is slightly below the threshold of 0.0666
 		// 2nd case: with a low toll, agent still chooses shortest path
 		clearRoutes(population);
 		routePopulation(
@@ -305,8 +299,8 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
 
 		// 3rd case: with a higher toll, agent decides to drive around tolled link
-		toll.removeCost(morningCost);
-		toll.createAndAddCost(6*3600, 10*3600, 0.07); // new morning toll, this should be slightly over the threshold
+		costs.removeCost(morningCost);
+		costs.createAndAddCost(6*3600, 10*3600, 0.07); // new morning toll, this should be slightly over the threshold
 		clearRoutes(population);
 		routePopulation(
 				scenario,
@@ -331,11 +325,8 @@ public class TollTravelCostCalculatorTest {
 		MutableScenario scenario = (MutableScenario) ScenarioUtils.createScenario(config);
 		RoadPricingTestUtils.createNetwork2(scenario);
 		// a basic toll where only the morning hours are tolled
-		RoadPricingSchemeImpl toll = RoadPricingUtils.addOrGetMutableRoadPricingScheme(ScenarioUtils.createScenario( config ) );
-//		toll.setType(RoadPricingScheme.TOLL_TYPE_CORDON);
-		toll.setType(RoadPricingScheme.TOLL_TYPE_LINK);
-		toll.addLink(Id.create("5", Link.class));
-		toll.addLink(Id.create("11", Link.class));
+		TollScheme toll = RoadPricingTestUtils.createTollScheme(RoadPricingScheme.TOLL_TYPE_LINK, "5", "11");
+		CostScheme costs = RoadPricingTestUtils.getCosts(toll);
 		RoadPricingTestUtils.createPopulation2(scenario);
 		Population population = scenario.getPopulation();
 
@@ -352,7 +343,7 @@ public class TollTravelCostCalculatorTest {
 		}
 
 		FreespeedTravelTimeAndDisutility timeCostCalc = new FreespeedTravelTimeAndDisutility(config.scoring());
-		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, toll, config); // we use freespeedTravelCosts as base costs
+		TravelDisutility costCalc = new TravelDisutilityIncludingToll(timeCostCalc, RoadPricingUtils.asTollCosts(toll), config); // we use freespeedTravelCosts as base costs
 
 		AStarLandmarksFactory routerFactory = new AStarLandmarksFactory(2, 16);
 
@@ -379,7 +370,7 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
 
 		// 2nd case: with a low toll, agent still chooses shortest path and pay the toll
-		Cost morningCost = toll.createAndAddCost(6*3600, 10*3600, 0.06);
+		Cost morningCost = costs.createAndAddCost(6*3600, 10*3600, 0.06);
 		clearRoutes(population);
 		routePopulation(
 				scenario,
@@ -387,7 +378,7 @@ public class TollTravelCostCalculatorTest {
 				timeCostCalc,
 				costCalc );
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
-		toll.removeCost(morningCost);
+		costs.removeCost(morningCost);
 		// also test it with A*-Landmarks
 		clearRoutes(population);
 		routePopulation(
@@ -398,7 +389,7 @@ public class TollTravelCostCalculatorTest {
 		RoadPricingTestUtils.compareRoutes("2 5 6", (NetworkRoute) ((Leg) (person1.getPlans().get(0).getPlanElements().get(carLegIndex))).getRoute());
 
 		// 3rd case: with a higher toll, agent decides to drive around tolled link
-		toll.createAndAddCost(6*3600, 10*3600, 0.067);
+		costs.createAndAddCost(6*3600, 10*3600, 0.067);
 		clearRoutes(population);
 		routePopulation(
 				scenario,

@@ -54,7 +54,6 @@ public class ModuleTest {
 	void testControlerWithRoadPricingWorks() {
 		Config config = utils.loadConfig(utils.getClassInputDirectory() + "/config.xml");
 		Controler controler = new Controler(config);
-//        controler.setModules(new RoadPricingModuleDefaults());
 		controler.addOverridingModule(new RoadPricingModule());
 		controler.run();
 	}
@@ -65,7 +64,6 @@ public class ModuleTest {
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		Controler controler = new Controler(scenario);
 		controler.addOverridingModule(new RoadPricingModule());
-//        controler.setModules(new RoadPricingModuleDefaults());
 		controler.run();
 	}
 
@@ -77,13 +75,11 @@ public class ModuleTest {
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 
 		Controler controler1 = new Controler(scenario);
-//        controler1.setModules(new RoadPricingModuleDefaults());
 		controler1.addOverridingModule(new RoadPricingModule());
 		controler1.run();
 		config.controller().setOutputDirectory(utils.getOutputDirectory() + "/2");
 		Controler controler2 = new Controler(scenario);
 		controler2.addOverridingModule(new RoadPricingModule());
-//        controler2.setModules(new RoadPricingModuleDefaults());
 		controler2.run();
 	}
 

@@ -13,7 +13,6 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
-import org.matsim.contrib.roadpricing.RoadPricingScheme;
 import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.freight.carriers.Carrier;
 import org.matsim.freight.carriers.CarrierPlan;
@@ -45,7 +44,7 @@ public class CarrierSchedulerUtils {
 
 	/**
 	 * Creates a {@link VehicleRoutingProblem} from a carrier and a network and solves it with Jsprit.
-	 * If a {@link RoadPricingScheme} is present in the scenario, the tolls are considered in the routing costs.
+	 * The tolls of the scenario are considered in the routing costs, see {@link RoadPricingUtils#getTollCosts(Scenario)}.
 	 * <p>
 	 * This looks for me (KMT) similar to what is done in {@link org.matsim.freight.carriers.CarriersUtils#runJsprit(Scenario)}.
 	 * So, maybe this can be more simplified. (Most probably, the runJsprit method need this rpscheme - handling as well)
@@ -62,23 +61,10 @@ public class CarrierSchedulerUtils {
 		// con: interdependencies, if something changes in the network (load), the object is not up-to-date & it is not clear, if the object is thread safe
 		// Decision for the time being: rebuild it for each carrier to have a clear state KMT/KN Aug'24
 
-		NetworkBasedTransportCosts netbasedTransportCosts;
 		Network network = scenario.getNetwork();
-		RoadPricingScheme roadPricingScheme = null;
-		try {
-			roadPricingScheme = RoadPricingUtils.getRoadPricingScheme(scenario);
-		} catch (Exception e) {
-			log.info("Was not able getting RoadPricingScheme. Tolls cannot be considered.", e);
-		}
-		if (roadPricingScheme != null) {
-			netbasedTransportCosts = NetworkBasedTransportCosts.Builder.newInstance(network, ResourceImplementationUtils.getVehicleTypeCollection(carrier))
-				.setRoadPricingScheme(roadPricingScheme)
-				.build();
-		} else {
-			log.debug("RoadPricingScheme is null. Tolls cannot be considered.");
-			netbasedTransportCosts = NetworkBasedTransportCosts.Builder.newInstance(network, ResourceImplementationUtils.getVehicleTypeCollection(carrier))
-				.build();
-		}
+		NetworkBasedTransportCosts netbasedTransportCosts = NetworkBasedTransportCosts.Builder.newInstance(network, ResourceImplementationUtils.getVehicleTypeCollection(carrier))
+			.setTollCosts(RoadPricingUtils.getTollCosts(scenario))
+			.build();
 
 		VehicleRoutingProblem vrp =
 			MatsimJspritFactory.createRoutingProblemBuilder(carrier, network)

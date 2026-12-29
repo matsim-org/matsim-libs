@@ -109,17 +109,18 @@
  * clear what happens if you have two links in a sequence that are both tolled (the code might then decide that you are driving "inside"
  * and not charge you on the second link).
  *
- * <h4><strike>Area Toll</strike></h4>
- * [[Area toll does not work.  The reason is that PlansCalcAreaTollRoute made too many assumptions about plans which are no longer correct, and
- * in consequence the class would need to be re-implemented with current infrastructure.  kn, apr'13 & nov'14]]
- * <strike>In the case of an area toll, agents have to pay a fixed amount when they drive on one of the tolled links,
- * but they have to pay the amount at most once during the simulation. The type must be set to "area" in the
- * roadpricing file. The links listed in the file are the tolled links. The time an agent enters a link is
- * determining if the agent has to be or not.
+ * <h4>Area Toll</h4>
+ * In the case of an area toll, a fixed amount has to be paid when a vehicle drives on one of the tolled links, but at most once per vehicle
+ * during the simulation. The type must be set to "area" in the roadpricing file. The links listed in the file are the tolled links. The
+ * time a vehicle enters a link is determining if the toll has to be paid or not.
  * <br>
- * If more than one time-window is used (more than one &lt;cost&gt;-tag), they must all have the same toll
- * amount, as it is not clear how much an agent would need to pay if he is traveling during several the
- * time-windows (the highest amount of them? or the sum of them?).
+ * If more than one time-window is used (more than one &lt;cost&gt;-tag), they should all have the same toll
+ * amount, as it is not clear how much an agent would need to pay if he is traveling during several
+ * time-windows. The first amount that is not zero has to be paid.
+ * <br>
+ * The routing avoids areas with a toll wherever possible. Add the strategy <code>ReRouteAreaToll</code> to the configuration, so that agents
+ * compare this to the routes where they pay the toll, considering that it has to be paid only once for all trips of the plan.
+ * If there are multiple areas with a toll, only two options are compared: avoiding all of them, or none of them.
  *
  * <br>
  * Example Road-Pricing File for an area toll:
@@ -142,7 +143,6 @@
  *
  * &lt;/roadpricing>
  * </pre></blockquote>
- * </strike>
  *
  * <h3><a name="controler"> RoadPricing with the Controler</a></h3>
  * To simulate road pricing with the default MATSim {@link org.matsim.core.controler.Controler}, prepare the
@@ -179,13 +179,10 @@
  * <h3><a name="limitations">Limitations</a></h3>
  * Currently, the package has the following limitations:
  * <ul>
- *   <li>Only one toll scheme can be simulated at a time.</li>
- *   <li>As far as I understand, there is neither a consistent nor a "random mutation" way to deal with the "flat fee" issue of
- *   a daily area toll: If it makes sense for all <i>individual</i> trips during a day to drive around a toll area, the implementation
- *   will probably not find out that it might have made sense to pay the daily fee for all trips together.  kai, mar'11 --
- *   No, this is not entirely correct.  There was originally a provision that enumerated the possible options.  It was, however,
- *   too brittle to work under somewhat arbitrary circumstances, and so did not survive the many changes that this code
- *   underwent. kai, nov'14</li>
+ *   <li>The file format <code>roadpricing_v1.dtd</code> only supports a single toll scheme. Use <code>roadpricing_v2.dtd</code>
+ *   for multiple toll schemes and for costs per vehicle type.</li>
+ *   <li>If there are multiple area tolls, the strategy <code>ReRouteAreaToll</code> does not find the option to pay only some of them.</li>
+ *   <li>Negative tolls, the routing algorithm <code>CHRouter</code> and link-to-link routing are not supported.</li>
  * </ul>
  *
  * @author mrieser

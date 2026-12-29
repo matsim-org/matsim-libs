@@ -11,7 +11,9 @@ import org.matsim.vehicles.Vehicle;
  * or combinations thereof.
  *
  * @author nagel, jwjoubert
+ * @deprecated since 2026.12, implement {@link TollCosts} instead, which can use {@link TollCosts.Toll#multipliedBy(double)}.
  */
+@Deprecated(since = "2026.12")
 public interface TollFactor {
 
 	double getTollFactor(Id<Person> personId, Id<Vehicle> vehicleId, Id<Link> linkId, double time);

@@ -7,7 +7,7 @@ import org.apache.logging.log4j.LogManager;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.roadpricing.RoadPricingScheme;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl;
+import org.matsim.contrib.roadpricing.RoadPricingSchemes;
 import org.matsim.contrib.roadpricing.RoadPricingUtils;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -37,8 +37,8 @@ public class ScenarioElementAndInjection{
 
 		Scenario scenario = ScenarioUtils.loadScenario( config );
 
-		RoadPricingSchemeImpl scheme = RoadPricingUtils.addOrGetMutableRoadPricingScheme( scenario );
-		RoadPricingUtils.setType( scheme, RoadPricingScheme.TOLL_TYPE_LINK );
+		RoadPricingSchemes schemes = RoadPricingUtils.addOrGetRoadPricingSchemes( scenario );
+		schemes.createAndAddTollScheme( "toll", RoadPricingScheme.TOLL_TYPE_LINK );
 
 		Controler controler = new Controler( scenario ) ;
 
@@ -60,10 +60,11 @@ public class ScenarioElementAndInjection{
 
 	static class MyClass{
 		@Inject MyClass( Scenario scenario ){
-			RoadPricingScheme scheme = (RoadPricingScheme) scenario.getScenarioElement( RoadPricingScheme.ELEMENT_NAME );
-			Gbl.assertNotNull(scheme);
-			log.warn("roadPricingType="+scheme.getType());
-			Gbl.assertNotNull( scheme.getType() );
+			RoadPricingSchemes schemes = (RoadPricingSchemes) scenario.getScenarioElement( RoadPricingSchemes.ELEMENT_NAME );
+			Gbl.assertNotNull(schemes);
+			String type = schemes.getTollSchemes().get( "toll" ).getType();
+			log.warn("roadPricingType="+type);
+			Gbl.assertNotNull( type );
 		}
 		void abc() {
 			log.warn("here") ;

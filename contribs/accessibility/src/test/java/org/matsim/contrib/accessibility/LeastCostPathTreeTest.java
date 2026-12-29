@@ -12,7 +12,10 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.accessibility.TravelDistanceCalculator;
 import org.matsim.contrib.accessibility.TravelTimeCostCalculator;
+import org.matsim.contrib.accessibility.utils.LeastCostPathTreeExtended;
 import org.matsim.contrib.matrixbasedptrouter.utils.CreateTestNetwork;
+import org.matsim.contrib.roadpricing.TollCosts;
+import org.matsim.contrib.roadpricing.TollCosts.Toll;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.ScenarioUtils.ScenarioBuilder;
@@ -31,6 +34,21 @@ public class LeastCostPathTreeTest {
 		compareRouteChoices();
 	}
 	
+	/** All tolls have to be summed up along the route, but area tolls are paid only once. */
+	@Test
+	void testTolls() {
+		this.scenario = new ScenarioBuilder(ConfigUtils.createConfig()).setNetwork(CreateTestNetwork.createTriangularNetwork()).build();
+		TollCosts tollCosts = (link, time, driver, vehicle) -> List.of(
+			new Toll("link", 1.0, false), new Toll("distance", 0.1 * link.getLength(), false), new Toll("area", 100.0, true));
+		TravelTime ttc = new TravelTimeCalculator(this.scenario.getNetwork(), 60, 30 * 3600, scenario.getConfig().travelTimeCalculator()).getLinkTravelTimes();
+		LeastCostPathTreeExtended lcpt = new LeastCostPathTreeExtended(ttc, new TravelDistanceCalculator(), tollCosts);
+		lcpt.calculateExtended(this.scenario.getNetwork(), this.scenario.getNetwork().getNodes().get(Id.createNodeId(1)), 8 * 3600.);
+
+		LeastCostPathTreeExtended.NodeDataExtended destination = lcpt.getTreeExtended().get(Id.createNodeId(4));
+		Assertions.assertEquals(100.0, destination.getDistance(), 1e-9); // two links with 50m each
+		Assertions.assertEquals(2 * 1.0 + 0.1 * 100.0 + 100.0, destination.getToll(), 1e-9);
+	}
+
 	private void compareRouteChoices(){
 		
 		double departureTime = 8 * 3600.;

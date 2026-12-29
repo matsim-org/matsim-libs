@@ -26,6 +26,17 @@ public class RoadPricingConfigGroupTest {
 	}
 
 	@Test
+	void exemptTransitVehiclesFromTolls() {
+		RoadPricingConfigGroup cg = new RoadPricingConfigGroup();
+		Assertions.assertTrue(cg.isExemptTransitVehiclesFromTolls(), "Transit vehicles should be exempt by default.");
+		Assertions.assertTrue(cg.getComments().containsKey("exemptTransitVehiclesFromTolls"));
+
+		cg.addParam("exemptTransitVehiclesFromTolls", "false");
+		Assertions.assertFalse(cg.isExemptTransitVehiclesFromTolls());
+		Assertions.assertEquals("false", cg.getParams().get("exemptTransitVehiclesFromTolls"));
+	}
+
+	@Test
 	void getEnforcementProbability() {
 		RoadPricingConfigGroup cg = new RoadPricingConfigGroup();
 		Assertions.assertEquals(1.0, cg.getEnforcementProbability(), MatsimTestUtils.EPSILON, "Default probability should be 1.0");

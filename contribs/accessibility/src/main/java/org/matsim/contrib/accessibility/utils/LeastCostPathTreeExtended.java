@@ -17,12 +17,11 @@
  *                                                                         *
  * *********************************************************************** */
 
-/**
- *
- */
 package org.matsim.contrib.accessibility.utils;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.logging.log4j.LogManager;
@@ -43,9 +42,9 @@ import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.MutableScenario;
 import org.matsim.core.scenario.ScenarioUtils;
-import org.matsim.contrib.roadpricing.RoadPricingScheme;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl;
-import org.matsim.contrib.roadpricing.RoadPricingSchemeImpl.Cost;
+import org.matsim.contrib.roadpricing.RoadPricingUtils;
+import org.matsim.contrib.roadpricing.TollCosts;
+import org.matsim.contrib.roadpricing.TollCosts.Toll;
 import org.matsim.utils.leastcostpathtree.LeastCostPathTree;
 
 /**
@@ -63,24 +62,14 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 	protected static final Logger log = LogManager.getLogger(LeastCostPathTreeExtended.class);
 
 	private Map<Id<Node>, NodeDataExtended> nodeDataExt = null;
-	private RoadPricingScheme scheme = null;
+	private final TollCosts tollCosts;
 
-	/**
-	 * constructor
-	 * @param controler Controler, to get the RoadPricingScheme if available
-	 */
-	public LeastCostPathTreeExtended(final TravelTime tt, final TravelDisutility td, final RoadPricingScheme scheme) {
+	public LeastCostPathTreeExtended(final TravelTime tt, final TravelDisutility td, final TollCosts tollCosts) {
 		super(tt, td);
-		this.scheme = scheme;
+		this.tollCosts = tollCosts;
 	}
 
-	/**
-	 *
-	 * @param network
-	 * @param origin
-	 * @param time
-	 */
-	public final void calculateExtended(final Network network, final Node origin, final double time) {
+	public void calculateExtended(final Network network, final Node origin, final double time) {
 
 		this.nodeDataExt = new ConcurrentHashMap<Id<Node>, NodeDataExtended>((int) (network.getNodes().size() * 1.1), 0.95f);
 		if(this.nodeDataExt.get(origin.getId()) == null){
@@ -106,12 +95,18 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 		double currDistance = nde.getDistance();
 		double currToll = nde.getToll();
 
-		// query toll
+		// query toll. The person and the vehicle are not known here.
 		double toll = 0.;
-		if(this.scheme != null){
-			Cost cost = scheme.getLinkCostInfo(link.getId(), currTime, null, null);
-			if(cost != null)
-				toll = cost.amount;
+		Set<String> paidTolls = nde.paidTolls;
+		for (Toll linkToll : this.tollCosts.getTolls(link, currTime, null, null)) {
+			if (linkToll.oncePerVehicle() && linkToll.amount() != 0.) {
+				if (paidTolls.contains(linkToll.tollSchemeId())) {
+					continue;
+				}
+				paidTolls = new HashSet<>(paidTolls);
+				paidTolls.add(linkToll.tollSchemeId());
+			}
+			toll += linkToll.amount();
 		}
 
 		double visitDistance = currDistance + link.getLength();
@@ -124,7 +119,7 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 			ndeNew = new NodeDataExtended();
 			this.nodeDataExt.put( toNode.getId(), ndeNew);
 		}
-		ndeNew.visit(visitDistance, visitToll);
+		ndeNew.visit(visitDistance, visitToll, paidTolls);
 	}
 
 	// ////////////////////////////////////////////////////////////////////
@@ -142,15 +137,18 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 	public static class NodeDataExtended {
 		private double distance = 0.;	// meter
 		private double toll 	= 0.; 	// money
+		private Set<String> paidTolls = Set.of();	// the ones to be paid only once
 
 		/*package*/ final void reset() {
 			this.distance 	= 0.;
 			this.toll 		= 0.;
+			this.paidTolls	= Set.of();
 		}
 
-		final void visit(final double distance, final double toll) {
+		final void visit(final double distance, final double toll, final Set<String> paidTolls) {
 			this.distance 	= distance;
 			this.toll 		= toll;
+			this.paidTolls	= paidTolls;
 		}
 
 		public final double getDistance() {
@@ -189,7 +187,7 @@ public final class LeastCostPathTreeExtended extends LeastCostPathTree{
 		Controler controler = new Controler(scenario);
 		controler.run();
 		// init lcpte
-		LeastCostPathTreeExtended lcpte = new LeastCostPathTreeExtended(controler.getLinkTravelTimes(), controler.createTravelDisutilityCalculator(), (RoadPricingSchemeImpl) controler.getScenario().getScenarioElement(RoadPricingScheme.ELEMENT_NAME));
+		LeastCostPathTreeExtended lcpte = new LeastCostPathTreeExtended(controler.getLinkTravelTimes(), controler.createTravelDisutilityCalculator(), RoadPricingUtils.getTollCosts(controler.getScenario()));
 
 		// contains all network nodes
 		Map<Id<Node>, ? extends Node> networkNodesMap = network.getNodes();
