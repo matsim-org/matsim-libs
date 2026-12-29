@@ -27,7 +27,7 @@ import org.matsim.core.router.AnalysisMainModeIdentifier;
 
 /**
  * Writes {@code pt_customer_stats.csv} and {@code pt_vehicle_stats.csv}, the PT counterparts of the DRT stats files.
- * Installed by default when transit is simulated in the mobsim.
+ * Installed when transit is simulated in the mobsim and {@code transit.writePtStats} is true (off by default).
  */
 public final class PtStatsModule extends AbstractModule {
 
