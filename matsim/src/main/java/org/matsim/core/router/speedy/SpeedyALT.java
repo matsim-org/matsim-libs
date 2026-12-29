@@ -146,6 +146,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		this.pq.clear();
 		this.pq.insert(startNodeIndex, 0 + estimation);
 		boolean foundEndNode = false;
+		final Node endNode = this.graph.getNode(endNodeIndex);
 
 		while (!this.pq.isEmpty()) {
 			// Bounded-search early termination.
@@ -180,7 +181,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				break;
 			}
 			// if turn restrictions are used, we might be on a colored node, so check for the original node
-			if (hasTurnRestrictions && this.graph.getNode(nodeIdx).getId().index() == this.graph.getNode(endNodeIndex).getId().index()) {
+			if (hasTurnRestrictions && this.graph.getNode(nodeIdx) == endNode) {
 				foundEndNode = true;
 				int bestNodeIndex = nodeIdx;
 				double bestCost = getCost(bestNodeIndex);
@@ -191,7 +192,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				DAryMinHeap.IntIterator iter = this.pq.iterator();
 				while (iter.hasNext()) {
 					int candidate = iter.next();
-					if (this.graph.getNode(candidate).getId().index() == this.graph.getNode(endNodeIndex).getId().index()) {
+					if (this.graph.getNode(candidate) == endNode) {
 						double alternativeCost = getCost(candidate);
 						if (alternativeCost < bestCost) {
 							bestCost = alternativeCost;
