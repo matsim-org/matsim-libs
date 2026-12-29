@@ -118,7 +118,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 			}
 		}
 
-		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, starttime, person, vehicle, maxCost);
+		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, toLink, starttime, person, vehicle, maxCost);
 		if(path == null) {
 			LeastCostPathUtils.handleNotFound(noPathBehavior, LOG, fromLink, toLink, person, vehicle);
 		}
@@ -127,14 +127,14 @@ public class SpeedyALT implements LeastCostPathCalculator {
 
 	@Override
 	public Path calcLeastCostPath(Node startNode, Node endNode, double startTime, Person person, Vehicle vehicle) {
-		Path path = calcLeastCostPathImpl(this.graph.getNodeIndex(startNode), this.graph.getNodeIndex(endNode), startTime, person, vehicle, Double.POSITIVE_INFINITY);
+		Path path = calcLeastCostPathImpl(this.graph.getNodeIndex(startNode), this.graph.getNodeIndex(endNode), null, startTime, person, vehicle, Double.POSITIVE_INFINITY);
 		if(path == null) {
 			LeastCostPathUtils.handleNotFound(noPathBehavior, LOG, startNode, endNode, person, vehicle);
 		}
 		return path;
 	}
 
-	private Path calcLeastCostPathImpl(int startNodeIndex, int endNodeIndex, double startTime, Person person, Vehicle vehicle, double maxCost) {
+	private Path calcLeastCostPathImpl(int startNodeIndex, int endNodeIndex, Link toLink, double startTime, Person person, Vehicle vehicle, double maxCost) {
 		this.currentIteration++;
 		if (this.currentIteration == Integer.MAX_VALUE) {
 			// reset iteration as we overflow
@@ -189,7 +189,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				break;
 			}
 			// if turn restrictions are used, we might be on a colored node, so check for the original node
-			if (hasTurnRestrictions && this.graph.getNode(nodeIdx) == endNode) {
+			if (hasTurnRestrictions && this.graph.isDestination(nodeIdx, endNodeIndex, toLink)) {
 				foundEndNode = true;
 				int bestNodeIndex = nodeIdx;
 				double bestCost = getCost(bestNodeIndex);
@@ -200,7 +200,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				DAryMinHeap.IntIterator iter = this.pq.iterator();
 				while (iter.hasNext()) {
 					int candidate = iter.next();
-					if (this.graph.getNode(candidate) == endNode) {
+					if (this.graph.isDestination(candidate, endNodeIndex, toLink)) {
 						double alternativeCost = getCost(candidate);
 						if (alternativeCost < bestCost) {
 							bestCost = alternativeCost;
