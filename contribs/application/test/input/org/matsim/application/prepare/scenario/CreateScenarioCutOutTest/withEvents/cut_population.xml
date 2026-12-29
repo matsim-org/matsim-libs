@@ -1860,31 +1860,6 @@
 
 <!-- ====================================================================== -->
 
-	<person id="73">
-		<attributes>
-			<attribute name="age" class="java.lang.Integer">24</attribute>
-		</attributes>
-		<plan selected="yes">
-			<activity type="home" link="99" facility="9" x="0.0" y="8500.0" start_time="00:00:00" max_dur="08:00:00" end_time="08:00:00" >
-			</activity>
-			<leg mode="car" dep_time="08:00:00" trav_time="00:00:00">
-			</leg>
-			<activity type="work" link="172" facility="10" x="9000.0" y="500.0" start_time="08:00:00" max_dur="08:00:00" end_time="16:00:00" >
-			</activity>
-			<leg mode="car" dep_time="16:00:00" trav_time="00:00:00">
-			</leg>
-			<activity type="leisure" link="77" facility="45" x="4500.0" y="7000.0" start_time="16:00:00" max_dur="04:00:00" end_time="20:00:00" >
-			</activity>
-			<leg mode="car" dep_time="20:00:00" trav_time="00:00:00">
-			</leg>
-			<activity type="home" link="99" facility="9" x="0.0" y="8500.0" start_time="20:00:00" max_dur="04:00:00" end_time="24:00:00" >
-			</activity>
-		</plan>
-
-	</person>
-
-<!-- ====================================================================== -->
-
 	<person id="74">
 		<attributes>
 			<attribute name="age" class="java.lang.Integer">8</attribute>
@@ -2103,6 +2078,31 @@
 			<leg mode="car" dep_time="20:00:00" trav_time="00:00:00">
 			</leg>
 			<activity type="home" link="91" facility="1" x="0.0" y="500.0" start_time="20:00:00" max_dur="04:00:00" end_time="24:00:00" >
+			</activity>
+		</plan>
+
+	</person>
+
+<!-- ====================================================================== -->
+
+	<person id="90">
+		<attributes>
+			<attribute name="age" class="java.lang.Integer">12</attribute>
+		</attributes>
+		<plan selected="yes">
+			<activity type="home" link="172" facility="10" x="9000.0" y="500.0" start_time="00:00:00" max_dur="08:00:00" end_time="08:00:00" >
+			</activity>
+			<leg mode="car" dep_time="08:00:00" trav_time="00:00:00">
+			</leg>
+			<activity type="work" link="99" facility="9" x="0.0" y="8500.0" start_time="08:00:00" max_dur="08:00:00" end_time="16:00:00" >
+			</activity>
+			<leg mode="car" dep_time="16:00:00" trav_time="00:00:00">
+			</leg>
+			<activity type="shopping" link="14" facility="38" x="4500.0" y="2000.0" start_time="16:00:00" max_dur="04:00:00" end_time="20:00:00" >
+			</activity>
+			<leg mode="car" dep_time="20:00:00" trav_time="00:00:00">
+			</leg>
+			<activity type="home" link="172" facility="10" x="9000.0" y="500.0" start_time="20:00:00" max_dur="04:00:00" end_time="24:00:00" >
 			</activity>
 		</plan>
 

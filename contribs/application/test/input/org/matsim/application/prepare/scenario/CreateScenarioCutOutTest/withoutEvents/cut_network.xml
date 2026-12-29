@@ -585,12 +585,6 @@
 				<attribute name="type" class="java.lang.String">1</attribute>
 			</attributes>
 		</link>
-		<link id="155" from="52" to="53" length="1000.0" freespeed="7.5" capacity="10.0" permlanes="1.0" oneway="1" modes="car" >
-			<attributes>
-				<attribute name="origid" class="java.lang.String">155</attribute>
-				<attribute name="type" class="java.lang.String">1</attribute>
-			</attributes>
-		</link>
 		<link id="156" from="53" to="54" length="1000.0" freespeed="7.5" capacity="10.0" permlanes="1.0" oneway="1" modes="car" >
 			<attributes>
 				<attribute name="origid" class="java.lang.String">156</attribute>
@@ -663,9 +657,21 @@
 				<attribute name="type" class="java.lang.String">1</attribute>
 			</attributes>
 		</link>
+		<link id="169" from="77" to="78" length="1000.0" freespeed="7.5" capacity="10.0" permlanes="1.0" oneway="1" modes="car" >
+			<attributes>
+				<attribute name="origid" class="java.lang.String">169</attribute>
+				<attribute name="type" class="java.lang.String">1</attribute>
+			</attributes>
+		</link>
 		<link id="17" from="73" to="83" length="1000.0" freespeed="7.5" capacity="10.0" permlanes="1.0" oneway="1" modes="car" >
 			<attributes>
 				<attribute name="origid" class="java.lang.String">17</attribute>
+				<attribute name="type" class="java.lang.String">1</attribute>
+			</attributes>
+		</link>
+		<link id="170" from="78" to="79" length="1000.0" freespeed="7.5" capacity="10.0" permlanes="1.0" oneway="1" modes="car" >
+			<attributes>
+				<attribute name="origid" class="java.lang.String">170</attribute>
 				<attribute name="type" class="java.lang.String">1</attribute>
 			</attributes>
 		</link>
