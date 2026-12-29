@@ -146,10 +146,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		int startDeadend = this.astarData.getNodeDeadend(startNodeIndex);
 		int endDeadend = this.astarData.getNodeDeadend(endNodeIndex);
 
-		for (int i = 0, n = this.astarData.getLandmarksCount(); i < n; i++) {
-			this.destinationData[2 * i] = this.astarData.getTravelCostFromLandmark(endNodeIndex, i);
-			this.destinationData[2 * i + 1] = this.astarData.getTravelCostToLandmark(endNodeIndex, i);
-		}
+		loadDestinationData(endNodeIndex);
 		double estimation = estimateMinTravelcostToDestination(startNodeIndex);
 
 		this.comingFrom[startNodeIndex] = -1;
@@ -280,6 +277,23 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		return null;
 	}
 
+
+	/**
+	 * With turn restrictions, the route can end at the end node or any of its colored copies. To never overestimate the
+	 * remaining costs to any of them, use the lowest costs from and the highest costs to each landmark.
+	 */
+	private void loadDestinationData(int endNodeIndex) {
+		for (int i = 0, n = this.astarData.getLandmarksCount(); i < n; i++) {
+			double costFromLandmark = this.astarData.getTravelCostFromLandmark(endNodeIndex, i);
+			double costToLandmark = this.astarData.getTravelCostToLandmark(endNodeIndex, i);
+			for (int copy = this.astarData.getNextColoredCopy(endNodeIndex); copy >= 0; copy = this.astarData.getNextColoredCopy(copy)) {
+				costFromLandmark = Math.min(costFromLandmark, this.astarData.getTravelCostFromLandmark(copy, i));
+				costToLandmark = Math.max(costToLandmark, this.astarData.getTravelCostToLandmark(copy, i));
+			}
+			this.destinationData[2 * i] = costFromLandmark;
+			this.destinationData[2 * i + 1] = costToLandmark;
+		}
+	}
 
 	private double estimateMinTravelcostToDestination(int nodeIdx) {
 		/* The ALT algorithm uses two lower bounds for each Landmark:

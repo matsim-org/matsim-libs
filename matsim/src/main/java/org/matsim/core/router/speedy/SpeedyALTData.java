@@ -32,6 +32,7 @@ public class SpeedyALTData {
 	private final int[] landmarksNodeIndices;
 	private final double[] nodesData; // for each node: 2 values per landmark
 	private final int[] deadendData;
+	private final int[] nextCopy; // null if there are no turn restrictions
 	private final double minTravelCostPerLength;
 
 	public SpeedyALTData(SpeedyGraph graph, int landmarksCount, TravelDisutility travelCosts, int threads) {
@@ -41,7 +42,11 @@ public class SpeedyALTData {
 		this.landmarksNodeIndices = new int[landmarksCount];
 		this.nodesData = new double[graph.nodeCount * (landmarksCount * 2)];
 		this.deadendData = new int[graph.nodeCount];
+		this.nextCopy = graph.getTurnRestrictions().isPresent() ? new int[graph.nodeCount] : null;
 
+		if (this.nextCopy != null) {
+			this.findColoredCopies();
+		}
 		this.findDeadEnds();
 		this.calcLandmarks(threads);
 		this.minTravelCostPerLength = this.calcMinTravelCostPerLength();
@@ -263,10 +268,6 @@ public class SpeedyALTData {
 			}
 		}
 
-		if(graph.getTurnRestrictions().isPresent()) {
-			consolidateColoredNodes(data);
-		}
-
 		return data;
 	}
 
@@ -302,35 +303,32 @@ public class SpeedyALTData {
 			}
 		}
 
-		if(graph.getTurnRestrictions().isPresent()) {
-			consolidateColoredNodes(data);
-		}
-
 		return data;
 	}
 
-	private void consolidateColoredNodes(double[] data) {
-		// update node values with the minimum of their colored copies, if any
-		for (int i = 0; i < graph.nodeCount; i++) {
-			Node uncoloredNode = graph.getNode(i);
-			if (uncoloredNode != null) {
+	/**
+	 * With turn restrictions, the graph contains colored copies of some nodes. This links each original node to its copies.
+	 */
+	private void findColoredCopies() {
+		Arrays.fill(this.nextCopy, -1);
+		for (int i = 0; i < this.graph.nodeCount; i++) {
+			Node node = this.graph.getNode(i);
+			if (node == null) continue; // not all indices might be in use
 
-				// the index points to a node with a different index -> colored copy
-				if (uncoloredNode.getId().index() != i) {
-					int uncoloredInternalIndex = graph.getInternalIndex(uncoloredNode.getId().index());
-					double uncoloredCost = data[uncoloredInternalIndex];
-					double coloredCost = data[i];
-
-					if (Double.isFinite(uncoloredCost)) {
-						if (coloredCost < uncoloredCost) {
-							data[uncoloredInternalIndex] = coloredCost;
-						}
-					} else {
-						data[uncoloredInternalIndex] = coloredCost;
-					}
-				}
+			int originalIndex = this.graph.getNodeIndex(node);
+			if (originalIndex != i) {
+				this.nextCopy[i] = this.nextCopy[originalIndex];
+				this.nextCopy[originalIndex] = i;
 			}
 		}
+	}
+
+	/**
+	 * @return the index of the next colored copy of the same node, or -1 if there are no more copies.
+	 * Start with the index of the original node to get all of its copies.
+	 */
+	int getNextColoredCopy(int nodeIndex) {
+		return this.nextCopy == null ? -1 : this.nextCopy[nodeIndex];
 	}
 
 	int getNodeDeadend(int nodeIndex) {
