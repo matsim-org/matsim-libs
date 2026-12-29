@@ -53,6 +53,8 @@ class PtStatsAnalysisTest {
 		config.controller().setLastIteration(0);
 		config.controller().setRunId(runId);
 		config.vspExperimental().setGeneratingBoardingDeniedEvent(true);
+		// the run's own pt stats are the reference the command is compared against
+		config.transit().setWritePtStats(true);
 		// the run routes its last iteration by default and the command is asked to, so the routed columns are compared too
 		Controler controler = new Controler(config);
 		controler.run();

@@ -114,8 +114,9 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		comments.put(TRANSIT_STOPS_ATTRIBUTES, "Optional input file containing additional attributes for transit stop facilities, stored as ObjectAttributes.");
 		comments.put(USE_TRANSIT, "Set this parameter to true if transit should be simulated, false if not.");
 		comments.put(ROUTINGALGORITHM_TYPE, "The type of transit routing algorithm used, may have the values: " + Arrays.toString(TransitRoutingAlgorithmType.values()));
-		comments.put(WRITE_PT_STATS, "If true (default) and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
-				"get one row per iteration, the counterparts of the DRT stats files.");
+		comments.put(WRITE_PT_STATS, "If true and transit is simulated in the mobsim, pt_customer_stats.csv and pt_vehicle_stats.csv " +
+				"get one row per iteration, the counterparts of the DRT stats files. Off by default: on large scenarios they " +
+				"cost noticeable time and memory (see " + PT_STATS_DIRECT_DISTANCE + ").");
 		comments.put(PT_STATS_DIRECT_DISTANCE, "In which iterations the pt stats route the fastest car path of every pt trip, one per " +
 				"distinct (from link, to link, travel time bin), on global.numberOfThreads threads, for directDistance_m_mean and l_det. " +
 				"This dominates the cost of the pt stats on large scenarios; in other iterations both columns are NaN. Values: " +
@@ -240,7 +241,7 @@ public class TransitConfigGroup extends ReflectiveConfigGroup {
 		return usingTransitInMobsim ;
 	}
 
-	private boolean writePtStats = true;
+	private boolean writePtStats = false;
 	@StringSetter( WRITE_PT_STATS )
 	public final void setWritePtStats( boolean val ) {
 		writePtStats = val;
