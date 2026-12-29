@@ -42,7 +42,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	private final SpeedyALTData astarData;
 	private final TravelTime tt;
 	private final TravelDisutility td;
-	private final double[] data; // 3 entries per node: cost to node, time, distance
+	private final double[] data; // 2 entries per node: cost to node, time
 	private int currentIteration = Integer.MIN_VALUE;
 	private final int[] iterationIds;
 	private final int[] comingFrom;
@@ -70,7 +70,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		this.astarData = astarData;
 		this.tt = tt;
 		this.td = td;
-		this.data = new double[this.graph.nodeCount * 3];
+		this.data = new double[this.graph.nodeCount * 2];
 		this.iterationIds = new int[this.graph.nodeCount];
 		this.comingFrom = new int[this.graph.nodeCount];
 		this.usedLink = new int[this.graph.nodeCount];
@@ -80,22 +80,17 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	}
 
 	public double getCost(int nodeIndex) {
-		return this.data[nodeIndex * 3];
+		return this.data[nodeIndex * 2];
 	}
 
 	private double getTimeRaw(int nodeIndex) {
-		return this.data[nodeIndex * 3 + 1];
+		return this.data[nodeIndex * 2 + 1];
 	}
 
-	private double getDistance(int nodeIndex) {
-		return this.data[nodeIndex * 3 + 2];
-	}
-
-	private void setData(int nodeIndex, double cost, double time, double distance) {
-		int index = nodeIndex * 3;
+	private void setData(int nodeIndex, double cost, double time) {
+		int index = nodeIndex * 2;
 		this.data[index] = cost;
 		this.data[index + 1] = time;
-		this.data[index + 2] = distance;
 		this.iterationIds[nodeIndex] = this.currentIteration;
 	}
 
@@ -147,7 +142,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		double estimation = estimateMinTravelcostToDestination(startNodeIndex, endNodeIndex);
 
 		this.comingFrom[startNodeIndex] = -1;
-		setData(startNodeIndex, 0, startTime, 0);
+		setData(startNodeIndex, 0, startTime);
 		this.pq.clear();
 		this.pq.insert(startNodeIndex, 0 + estimation);
 		boolean foundEndNode = false;
@@ -216,7 +211,6 @@ public class SpeedyALT implements LeastCostPathCalculator {
 
 			double currTime = getTimeRaw(nodeIdx);
 			double currCost = getCost(nodeIdx);
-			double currDistance = getDistance(nodeIdx);
 
 			this.outLI.reset(nodeIdx);
 			while (this.outLI.next()) {
@@ -243,7 +237,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 							continue;
 						}
 						this.pq.decreaseKey(toNode, newCost + estimation);
-						setData(toNode, newCost, newTime, currDistance + link.getLength());
+						setData(toNode, newCost, newTime);
 						this.comingFrom[toNode] = nodeIdx;
 						this.usedLink[toNode] = linkIdx;
 					}
@@ -253,7 +247,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 					if (newCost + estimation > maxCost) {
 						continue;
 					}
-					setData(toNode, newCost, newTime, currDistance + link.getLength());
+					setData(toNode, newCost, newTime);
 					this.pq.insert(toNode, newCost + estimation);
 					this.comingFrom[toNode] = nodeIdx;
 					this.usedLink[toNode] = linkIdx;
