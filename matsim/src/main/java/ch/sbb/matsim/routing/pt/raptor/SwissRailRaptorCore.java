@@ -61,6 +61,15 @@ public class SwissRailRaptorCore {
     private final FixedBitSet improvedStops;
     private final FixedBitSet destinationRouteStopIndices;
     private double bestArrivalCost = Double.POSITIVE_INFINITY;
+    /**
+     * An arrival only replaces a label if it is cheaper by more than this. 0 (ties replace labels) except in a range
+     * tree, where the same ride found again for an earlier departure time costs the same up to rounding and must not
+     * replace the label, or its unchanged continuations would be explored again.
+     */
+    private double tieTolerance = 0;
+    /** in a range tree: the route stops and stops whose label was set for the current departure time */
+    private final FixedBitSet routeStopsSetInRun;
+    private final FixedBitSet stopsSetInRun;
     private final PathElement[] arrivalPathPerStop;
     private final PathElement[] tmpArrivalPathPerStop; // only used to ensure parallel update
     private final FixedBitSet tmpImprovedStops; // only used to ensure parallel update
@@ -89,6 +98,8 @@ public class SwissRailRaptorCore {
         this.arrivalPathPerStop = new PathElement[this.data.countStops];
         this.tmpArrivalPathPerStop = new PathElement[this.data.countStops];
         this.tmpImprovedStops = new FixedBitSet(this.data.countStops);
+        this.routeStopsSetInRun = new FixedBitSet(this.data.countRouteStops);
+        this.stopsSetInRun = new FixedBitSet(this.data.countStops);
         this.useCapacityConstraints = this.data.config.isUseCapacityConstraints();
         this.useAdaptiveTransferCalculation = this.data.config.getTransferCalculation().equals(RaptorTransferCalculation.Adaptive);
         this.inVehicleCostCalculator = inVehicleCostCalculator;
@@ -613,8 +624,10 @@ public class SwissRailRaptorCore {
         this.leastArrivalCostAtRouteStop[routeStopIndex] = arrivalCost;
         this.improvedRouteStopIndices.set(routeStopIndex);
         this.scratchRouteStopBits.set(routeStopIndex);
+        markSetInRun(routeStopIndex, -1);
         // on a tie, the later route stop of the stop wins, as in setStartLabel
         if (arrivalCost <= this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex]) {
+            markSetInRun(-1, toRouteStop.stopFacilityIndex);
             this.arrivalPathPerStop[toRouteStop.stopFacilityIndex] = pe;
             this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex] = arrivalCost;
             this.scratchStopBits.set(toRouteStop.stopFacilityIndex);
@@ -725,7 +738,18 @@ public class SwissRailRaptorCore {
         }
         useTimetable(timetable);
         reset();
+        try {
+            this.tieTolerance = RANGE_TREE_TIE_TOLERANCE;
+            return calcLeastCostTreeRange(departureTimes, startStops, parameters, person, result);
+        } finally {
+            this.tieTolerance = 0;
+        }
+    }
 
+    private static final double RANGE_TREE_TIE_TOLERANCE = 1e-9;
+
+    private RaptorRangeTree calcLeastCostTreeRange(double[] departureTimes, Collection<InitialStop> startStops, RaptorParameters parameters, Person person,
+                                                   RaptorRangeTree.Builder result) {
         CachingTransferProvider transferProvider = this.data.new CachingTransferProvider();
         double waitingCostPerSecond = -parameters.getMarginalUtilityOfWaitingPt_utl_s();
         double earliestDepartureTime = departureTimes[0];
@@ -739,6 +763,8 @@ public class SwissRailRaptorCore {
             this.improvedRouteStopIndices.clear();
             this.scratchRouteStopBits.clear();
             this.scratchStopBits.clear();
+            this.routeStopsSetInRun.clear();
+            this.stopsSetInRun.clear();
 
             // A fresh tree only handles the transfers from the start stops if riding from a start stop improves some stop
             // in its first round. Here, the labels of later departure times may already be better, so this is
@@ -765,7 +791,8 @@ public class SwissRailRaptorCore {
 
             runTreeRounds(parameters, person, transferProvider, canRide, null);
 
-            for (int index = 0; index < this.data.countStops; index++) {
+            // only stops whose label was set in this run can have changed
+            for (int index = this.stopsSetInRun.nextSetBit(0); index >= 0; index = this.stopsSetInRun.nextSetBit(index + 1)) {
                 PathElement pe = this.arrivalPathPerStop[index];
                 if (pe != null && pe != seenPathPerStop[index]) {
                     seenPathPerStop[index] = pe;
@@ -994,15 +1021,18 @@ public class SwissRailRaptorCore {
 			double distance = toRouteStop.distanceAlongRoute - boardingPE.toRouteStop.distanceAlongRoute;
 
 			// Create last path element if necessary
-			lastPE = totalArrivalCost <= previousArrivalCost || hasChains ?
+			double routeStopTolerance = routeStopTolerance(toRouteStopIndex);
+			lastPE = totalArrivalCost <= previousArrivalCost - routeStopTolerance || hasChains ?
 				new PathElement(boardingPE, toRouteStop, firstDepartureTime, currentAgentBoardingTime, this.timetable.getDepartureTime(currentDepartureIndex, firstRouteStop), arrivalTime, arrivalTravelCost, arrivalTransferCost, distance, boardingPE.transferCount, false, false, null, null) :
 				null;
 
 			// update the arrival information if we found a better connection, paul, feb'26
-			if (totalArrivalCost <= previousArrivalCost) {
+			if (totalArrivalCost <= previousArrivalCost - routeStopTolerance) {
 				this.arrivalPathPerRouteStop[toRouteStopIndex] = lastPE;
 				this.leastArrivalCostAtRouteStop[toRouteStopIndex] = totalArrivalCost;
-				if (totalArrivalCost <= this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex]) {
+				markSetInRun(toRouteStopIndex, -1);
+				if (totalArrivalCost <= this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex] - stopTolerance(toRouteStop.stopFacilityIndex)) {
+					markSetInRun(-1, toRouteStop.stopFacilityIndex);
 					this.leastArrivalCostAtStop[toRouteStop.stopFacilityIndex] = totalArrivalCost;
 					this.arrivalPathPerStop[toRouteStop.stopFacilityIndex] = lastPE;
 					this.improvedStops.set(toRouteStop.stopFacilityIndex);
@@ -1098,6 +1128,26 @@ public class SwissRailRaptorCore {
 		return firstRouteStopIndex;
 	}
 
+    /** The tolerance to beat the label of a route stop: only labels of earlier runs of a range tree get one. */
+    private double routeStopTolerance(int routeStopIndex) {
+        return this.tieTolerance > 0 && !this.routeStopsSetInRun.get(routeStopIndex) ? this.tieTolerance : 0;
+    }
+
+    private double stopTolerance(int stopIndex) {
+        return this.tieTolerance > 0 && !this.stopsSetInRun.get(stopIndex) ? this.tieTolerance : 0;
+    }
+
+    private void markSetInRun(int routeStopIndex, int stopIndex) {
+        if (this.tieTolerance > 0) {
+            if (routeStopIndex >= 0) {
+                this.routeStopsSetInRun.set(routeStopIndex);
+            }
+            if (stopIndex >= 0) {
+                this.stopsSetInRun.set(stopIndex);
+            }
+        }
+    }
+
     private void checkForBestArrival(int routeStopIndex, double arrivalCost) {
         if (this.destinationRouteStopIndices.get(routeStopIndex)) {
             // this is a destination stop
@@ -1162,7 +1212,9 @@ public class SwissRailRaptorCore {
                 double newArrivalTransferCost = (fromPE.firstDepartureTime != TIME_UNDEFINED) ? (arrivalTransferCost + this.transferCostCalculator.calcTransferCost(fromPE, transferProvider, data.config, raptorParams, newArrivalTime - fromPE.firstDepartureTime, fromPE.transferCount + 1, arrivalTransferCost, arrivalTime)) : 0;
                 double newTotalArrivalCost = newArrivalTravelCost + newArrivalTransferCost;
                 double prevLeastArrivalCost = this.leastArrivalCostAtRouteStop[toRouteStopIndex];
-                if (newTotalArrivalCost < prevLeastArrivalCost || (!strict && newTotalArrivalCost <= prevLeastArrivalCost)) {
+                double tolerance = routeStopTolerance(toRouteStopIndex);
+                if (newTotalArrivalCost < prevLeastArrivalCost - tolerance || (!strict && newTotalArrivalCost <= prevLeastArrivalCost - tolerance)) {
+                    markSetInRun(toRouteStopIndex, -1);
                     RRouteStop toRouteStop = this.data.routeStops[toRouteStopIndex];
                     PathElement pe = new PathElement(fromPE, toRouteStop, fromPE.firstDepartureTime, TIME_UNDEFINED, TIME_UNDEFINED, newArrivalTime, newArrivalTravelCost, newArrivalTransferCost, transfer.transferDistance, fromPE.transferCount + 1, true, false, transfer, null);
                     this.arrivalPathPerRouteStop[toRouteStopIndex] = pe;
@@ -1170,7 +1222,9 @@ public class SwissRailRaptorCore {
                     this.improvedRouteStopIndices.set(toRouteStopIndex);
                     int toStopFacilityIndex = toRouteStop.stopFacilityIndex;
                     prevLeastArrivalCost = this.leastArrivalCostAtStop[toStopFacilityIndex];
-                    if (newTotalArrivalCost < prevLeastArrivalCost || (!strict && newTotalArrivalCost <= prevLeastArrivalCost)) {
+                    double stopTolerance = stopTolerance(toStopFacilityIndex);
+                    if (newTotalArrivalCost < prevLeastArrivalCost - stopTolerance || (!strict && newTotalArrivalCost <= prevLeastArrivalCost - stopTolerance)) {
+                        markSetInRun(-1, toStopFacilityIndex);
                         // store it in tmp only. We don't want that this PE is used by a stop processed later in the same round. ("parallel update")
                         this.leastArrivalCostAtStop[toStopFacilityIndex] = newTotalArrivalCost;
                         this.tmpArrivalPathPerStop[toStopFacilityIndex] = pe;
