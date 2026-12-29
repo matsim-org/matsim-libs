@@ -42,7 +42,8 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	private final SpeedyALTData astarData;
 	private final TravelTime tt;
 	private final TravelDisutility td;
-	private final double[] data; // 2 entries per node: cost to node, time
+	private final double[] destinationData; // 2 entries per landmark: cost from landmark, cost to landmark
+	private final double[] data; // 3 entries per node: cost to node, time, estimated remaining cost
 	private int currentIteration = Integer.MIN_VALUE;
 	private final int[] iterationIds;
 	private final int[] comingFrom;
@@ -70,7 +71,8 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		this.astarData = astarData;
 		this.tt = tt;
 		this.td = td;
-		this.data = new double[this.graph.nodeCount * 2];
+		this.destinationData = new double[astarData.getLandmarksCount() * 2];
+		this.data = new double[this.graph.nodeCount * 3];
 		this.iterationIds = new int[this.graph.nodeCount];
 		this.comingFrom = new int[this.graph.nodeCount];
 		this.usedLink = new int[this.graph.nodeCount];
@@ -80,17 +82,22 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	}
 
 	public double getCost(int nodeIndex) {
-		return this.data[nodeIndex * 2];
+		return this.data[nodeIndex * 3];
 	}
 
 	private double getTimeRaw(int nodeIndex) {
-		return this.data[nodeIndex * 2 + 1];
+		return this.data[nodeIndex * 3 + 1];
 	}
 
-	private void setData(int nodeIndex, double cost, double time) {
-		int index = nodeIndex * 2;
+	private double getEstimation(int nodeIndex) {
+		return this.data[nodeIndex * 3 + 2];
+	}
+
+	private void setData(int nodeIndex, double cost, double time, double estimation) {
+		int index = nodeIndex * 3;
 		this.data[index] = cost;
 		this.data[index + 1] = time;
+		this.data[index + 2] = estimation;
 		this.iterationIds[nodeIndex] = this.currentIteration;
 	}
 
@@ -139,10 +146,14 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		int startDeadend = this.astarData.getNodeDeadend(startNodeIndex);
 		int endDeadend = this.astarData.getNodeDeadend(endNodeIndex);
 
-		double estimation = estimateMinTravelcostToDestination(startNodeIndex, endNodeIndex);
+		for (int i = 0, n = this.astarData.getLandmarksCount(); i < n; i++) {
+			this.destinationData[2 * i] = this.astarData.getTravelCostFromLandmark(endNodeIndex, i);
+			this.destinationData[2 * i + 1] = this.astarData.getTravelCostToLandmark(endNodeIndex, i);
+		}
+		double estimation = estimateMinTravelcostToDestination(startNodeIndex);
 
 		this.comingFrom[startNodeIndex] = -1;
-		setData(startNodeIndex, 0, startTime);
+		setData(startNodeIndex, 0, startTime, estimation);
 		this.pq.clear();
 		this.pq.insert(startNodeIndex, 0 + estimation);
 		boolean foundEndNode = false;
@@ -235,7 +246,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 					// this node was already visited in this route-query
 					double oldCost = getCost(toNode);
 					if (newCost < oldCost) {
-						estimation = estimateMinTravelcostToDestination(toNode, endNodeIndex);
+						estimation = getEstimation(toNode);
 						// Bounded-search edge-level pruning: skip if the admissible f-value
 						// exceeds maxCost. Since h(toNode) <= true remaining cost to target,
 						// f = g + h <= true cost through toNode, so f > maxCost implies the
@@ -245,17 +256,17 @@ public class SpeedyALT implements LeastCostPathCalculator {
 							continue;
 						}
 						this.pq.decreaseKey(toNode, newCost + estimation);
-						setData(toNode, newCost, newTime);
+						setData(toNode, newCost, newTime, estimation);
 						this.comingFrom[toNode] = nodeIdx;
 						this.usedLink[toNode] = linkIdx;
 					}
 				} else {
-					estimation = estimateMinTravelcostToDestination(toNode, endNodeIndex);
+					estimation = estimateMinTravelcostToDestination(toNode);
 					// Bounded-search edge-level pruning (see comment above).
 					if (newCost + estimation > maxCost) {
 						continue;
 					}
-					setData(toNode, newCost, newTime);
+					setData(toNode, newCost, newTime, estimation);
 					this.pq.insert(toNode, newCost + estimation);
 					this.comingFrom[toNode] = nodeIdx;
 					this.usedLink[toNode] = linkIdx;
@@ -270,7 +281,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	}
 
 
-	private double estimateMinTravelcostToDestination(int nodeIdx, int destinationIdx) {
+	private double estimateMinTravelcostToDestination(int nodeIdx) {
 		/* The ALT algorithm uses two lower bounds for each Landmark:
 		 * given: source node S, target node T, landmark L
 		 * then, due to the triangle inequality:
@@ -282,7 +293,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		 */
 		double best = 0;
 		for (int i = 0, n = this.astarData.getLandmarksCount(); i < n; i++) {
-			double estimate = estimateMinTravelcostToDestinationForLandmark(nodeIdx, destinationIdx, i);
+			double estimate = estimateMinTravelcostToDestinationForLandmark(nodeIdx, i);
 			if (estimate > best) {
 				best = estimate;
 			}
@@ -290,11 +301,11 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		return best;
 	}
 
-	private double estimateMinTravelcostToDestinationForLandmark(int nodeIdx, int destinationIdx, int landmarkIdx) {
+	private double estimateMinTravelcostToDestinationForLandmark(int nodeIdx, int landmarkIdx) {
 		double sl = this.astarData.getTravelCostToLandmark(nodeIdx, landmarkIdx);
 		double ls = this.astarData.getTravelCostFromLandmark(nodeIdx, landmarkIdx);
-		double tl = this.astarData.getTravelCostToLandmark(destinationIdx, landmarkIdx);
-		double lt = this.astarData.getTravelCostFromLandmark(destinationIdx, landmarkIdx);
+		double tl = this.destinationData[2 * landmarkIdx + 1];
+		double lt = this.destinationData[2 * landmarkIdx];
 		double sltl = sl - tl;
 		double ltls = lt - ls;
 		return Math.max(sltl, ltls);
