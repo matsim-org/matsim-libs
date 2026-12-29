@@ -204,20 +204,21 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				break;
 			}
 
-			// ignore dead-ends
-			int deadend = this.astarData.getNodeDeadend(nodeIdx);
-			if (deadend >= 0 && deadend != startDeadend && deadend != endDeadend) {
-				continue; // it's a dead-end we're not interested in
-			}
-
 			double currTime = getTimeRaw(nodeIdx);
 			double currCost = getCost(nodeIdx);
 
 			this.outLI.reset(nodeIdx);
 			while (this.outLI.next()) {
 				int linkIdx = this.outLI.getLinkIndex();
-				Link link = this.graph.getLink(linkIdx);
 				int toNode = this.outLI.getToNodeIndex();
+
+				// ignore dead-ends, except if it is a colored copy of the end node
+				int deadend = this.astarData.getNodeDeadend(toNode);
+				if (deadend >= 0 && deadend != startDeadend && deadend != endDeadend && this.graph.getNode(toNode) != endNode) {
+					continue; // it's a dead-end we're not interested in
+				}
+
+				Link link = this.graph.getLink(linkIdx);
 
 				double travelTime = this.tt.getLinkTravelTime(link, currTime, person, vehicle);
 				double newTime = currTime + travelTime;
