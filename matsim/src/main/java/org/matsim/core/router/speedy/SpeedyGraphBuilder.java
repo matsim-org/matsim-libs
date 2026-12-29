@@ -21,8 +21,8 @@ import java.util.List;
  * <p>By default, nodes receive dense internal indices in the natural order of
  * their external IDs (identity ordering).  A Z-order (Morton) spatial
  * reordering that improves CPU cache locality is available via
- * {@link #buildWithSpatialOrdering(Network)} and is used exclusively by the
- * CHRouter preprocessing step.
+ * {@link #buildWithSpatialOrdering(Network)} and is used by CHRouter and
+ * SpeedyALT.
  *
  * @author mrieser / Simunto
  */
@@ -164,10 +164,10 @@ public class SpeedyGraphBuilder {
 	 * Builds a routing graph with Z-order (Morton) spatial node reordering.
 	 *
 	 * <p>Spatially nearby nodes receive adjacent internal indices, which improves
-	 * CPU cache locality during CH (Contraction Hierarchy) preprocessing.
-	 * This method is intended <b>exclusively for CHRouter</b>.  All other routers
-	 * should use {@link #build(Network, String)} which preserves the original
-	 * identity node ordering and guarantees backward-compatible routing results.
+	 * CPU cache locality during CH (Contraction Hierarchy) preprocessing and
+	 * during routing.  It is used by CHRouter and SpeedyALT.  The node ordering can
+	 * influence which route is found if several routes have the same costs; use
+	 * {@link #build(Network, String)} to preserve the original identity node ordering.
 	 *
 	 * @param network the network to build the graph from
 	 * @return a SpeedyGraph with Z-order spatial node ordering
