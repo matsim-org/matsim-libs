@@ -218,6 +218,12 @@ public class SpeedyALT implements LeastCostPathCalculator {
 					continue; // it's a dead-end we're not interested in
 				}
 
+				// link costs are never negative, so there is no way to improve a node that is not more expensive than the current one
+				boolean visited = this.iterationIds[toNode] == this.currentIteration;
+				if (visited && getCost(toNode) <= currCost) {
+					continue;
+				}
+
 				Link link = this.graph.getLink(linkIdx);
 
 				double travelTime = this.tt.getLinkTravelTime(link, currTime, person, vehicle);
@@ -225,7 +231,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 				double travelCost = this.td.getLinkTravelDisutility(link, currTime, person, vehicle);
 				double newCost = currCost + travelCost;
 
-				if (this.iterationIds[toNode] == this.currentIteration) {
+				if (visited) {
 					// this node was already visited in this route-query
 					double oldCost = getCost(toNode);
 					if (newCost < oldCost) {
