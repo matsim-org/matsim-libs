@@ -196,10 +196,16 @@ public class SpeedyALTData {
 		}
 	}
 
+	/**
+	 * Searches the node farthest away from all existing landmarks, measured in number of links and ignoring the direction
+	 * of the links. If only out-links were considered, the predecessor of a landmark on a long one-way road would be far
+	 * away from the landmark, resulting in many landmarks next to each other.
+	 */
 	private int calculateNextLandmark(int existingCount) {
 		double[] data = new double[this.graph.nodeCount];
 		Arrays.fill(data, Double.POSITIVE_INFINITY);
 		LinkIterator outLI = this.graph.getOutLinkIterator();
+		LinkIterator inLI = this.graph.getInLinkIterator();
 
 		for (int i = 0; i < existingCount; i++) {
 			data[this.landmarksNodeIndices[i]] = 0;
@@ -230,6 +236,22 @@ public class SpeedyALTData {
 				} else {
 					data[toNode] = newCost;
 					pq.insert(toNode);
+				}
+			}
+			inLI.reset(nodeIdx);
+			while (inLI.next()) {
+				int fromNode = inLI.getFromNodeIndex();
+
+				double newCost = currCost + 1;
+
+				double oldCost = data[fromNode];
+				if (Double.isFinite(oldCost)) {
+					if (newCost < oldCost) {
+						pq.decreaseKey(fromNode, newCost);
+					}
+				} else {
+					data[fromNode] = newCost;
+					pq.insert(fromNode);
 				}
 			}
 		}
