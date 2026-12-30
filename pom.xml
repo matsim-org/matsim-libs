@@ -453,7 +453,7 @@
 			<dependency>
 				<groupId>io.github.classgraph</groupId>
 				<artifactId>classgraph</artifactId>
-				<version>4.8.201</version>
+				<version>4.8.202</version>
 			</dependency>
 			<dependency>
 				<groupId>org.apache.fory</groupId>
@@ -482,7 +482,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-enforcer-plugin</artifactId>
-				<version>3.7.0</version>
+				<version>3.8.0</version>
 				<executions>
 					<execution>
 						<id>enforce</id>
