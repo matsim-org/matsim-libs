@@ -23,7 +23,7 @@
 package org.matsim.freight.carriers.jsprit;
 
 import com.graphhopper.jsprit.core.algorithm.VehicleRoutingAlgorithm;
-import com.graphhopper.jsprit.core.algorithm.box.SchrimpfFactory;
+import com.graphhopper.jsprit.core.algorithm.box.Jsprit;
 import com.graphhopper.jsprit.core.problem.VehicleRoutingProblem;
 import com.graphhopper.jsprit.core.problem.solution.VehicleRoutingProblemSolution;
 import com.graphhopper.jsprit.core.util.Solutions;
@@ -36,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
@@ -86,7 +87,7 @@ public class FixedCostsTest  {
 
 		//only variable costs (per distance), no fixed costs
 		final Id<VehicleType> vehicleTypeId = Id.create( "gridType_A", VehicleType.class );
-		VehicleType carrierVehType_A = VehicleUtils.getFactory().createVehicleType( vehicleTypeId );
+		VehicleType carrierVehType_A = VehicleUtils.createVehicleType(vehicleTypeId, TransportMode.car);
 		{
 			EngineInformation engineInformation1 = carrierVehType_A.getEngineInformation();
 			VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType_A.getEngineInformation(), 0.015);
@@ -101,7 +102,7 @@ public class FixedCostsTest  {
 
 		//only fixed costs, no variable costs
 		final Id<VehicleType> vehicleTypeId1 = Id.create( "gridType_B", VehicleType.class );
-		VehicleType carrierVehType_B = VehicleUtils.getFactory().createVehicleType( vehicleTypeId1 );
+		VehicleType carrierVehType_B = VehicleUtils.createVehicleType(vehicleTypeId1, TransportMode.car);
 		{
 			EngineInformation engineInformation = carrierVehType_B.getEngineInformation();
 			VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType_A.getEngineInformation(), 0.015);
@@ -158,7 +159,7 @@ public class FixedCostsTest  {
 			VehicleRoutingProblem problem = vrpBuilder.build();
 
 			// get the algorithm out-of-the-box, search solution and get the best one.
-			VehicleRoutingAlgorithm algorithm = new SchrimpfFactory().createAlgorithm(problem);
+			VehicleRoutingAlgorithm algorithm = Jsprit.Builder.newInstance(problem).buildAlgorithm();
 			algorithm.setMaxIterations(100);
 			Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();
 			VehicleRoutingProblemSolution bestSolution = Solutions.bestOf(solutions);

@@ -40,16 +40,27 @@ public class VehicleEntry {
 	public final Waypoint.End end;
 	private final double[] slackTimes;// for all insertion points (start, stops, end)
 	private final List<Double> precedingStayTimes;// for all stops
+	private final List<Double> compressibleStopDurations;// for all stops; null: none can be compressed
 	public final double createTime;
 
 	public VehicleEntry(DvrpVehicle vehicle, Waypoint.Start start, ImmutableList<StopWaypoint> stops,
 			double[] slackTimes, List<Double> precedingStayTimes, double createTime) {
+		this(vehicle, start, stops, slackTimes, precedingStayTimes, null, createTime);
+	}
+
+	/**
+	 * @param compressibleStopDurations for each stop, by how much it ends earlier relative to its begin if it begins later
+	 *                                  (it waits, e.g. for a prebooked passenger); null if no stop can be compressed
+	 */
+	public VehicleEntry(DvrpVehicle vehicle, Waypoint.Start start, ImmutableList<StopWaypoint> stops,
+			double[] slackTimes, List<Double> precedingStayTimes, List<Double> compressibleStopDurations, double createTime) {
 		this.vehicle = vehicle;
 		this.start = start;
 		this.stops = stops;
 		this.end = Waypoint.End.OPEN_END;
 		this.slackTimes = slackTimes;
 		this.precedingStayTimes = precedingStayTimes;
+		this.compressibleStopDurations = compressibleStopDurations;
 		this.createTime = createTime;
 	}
 
@@ -60,6 +71,7 @@ public class VehicleEntry {
 		this.end = that.end;
 		this.slackTimes = that.slackTimes;
 		this.precedingStayTimes = that.precedingStayTimes;
+		this.compressibleStopDurations = that.compressibleStopDurations;
 		this.createTime = that.createTime;
 	}
 
@@ -81,5 +93,14 @@ public class VehicleEntry {
 	
 	public double getPrecedingStayTime(int index) {
 		return precedingStayTimes.get(index);
+	}
+
+	/**
+	 * By how much stop {@code index} ends earlier relative to its begin if it begins later: arriving up to this much later leaves
+	 * its departure unchanged (the stop waits, e.g. for a prebooked passenger). Unlike a preceding stay, it does not delay the
+	 * arrival at the stop.
+	 */
+	public double getCompressibleStopDuration(int index) {
+		return compressibleStopDurations == null ? 0 : compressibleStopDurations.get(index);
 	}
 }

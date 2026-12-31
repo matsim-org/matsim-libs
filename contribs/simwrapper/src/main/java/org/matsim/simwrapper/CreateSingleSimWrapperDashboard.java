@@ -32,8 +32,8 @@ import picocli.CommandLine;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @CommandLine.Command(
 	name = "dashboard",
@@ -54,6 +54,8 @@ final class CreateSingleSimWrapperDashboard implements MATSimAppCommand {
 	private final ShpOptions shp = new ShpOptions();
 	@CommandLine.Option(names = "--type", required = true, description = "Provide the dashboard type to be generated. See DashboardType enum within this class.")
 	private DashboardType dashboardType;
+	@CommandLine.Option(names = "--reference-run-directory", description = "Optional reference run for the impact analysis dashboard.")
+	private Path referenceRunDirectory;
 	@CommandLine.Parameters(arity = "1..*", description = "Path to run output directories for which the dashboards is to be generated.")
 	private List<Path> inputPaths;
 
@@ -93,10 +95,10 @@ final class CreateSingleSimWrapperDashboard implements MATSimAppCommand {
 					sw.addDashboard(new EmissionsDashboard(config.global().getCoordinateSystem()));
 				}
 				case traffic -> {
-					sw.addDashboard(new TrafficDashboard());
+					sw.addDashboard(new TrafficDashboard(Set.copyOf(config.qsim().getMainModes())));
 				}
 				case overview -> {
-					sw.addDashboard(new OverviewDashboard());
+					sw.addDashboard(new OverviewDashboard(Set.copyOf(config.qsim().getMainModes())));
 				}
 				case stuckAgent -> {
 					sw.addDashboard(new StuckAgentDashboard());
@@ -115,11 +117,12 @@ final class CreateSingleSimWrapperDashboard implements MATSimAppCommand {
 					sw.addDashboard(new PublicTransitDashboard());
 				}
 				case impactAnalysis -> {
-					HashSet<String> modes = new HashSet<>();
-					modes.add("car");
-					modes.add("freight");
-
-					sw.addDashboard(new ImpactAnalysisDashboard(modes));
+					String reference = referenceRunDirectory == null
+						? config.global().getBaseCasePathName() : referenceRunDirectory.toString();
+					sw.addDashboard(new ImpactAnalysisDashboard(null, reference, config.scoring().getMarginalUtilityOfMoney()));
+				}
+				case bvwp -> {
+					sw.addDashboard(new BvwpDashboard(Set.of("car"), Set.of("freight", "truck")));
 				}
 				default -> throw new IllegalArgumentException("unkown dashboard type: " + dashboardType);
 			}
@@ -147,8 +150,8 @@ final class CreateSingleSimWrapperDashboard implements MATSimAppCommand {
 		ODTrip,
 		trip,
 		publicTransit,
-		impactAnalysis
+		impactAnalysis,
+		bvwp
 	}
 
 }
-

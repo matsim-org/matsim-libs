@@ -3,6 +3,7 @@ package org.matsim.contrib.ev.strategic;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Optional;
 
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Person;
@@ -13,6 +14,7 @@ import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStatePropagation;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
@@ -34,14 +36,30 @@ import com.google.common.base.Preconditions;
 public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 	private final ChargingInfrastructure infrastructure;
 	private final ChargingSlotFinder candidateFinder;
+	private final StrategicChargingSlotFactory slotFactory;
+	private final Optional<ChargingStatePropagation> propagation;
 
-	public StrategicChargingSlotProvider(ChargingInfrastructure infrastructure, ChargingSlotFinder candidateFinder) {
+	public StrategicChargingSlotProvider(ChargingInfrastructure infrastructure, ChargingSlotFinder candidateFinder,
+			StrategicChargingSlotFactory slotFactory, Optional<ChargingStatePropagation> propagation) {
 		this.infrastructure = infrastructure;
 		this.candidateFinder = candidateFinder;
+		this.slotFactory = slotFactory;
+		this.propagation = propagation;
 	}
 
 	@Override
 	public List<ChargingSlot> findSlots(Person person, Plan plan, ElectricVehicle vehicle) {
+		List<ChargingSlot> slots = findPlannedSlots(person, plan);
+		
+		if (propagation.isPresent()) {
+			slots = new LinkedList<>(slots);
+			propagation.get().restoreSession(person, plan, vehicle, slots, candidateFinder);
+		}
+		
+		return slots;
+	}
+
+	private List<ChargingSlot> findPlannedSlots(Person person, Plan plan) {
 		ChargingPlans chargingPlans = ChargingPlans.get(plan);
 		ChargingPlan selectedPlan = chargingPlans.getSelectedPlan();
 
@@ -66,8 +84,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 						if (activities.indexOf(candidate.endActivity()) == chargingActivity.getEndActivityIndex()) {
 							// we found a matching candidate
 							Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-							slots.add(new ChargingSlot(candidate.startActivity(),
-									candidate.endActivity(), charger));
+							slots.add(slotFactory.createActivityBased(candidate.startActivity(), candidate.endActivity(), charger, chargingActivity));
 						}
 					}
 				}
@@ -79,7 +96,7 @@ public class StrategicChargingSlotProvider implements ChargingSlotProvider {
 							.getFollowingActivityIndex()) {
 						// we found a matching candidate
 						Charger charger = infrastructure.getChargers().get(chargingActivity.getChargerId());
-						slots.add(new ChargingSlot(candidate.leg(), chargingActivity.getDuration(), charger));
+						slots.add(slotFactory.createLegBased(candidate.leg(), chargingActivity.getDuration(), charger, chargingActivity));
 
 						Preconditions.checkState(!foundMatch);
 						foundMatch = true;

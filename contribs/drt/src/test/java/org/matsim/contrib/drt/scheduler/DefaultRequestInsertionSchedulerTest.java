@@ -27,6 +27,7 @@ import org.matsim.contrib.dvrp.path.OneToManyPathSearch;
 import org.matsim.contrib.dvrp.path.VrpPathWithTravelData;
 import org.matsim.contrib.dvrp.path.VrpPaths;
 import org.matsim.contrib.dvrp.schedule.*;
+import org.matsim.contrib.dvrp.tracker.OnlineDriveTaskTracker;
 import org.matsim.core.mobsim.framework.MobsimTimer;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.TravelTime;
@@ -176,6 +177,67 @@ public class DefaultRequestInsertionSchedulerTest {
 
     }
 
+    /**
+     * Prebooking: the vehicle is on a drive that cannot be diverted any more and that ends at the pickup link, and the
+     * passenger is ready only later. The vehicle waits in a separate wait (stay) task before the pickup stop, which
+     * starts at the earliest start time of the request.
+     */
+    @Test
+    public void testPickupAtEndOfUndivertableDrive_waitsUntilEarliestStart() {
+        Link startLink = link("start");
+        Link pickupLink = link("pickup");
+        Link dropoffLink = link("dropoff");
+        FleetSpecificationImpl fleetSpecification = new FleetSpecificationImpl();
+        fleetSpecification.addVehicleSpecification(ImmutableDvrpVehicleSpecification.newBuilder()
+                .id(V_1_ID)
+                .startLinkId(startLink.getId())
+                .capacity(6)
+                .serviceBeginTime(0)
+                .serviceEndTime(1000)
+                .build());
+        Fleet fleet = Fleets.createDefaultFleet(fleetSpecification, dvrpVehicleSpecification -> startLink);
+        MobsimTimer timer = new MobsimTimer(1);
+        timer.setTime(CURRENT_TIME);
+        DefaultRequestInsertionScheduler insertionScheduler = getDefaultRequestInsertionScheduler(fleet, timer);
+        DvrpVehicle vehicle = fleet.getVehicles().get(V_1_ID);
+
+        // the vehicle is driving to the pickup link (arrival at 20) and cannot be diverted
+        vehicle.getSchedule().nextTask();
+        vehicle.getSchedule().getCurrentTask().setEndTime(CURRENT_TIME);
+        LeastCostPathCalculator.Path path = new LeastCostPathCalculator.Path(null, List.of(), DRIVE_TIME, 0);
+        VrpPathWithTravelData drivePath = VrpPaths.createPath(startLink, pickupLink, CURRENT_TIME, path, TRAVEL_TIME);
+        DrtDriveTask driveTask = new DrtDriveTask(drivePath, DrtDriveTask.TYPE);
+        vehicle.getSchedule().addTask(driveTask);
+        vehicle.getSchedule().nextTask();
+        OnlineDriveTaskTracker tracker = org.mockito.Mockito.mock(OnlineDriveTaskTracker.class);
+        org.mockito.Mockito.when(tracker.getDiversionPoint()).thenReturn(null);
+        org.mockito.Mockito.when(tracker.predictEndTime()).thenReturn(driveTask.getEndTime());
+        driveTask.initTaskTracker(tracker);
+
+        double earliestStart = 100;
+        DrtRequest request = request("r", pickupLink, dropoffLink, CURRENT_TIME, 500, earliestStart, 200);
+        Waypoint.Start start = start(driveTask, driveTask.getEndTime(), pickupLink, integerLoadType.getEmptyLoad());
+        var vehicleEntry = entry(vehicle, start);
+        var detourTimeInfo = new InsertionDetourTimeCalculator.DetourTimeInfo(
+                new InsertionDetourTimeCalculator.PickupDetourInfo(earliestStart + STOP_DURATION,
+                        earliestStart + STOP_DURATION, earliestStart + STOP_DURATION - driveTask.getEndTime()),
+                new InsertionDetourTimeCalculator.DropoffDetourInfo(earliestStart + STOP_DURATION + DRIVE_TIME,
+                        earliestStart + STOP_DURATION + DRIVE_TIME, DRIVE_TIME + STOP_DURATION));
+        InsertionWithDetourData insertion = insertion(vehicleEntry, 0, 0, detourData(0, DRIVE_TIME, DRIVE_TIME, 0),
+                request, detourTimeInfo);
+
+        var taskPair = insertionScheduler.scheduleRequest(AcceptedDrtRequest.createFromOriginalRequest(request, 60),
+                insertion);
+
+        List<? extends Task> tasks = vehicle.getSchedule().getTasks();
+        Task afterDrive = tasks.get(driveTask.getTaskIdx() + 1);
+        assertThat(afterDrive).isInstanceOf(DrtStayTask.class);
+        assertThat(afterDrive.getBeginTime()).isEqualTo(driveTask.getEndTime());
+        assertThat(afterDrive.getEndTime()).isEqualTo(earliestStart);
+        assertThat(taskPair.pickupTask.getBeginTime()).isEqualTo(earliestStart);
+        assertThat(taskPair.pickupTask.getEndTime()).isEqualTo(earliestStart + STOP_DURATION);
+    }
+
     private InsertionDetourTimeCalculator.DetourTimeInfo detourTimeInfo() {
         return new InsertionDetourTimeCalculator.DetourTimeInfo(
                 new InsertionDetourTimeCalculator.PickupDetourInfo(R1_PU_TIME + STOP_DURATION, R1_PU_TIME + STOP_DURATION, 0.),
@@ -249,6 +311,27 @@ public class DefaultRequestInsertionSchedulerTest {
                 .toLink(toLink)
                 .mode(mode)
                 .build();
+    }
+
+    /** A pickup joins an existing stop task only on its link, not at a capacity change, and only if the stop has not left yet. */
+    @Test
+    public void testCanMergePickup() {
+        Link pickupLink = link("pickup");
+        // latest departure 200, as if a boarding passenger must leave by then (without passengers there is no limit)
+        DrtStopTask stop = new DefaultDrtStopTask(100, 200, pickupLink) {
+            @Override
+            public double calcLatestDepartureTime() {
+                return 200;
+            }
+        };
+
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 150)).isTrue();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 200)).isTrue(); // leaves at 200
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, pickupLink, 201)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(stop, link("other"), 150)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(null, pickupLink, 150)).isFalse();
+        assertThat(DefaultRequestInsertionScheduler.canMergePickup(
+                new DefaultDrtCapacityChangeTask(100, 200, pickupLink, integerLoadType.fromInt(4)), pickupLink, 150)).isFalse();
     }
 
     private Link link(String id) {

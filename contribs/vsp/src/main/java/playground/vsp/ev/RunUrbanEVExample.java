@@ -66,8 +66,6 @@ import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 import org.matsim.vehicles.VehiclesFactory;
 
-import static org.matsim.core.config.groups.ScoringConfigGroup.*;
-
 /**
  * this is an example of how to run MATSim with the UrbanEV module which inserts charging activities for all legs which use a EV.
  * By default, {@link ElectricFleetUpdater} is used, which declares any vehicle as an EV
@@ -116,9 +114,9 @@ public class RunUrbanEVExample {
 		config.controller().setCompressionType(ControllerConfigGroup.CompressionType.gzip);
 
 		//register charging interaction activities for car
-		config.scoring().addActivityParams(
+		config.scoring().addDefaultActivityParams(
 				new ActivityParams(TransportMode.car + UrbanEVModule.PLUGOUT_INTERACTION).setScoringThisActivityAtAll(false ) );
-		config.scoring().addActivityParams(
+		config.scoring().addDefaultActivityParams(
 				new ActivityParams( TransportMode.car + UrbanEVModule.PLUGIN_INTERACTION).setScoringThisActivityAtAll( false ) );
 		return config;
 	}
@@ -172,7 +170,7 @@ public class RunUrbanEVExample {
 			mode2Vehicle.put(TransportMode.bike, bikeVehicle.getId());
 
 			//override the attribute - we assume to need car and bike only
-			VehicleUtils.insertVehicleIdsIntoAttributes(person, mode2Vehicle);
+			VehicleUtils.insertVehicleIdsIntoPersonAttributes( person, mode2Vehicle );
 		}
 	}
 }

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
@@ -31,6 +32,7 @@ import org.matsim.contrib.ev.charging.QueuedAtChargerEvent;
 import org.matsim.contrib.ev.charging.QueuedAtChargerEventHandler;
 import org.matsim.contrib.ev.charging.QuitQueueAtChargerEvent;
 import org.matsim.contrib.ev.charging.QuitQueueAtChargerEventHandler;
+import org.matsim.contrib.ev.charging.TimeSequence;
 import org.matsim.contrib.ev.discharging.DrivingEnergyConsumptionEvent;
 import org.matsim.contrib.ev.discharging.DrivingEnergyConsumptionEventHandler;
 import org.matsim.contrib.ev.discharging.IdlingEnergyConsumptionEvent;
@@ -39,11 +41,15 @@ import org.matsim.contrib.ev.fleet.ElectricFleetSpecification;
 import org.matsim.contrib.ev.fleet.ElectricVehicleSpecification;
 import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
-import org.matsim.contrib.ev.strategic.costs.ChargingCostCalculator;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
 import org.matsim.contrib.ev.strategic.reservation.AdvanceReservationEvent;
 import org.matsim.contrib.ev.strategic.reservation.AdvanceReservationEventHandler;
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoringParameters.ChargerTypeParams;
+import org.matsim.contrib.ev.strategic.tariff.ChargingCostListener;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffEvent;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffEventListener;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
 import org.matsim.contrib.ev.withinday.WithinDayEvEngine;
 import org.matsim.contrib.ev.withinday.events.AbortChargingAttemptEvent;
 import org.matsim.contrib.ev.withinday.events.AbortChargingAttemptEventHandler;
@@ -61,20 +67,21 @@ import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleUtils;
 
+import com.google.common.base.Preconditions;
 import com.google.common.util.concurrent.AtomicDouble;
 
 /**
  * This class manages the scoring of charging plans. See the documentation of
  * the package or the respective ChargingPlanScoringParameters for more
  * information on the individaul scoring dimensions.
- * 
+ *
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
 public class ChargingPlanScoring implements IterationStartsListener, ScoringListener, AbortChargingProcessEventHandler,
 		AbortChargingAttemptEventHandler, DrivingEnergyConsumptionEventHandler, IdlingEnergyConsumptionEventHandler,
 		ChargingEndEventHandler, QueuedAtChargerEventHandler, QuitQueueAtChargerEventHandler, ChargingStartEventHandler,
 		LinkEnterEventHandler, LinkLeaveEventHandler, VehicleLeavesTrafficEventHandler, EnergyChargedEventHandler,
-		AdvanceReservationEventHandler,
+		AdvanceReservationEventHandler, ChargingTariffEventListener,
 		MobsimEngine {
 	static public final String MINIMUM_SOC_PERSON_ATTRIBUTE = "sevc:minimumSoc";
 	static public final String MINIMUM_END_SOC_PERSON_ATTRIBUTE = "sevc:minimumEndSoc";
@@ -91,28 +98,40 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 	private final ChargingInfrastructureSpecification infrastructure;
 
 	private final ChargingPlanScoringParameters parameters;
-	private final ChargingCostCalculator costCalculator;
+	private final ChargingTariffRegistry tariffRegistry;
 
 	private final String chargingMode;
 
 	private final ScoringTracker tracker;
 	private final TimeInterpretation timeInterpretation;
+	private final ChargingCostListener costListener;
 
 	public ChargingPlanScoring(EventsManager eventsManager, Population population, Network network,
 			TimeInterpretation timeInterpretation, ElectricFleetSpecification fleet,
 			ChargingInfrastructureSpecification infrastructure,
-			ChargingCostCalculator costCalculator,
-			ChargingPlanScoringParameters parameters, String chargingMode, ScoringTracker tracker) {
+			ChargingTariffRegistry tariffRegistry,
+			ChargingPlanScoringParameters parameters, String chargingMode, ScoringTracker tracker, double chargeTimeStep) {
+		this(eventsManager, population, network, timeInterpretation, fleet, infrastructure, tariffRegistry,
+				parameters, chargingMode, tracker, chargeTimeStep, new ChargingCostListener() {});
+	}
+
+	public ChargingPlanScoring(EventsManager eventsManager, Population population, Network network,
+			TimeInterpretation timeInterpretation, ElectricFleetSpecification fleet,
+			ChargingInfrastructureSpecification infrastructure, ChargingTariffRegistry tariffRegistry,
+			ChargingPlanScoringParameters parameters, String chargingMode, ScoringTracker tracker, double chargeTimeStep,
+			ChargingCostListener costListener) {
 		this.eventsManager = eventsManager;
+		this.costListener = costListener;
 		this.population = population;
 		this.network = network;
 		this.timeInterpretation = timeInterpretation;
 		this.fleet = fleet;
 		this.infrastructure = infrastructure;
-		this.costCalculator = costCalculator;
+		this.tariffRegistry = tariffRegistry;
 		this.parameters = parameters;
 		this.chargingMode = chargingMode;
 		this.tracker = tracker;
+		this.chargingPeriod = chargeTimeStep;
 
 		initializePersons();
 		initializeChargerTypeConstants();
@@ -296,6 +315,7 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 
 	@Override
 	public void handleEvent(EnergyChargedEvent event) {
+		trackPowerForEnergyCost(event);
 		handleEnergy(event.getTime(), event.getVehicleId(), event.getEndCharge());
 	}
 
@@ -442,10 +462,57 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 
 	// COST scoring
 
-	private record ChargingStartState(double time, double charge, Id<Charger> chargerId) {
+	private final double chargingPeriod;
+
+	static class PowerTracker {
+		private final double chargeTimeStep;
+		private TimeSequence.Builder<Double> sequence_W = null;
+
+		private double previousEndTime = Double.NEGATIVE_INFINITY;
+		private double previousPower = 0.0;
+
+		PowerTracker(double chargeTimeStep) {
+			this.chargeTimeStep = chargeTimeStep;
+		}
+
+		void process(double eventTime, double chargedEnergy_J) {
+			Preconditions.checkArgument(eventTime % chargeTimeStep == 0);
+			double power_W = chargedEnergy_J / chargeTimeStep;
+
+			if (sequence_W == null) {
+				sequence_W = TimeSequence.builder(0.0);
+				previousEndTime = eventTime;
+			}
+
+			if (eventTime - previousEndTime > 1e-3) {
+				// not continuous, there has been a zero power gap
+				sequence_W.breakpoint(previousEndTime, 0.0);
+				previousPower = 0.0;
+			}
+
+			if (power_W != previousPower) {
+				// current period has a different power level
+				sequence_W.breakpoint(eventTime, power_W);
+				previousPower = power_W;
+			}
+
+			previousEndTime = eventTime + chargeTimeStep;
+		}
+
+		TimeSequence<Double> finish() {
+			if (sequence_W == null) {
+				return TimeSequence.of(0.0);
+			}
+
+			return sequence_W.breakpoint(previousEndTime, 0.0).build();
+		}
+	}
+
+	private record ChargingStartState(double time, double charge, Id<Charger> chargerId, PowerTracker powerTracker) {
 	}
 
 	private final IdMap<Vehicle, ChargingStartState> chargingStartStates = new IdMap<>(Vehicle.class);
+	private final IdMap<Vehicle, Id<ChargingTariff>> registeredTariffs = new IdMap<>(Vehicle.class);
 
 	private record MoneyRecord(Id<Person> personId, Id<Charger> chargerId, double amount) {
 	}
@@ -458,26 +525,41 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 	}
 
 	private void handleStartCharging(ChargingStartEvent event) {
+		registeredTariffs.remove(event.getVehicleId());
+
 		chargingStartStates.put(event.getVehicleId(),
-				new ChargingStartState(event.getTime(), event.getCharge(), event.getChargerId()));
+				new ChargingStartState(event.getTime(), event.getCharge(), event.getChargerId(), new PowerTracker(chargingPeriod)));
+	}
+
+	private void trackPowerForEnergyCost(EnergyChargedEvent event) {
+		ChargingStartState state = Objects.requireNonNull(chargingStartStates.get(event.getVehicleId()));
+		state.powerTracker.process(event.getTime(), event.getEnergy());
 	}
 
 	private void handleFinishCharging(ChargingEndEvent event) {
 		handleFinishCharging(event.getVehicleId(), event.getTime(), event.getCharge());
 	}
 
+	@Override
+	public void handleEvent(ChargingTariffEvent event) {
+		registeredTariffs.put(event.getVehicleId(), event.getTariffId());
+	}
+
 	private void handleFinishCharging(Id<Vehicle> vehicleId, double endTime, double endCharge) {
 		ChargingStartState start = chargingStartStates.remove(vehicleId);
 
 		if (start != null) {
-			double duration = endTime - start.time;
-			double energy = endCharge - start.charge;
-
 			Id<Person> personId = getPerson(vehicleId);
 
 			if (personId != null) {
-				double cost = costCalculator.calculateChargingCost(personId, start.chargerId, start.time, duration,
-						energy);
+				TimeSequence<Double> power_W = start.powerTracker.finish();
+
+				ChargingTariff tariff = tariffRegistry.getTariff(registeredTariffs.get(vehicleId));
+				double cost = tariff.calculateChargingCost(personId, start.chargerId, start.time, endTime,
+						power_W);
+				costListener.recordChargingCost(personId, vehicleId, start.chargerId, tariff, start.time, endTime,
+						power_W, cost);
+
 				addScoreForVehicle(vehicleId, cost * parameters.getCost());
 				trackScoreForVehicle(endTime, vehicleId, "cost", cost * parameters.getCost(), cost);
 
@@ -492,12 +574,22 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 		for (Id<Vehicle> vehicleId : new ArrayList<>(chargingStartStates.keySet())) {
 			handleFinishCharging(vehicleId, time, energy.get(vehicleId).current);
 		}
+		costListener.finishCosts(time);
 	}
 
 	private void handleReservationCost(AdvanceReservationEvent event) {
-		double cost = costCalculator.calculateReservationCost(event.getPersonId(), event.getChargerId(),
+		ChargingTariff tariff = tariffRegistry.getTariff(event.getTariffId());
+		double cost = tariff.calculateReservationCost(event.getPersonId(), event.getChargerId(),
 				event.getEndTime() - event.getStartTime());
-		moneyEvents.add(new MoneyRecord(event.getPersonId(), event.getChargerId(), cost));
+		costListener.recordReservationCost(event, cost);
+
+		addScoreForVehicle(event.getVehicleId(), cost * parameters.getCost());
+		trackScoreForVehicle(event.getTime(), event.getVehicleId(), "reservation_cost", cost * parameters.getCost(),
+				cost);
+
+		if (cost != 0.0) {
+			moneyEvents.add(new MoneyRecord(event.getPersonId(), event.getChargerId(), cost));
+		}
 	}
 
 	// CHARGER TYPE SCORING
@@ -611,14 +703,6 @@ public class ChargingPlanScoring implements IterationStartsListener, ScoringList
 		}
 
 		moneyEvents.clear();
-	}
-
-	@Override
-	public void onPrepareSim() {
-	}
-
-	@Override
-	public void afterSim() {
 	}
 
 	@Override

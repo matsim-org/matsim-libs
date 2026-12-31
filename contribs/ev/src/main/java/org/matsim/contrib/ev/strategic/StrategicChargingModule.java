@@ -1,8 +1,12 @@
 package org.matsim.contrib.ev.strategic;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.Population;
+import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.charging.ChargingPower;
 import org.matsim.contrib.ev.discharging.DriveEnergyConsumption;
 import org.matsim.contrib.ev.fleet.ElectricFleetSpecification;
@@ -16,19 +20,26 @@ import org.matsim.contrib.ev.strategic.access.ChargerAccess;
 import org.matsim.contrib.ev.strategic.access.SubscriptionRegistry;
 import org.matsim.contrib.ev.strategic.analysis.ChargerTypeAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.ChargingPlanScoringListener;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysis;
+import org.matsim.contrib.ev.strategic.analysis.ChargingTariffAnalysisListener;
 import org.matsim.contrib.ev.strategic.analysis.PersonSocWriter;
-import org.matsim.contrib.ev.strategic.costs.ChargingCostCalculator;
-import org.matsim.contrib.ev.strategic.costs.ChargingCostModule;
+import org.matsim.contrib.ev.strategic.estimation.ChargerWaitingTimeModule;
 import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.infrastructure.DefaultChargerProvidersModule;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlansConverter;
+import org.matsim.contrib.ev.strategic.power.DefaultPowerStrategy;
+import org.matsim.contrib.ev.strategic.power.PowerInformation;
+import org.matsim.contrib.ev.strategic.power.PowerStrategiesModule;
+import org.matsim.contrib.ev.strategic.power.PowerStrategy;
+import org.matsim.contrib.ev.strategic.propagation.ChargingStateStore;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningAlgorithm;
 import org.matsim.contrib.ev.strategic.replanning.StrategicChargingReplanningStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingInnovationParameters;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingPlanCalculatorFactory;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.ConstrainedChargingPlanInnovator;
+import org.matsim.contrib.ev.strategic.replanning.innovator.DefaultPowerStrategySelector;
 import org.matsim.contrib.ev.strategic.replanning.innovator.EmptyChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.RandomChargingPlanInnovator;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.ChargerSelector;
@@ -42,6 +53,10 @@ import org.matsim.contrib.ev.strategic.replanning.selector.RandomChargingPlanSel
 import org.matsim.contrib.ev.strategic.scoring.ChargingPlanScoring;
 import org.matsim.contrib.ev.strategic.scoring.ScoringTracker;
 import org.matsim.contrib.ev.strategic.scoring.StrategicChargingScoringFunction;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffsModule;
+import org.matsim.contrib.ev.strategic.v2g.V2GModule;
+import org.matsim.contrib.ev.withinday.ChargingSlotFactory;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.WithinDayEvConfigGroup;
 import org.matsim.contrib.ev.withinday.analysis.WithinDayChargingAnalysisHandler;
@@ -56,7 +71,6 @@ import org.matsim.core.scoring.functions.CharyparNagelScoringFunctionFactory;
 import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.vehicles.Vehicles;
 
-import com.google.common.base.Preconditions;
 import com.google.inject.Key;
 import com.google.inject.Provider;
 import com.google.inject.Provides;
@@ -79,18 +93,27 @@ public class StrategicChargingModule extends AbstractModule {
 		WithinDayEvConfigGroup withinDayConfig = WithinDayEvConfigGroup.get(getConfig());
 
 		install(new DefaultChargerProvidersModule());
-		installOverridingQSimModule(new StrategicChargingQSimModule());
+		
+		StrategicChargingQSimModule qsimModule = new StrategicChargingQSimModule();
+		qsimModule.setConfig(getConfig());
+		installOverridingQSimModule(qsimModule);
+		
+		bind(FallbackEndTimeWarning.class).in(Singleton.class);
 
 		addPlanStrategyBinding(StrategicChargingReplanningStrategy.STRATEGY)
-				.toProvider(StrategicChargingReplanningStrategy.class);
+			.toProvider(StrategicChargingReplanningStrategy.class);
 
 		addControllerListenerBinding().to(ChargerTypeAnalysisListener.class);
 		addEventHandlerBinding().to(ChargerTypeAnalysisListener.class);
 
 		bind(Key.get(TravelTime.class, Names.named(MODE_BINDING)))
-				.to(Key.get(TravelTime.class, Names.named(withinDayConfig.getCarMode())));
+			.to(Key.get(TravelTime.class, Names.named(withinDayConfig.getCarMode())));
 
 		StrategicChargingConfigGroup chargingConfig = StrategicChargingConfigGroup.get(getConfig());
+		
+		if (chargingConfig.getPropagateChargingState()) {
+			bind(ChargingStateStore.class).in(Singleton.class);
+		}
 
 		switch (chargingConfig.getSelectionStrategy()) {
 			case Best:
@@ -118,14 +141,16 @@ public class StrategicChargingModule extends AbstractModule {
 
 		if (innovation.getConstraintIterations() > 0) {
 			bind(Key.get(ChargingPlanInnovator.class, Names.named(ACTIVE_INNOVATOR)))
-					.to(ConstrainedChargingPlanInnovator.class);
+				.to(ConstrainedChargingPlanInnovator.class);
 		} else {
 			bind(Key.get(ChargingPlanInnovator.class, Names.named(ACTIVE_INNOVATOR)))
-					.to(ChargingPlanInnovator.class);
+				.to(ChargingPlanInnovator.class);
 		}
 
 		addControllerListenerBinding().to(ChargingPlanScoring.class);
 		addControllerListenerBinding().to(ChargingPlanScoringListener.class);
+		bind(ChargingTariffAnalysisListener.class).in(Singleton.class);
+		addControllerListenerBinding().to(ChargingTariffAnalysisListener.class);
 
 		if (chargingConfig.getChargerSelector().equals(RandomChargerSelector.NAME)) {
 			bind(ChargerSelector.Factory.class).to(RandomChargerSelector.Factory.class);
@@ -137,55 +162,72 @@ public class StrategicChargingModule extends AbstractModule {
 			bind(ScoringFunctionFactory.class).to(StrategicChargingScoringFunction.Factory.class).in(Singleton.class);
 		}
 
-		install(new ChargingCostModule());
-
 		addAttributeConverterBinding(ChargingPlans.class).to(ChargingPlansConverter.class);
 
 		bind(ChargerAccess.class).to(AttributeBasedChargerAccess.class);
 
 		install(new ChargerReservationModule(
-				chargingConfig.getOnlineSearchStrategy().equals(AlternativeSearchStrategy.ReservationBased)));
+			chargingConfig.getOnlineSearchStrategy().equals(AlternativeSearchStrategy.ReservationBased)));
 
 		addControllerListenerBinding().to(PersonSocWriter.class);
+
+		install(new PowerStrategiesModule());
+		install(new ChargingTariffsModule());
+
+		bind(RandomChargingPlanInnovator.PowerStrategySelector.class).to(DefaultPowerStrategySelector.class);
+
+		bind(ChargingSlotFactory.class).to(StrategicChargingSlotFactory.class);
+
+		install(new V2GModule());
+
+		install(new ChargerWaitingTimeModule());
 	}
 
 	@Provides
 	@Singleton
-	ChargingPlansConverter provideChargingPlansConverter() {
-		return new ChargingPlansConverter();
+	ChargingPlansConverter provideChargingPlansConverter(
+			Map<String, Class<? extends PowerInformation>> powerInformationTypes) {
+		return new ChargingPlansConverter(powerInformationTypes);
 	}
 
 	@Provides
 	@Singleton
 	ChargingPlanScoring provideChargingPlanScoring(EventsManager eventsManager, Population population, Network network,
-			TimeInterpretation timeInterpretation, ElectricFleetSpecification fleet,
-			ChargingInfrastructureSpecification infrastructure,
-			ChargingCostCalculator costCalculator,
-			StrategicChargingConfigGroup scConfig, WithinDayEvConfigGroup withinConfig, ScoringTracker tracker) {
+	                                               TimeInterpretation timeInterpretation, ElectricFleetSpecification fleet,
+	                                               ChargingInfrastructureSpecification infrastructure,
+	                                               ChargingTariffRegistry tariffRegistry,
+	                                               StrategicChargingConfigGroup scConfig, WithinDayEvConfigGroup withinConfig, ScoringTracker tracker, EvConfigGroup evConfig,
+	                                               ChargingTariffAnalysis analysis) {
 		return new ChargingPlanScoring(eventsManager, population, network, timeInterpretation, fleet, infrastructure,
-				costCalculator,
-				scConfig.getScoringParameters(),
-				withinConfig.getCarMode(), tracker);
+			tariffRegistry,
+			scConfig.getScoringParameters(),
+			withinConfig.getCarMode(), tracker, evConfig.getChargeTimeStep(), analysis);
+	}
+
+	@Provides
+	@Singleton
+	ChargingTariffAnalysis provideChargingTariffAnalysis(StrategicChargingConfigGroup config, EvConfigGroup evConfig) {
+		return new ChargingTariffAnalysis(config, evConfig.getChargeTimeStep());
 	}
 
 	@Provides
 	@Singleton
 	ScoringTracker provideScoringTracker(OutputDirectoryHierarchy outputHierarchy,
-			StrategicChargingConfigGroup config) {
+	                                     StrategicChargingConfigGroup config) {
 		return new ScoringTracker(outputHierarchy, config.getScoreTrackingInterval());
 	}
 
 	@Provides
 	StrategicChargingReplanningStrategy provideChargingPlanStrategy(
-			Provider<StrategicChargingReplanningAlgorithm> algorithmProvider) {
+		Provider<StrategicChargingReplanningAlgorithm> algorithmProvider) {
 		return new StrategicChargingReplanningStrategy(getConfig().global(), algorithmProvider);
 	}
 
 	@Provides
 	StrategicChargingReplanningAlgorithm provideStrategicReplanningAlgorithm(ChargingPlanSelector selector,
-			@Named(ACTIVE_INNOVATOR) ChargingPlanInnovator creator, StrategicChargingConfigGroup config) {
+	                                                                         @Named(ACTIVE_INNOVATOR) ChargingPlanInnovator creator, StrategicChargingConfigGroup config) {
 		return new StrategicChargingReplanningAlgorithm(selector, creator, config.getSelectionProbability(),
-				config.getMaximumChargingPlans());
+			config.getMaximumChargingPlans());
 	}
 
 	@Provides
@@ -210,69 +252,73 @@ public class StrategicChargingModule extends AbstractModule {
 
 	@Provides
 	RandomChargingPlanInnovator provideRandomChargingPlanCreator(ChargerProvider chargerProvider,
-			Scenario scenario, StrategicChargingConfigGroup config, WithinDayEvConfigGroup withinConfig,
-			TimeInterpretation timeInterpretation, ChargerSelector.Factory selectorFactory,
-			ChargerReservability chargerReservability, ChargingInfrastructureSpecification infrastructure,
-			ChargerAccess chargerAccess) {
+	                                                             Scenario scenario, StrategicChargingConfigGroup config, WithinDayEvConfigGroup withinConfig,
+	                                                             TimeInterpretation timeInterpretation, ChargerSelector.Factory selectorFactory,
+	                                                             ChargerReservability chargerReservability, ChargingInfrastructureSpecification infrastructure,
+	                                                             ChargerAccess chargerAccess, RandomChargingPlanInnovator.PowerStrategySelector powerStrategySelector,
+																 ChargingTariffRegistry tariffRegistry) {
 		ChargingSlotFinder candidateFinder = new ChargingSlotFinder(scenario, withinConfig.getCarMode());
 		return new RandomChargingPlanInnovator(chargerProvider, candidateFinder, timeInterpretation, config,
-				(RandomChargingPlanInnovator.Parameters) config.getInnovationParameters(), selectorFactory,
-				chargerReservability, infrastructure, chargerAccess);
+			(RandomChargingPlanInnovator.Parameters) config.getInnovationParameters(), selectorFactory,
+			chargerReservability, infrastructure, chargerAccess, tariffRegistry, powerStrategySelector);
+	}
+
+	@Provides
+	DefaultPowerStrategySelector provideDefaultPowerStrategySelector(Map<String, PowerStrategy> strategies, DefaultPowerStrategy defaultStrategy) {
+		return new DefaultPowerStrategySelector(strategies, defaultStrategy);
 	}
 
 	@Provides
 	ConstrainedChargingPlanInnovator provideConstrainedChargingPlanInnovator(
-			ChargingPlanInnovator innovator,
-			ElectricFleetSpecification electricFleetSpecification, ChargingPlanCalculatorFactory calculatorFactory,
-			StrategicChargingConfigGroup sevcConfig,
-			WithinDayEvConfigGroup wevcConfig) {
+		ChargingPlanInnovator innovator,
+		ElectricFleetSpecification electricFleetSpecification, ChargingPlanCalculatorFactory calculatorFactory,
+		StrategicChargingConfigGroup sevcConfig,
+		WithinDayEvConfigGroup wevcConfig) {
 		ChargingInnovationParameters parameters = sevcConfig
-				.getInnovationParameters();
+			.getInnovationParameters();
 		return new ConstrainedChargingPlanInnovator(innovator,
-				electricFleetSpecification, calculatorFactory,
-				parameters.getConstraintIterations(), wevcConfig.getCarMode(), parameters.getConstraintErrorMode(),
-				parameters.getConstraintFallbackBehavior());
+			electricFleetSpecification, calculatorFactory,
+			parameters.getConstraintIterations(), wevcConfig.getCarMode(), parameters.getConstraintErrorMode(),
+			parameters.getConstraintFallbackBehavior());
 	}
 
 	@Provides
 	@Singleton
 	ChargingPlanCalculatorFactory provideChargingPlanCalculatorFactory(TimeInterpretation timeInterpretation,
-			Network network, @Named(MODE_BINDING) TravelTime travelTime,
-			ElectricFleetSpecification electricFleetSpecification,
-			ChargingInfrastructureSpecification chargingInfrastructureSpecification,
-			DriveEnergyConsumption.Factory driveEnergyConsumptionFactory, ChargingPower.Factory chargingPowerFactory,
-			QSimConfigGroup qsimConfig, WithinDayEvConfigGroup wevcConfig) {
-		Preconditions.checkState(qsimConfig.getEndTime().isDefined(),
-				"QSim end time must be defined when using constrained charging innovation");
-
+	                                                                   Network network, @Named(MODE_BINDING) TravelTime travelTime,
+	                                                                   ElectricFleetSpecification electricFleetSpecification,
+	                                                                   ChargingInfrastructureSpecification chargingInfrastructureSpecification,
+	                                                                   DriveEnergyConsumption.Factory driveEnergyConsumptionFactory, ChargingPower.Factory chargingPowerFactory,
+	                                                                   StrategicChargingConfigGroup sevcConfig, WithinDayEvConfigGroup wevcConfig,
+	                                                                   QSimConfigGroup qsimConfig) {
 		return new ChargingPlanCalculatorFactory(timeInterpretation, network, travelTime, electricFleetSpecification,
-				chargingInfrastructureSpecification, driveEnergyConsumptionFactory, chargingPowerFactory,
-				1.0, qsimConfig.getEndTime().seconds(), wevcConfig.getCarMode());
+			chargingInfrastructureSpecification, driveEnergyConsumptionFactory, chargingPowerFactory,
+			1.0, sevcConfig.getPlanningEndTime(qsimConfig), wevcConfig.getCarMode());
 	}
 
 	@Provides
 	@Singleton
 	ChargerTypeAnalysisListener provideChargerTypeAnalysisListener(OutputDirectoryHierarchy outputHierarchy,
-			ChargingInfrastructureSpecification infrastructure, EventsManager eventsManager,
-			WithinDayChargingAnalysisHandler analysisHandler) {
+	                                                               ChargingInfrastructureSpecification infrastructure, EventsManager eventsManager,
+	                                                               WithinDayChargingAnalysisHandler analysisHandler) {
 		return new ChargerTypeAnalysisListener(outputHierarchy, infrastructure, analysisHandler, eventsManager);
 	}
 
 	@Provides
 	@Singleton
 	ChargingPlanScoringListener provideChargingPlanScoringListener(Population population,
-			OutputDirectoryHierarchy outputHierarchy) {
+	                                                               OutputDirectoryHierarchy outputHierarchy) {
 		return new ChargingPlanScoringListener(population, outputHierarchy);
 	}
 
 	@Provides
 	@Singleton
-	StrategicChargingScoringFunction.Factory provideStrategicChargingScoringFunctiony(Scenario scenario,
-			WithinDayEvConfigGroup withinDayConfig, StrategicChargingConfigGroup chargingConfig,
-			ChargingPlanScoring chargingScoring) {
+	StrategicChargingScoringFunction.Factory provideStrategicChargingScoringFunction(Scenario scenario,
+	                                                                                  WithinDayEvConfigGroup withinDayConfig, StrategicChargingConfigGroup chargingConfig,
+	                                                                                  ChargingPlanScoring chargingScoring) {
 		CharyparNagelScoringFunctionFactory delegate = new CharyparNagelScoringFunctionFactory(scenario);
 		return new StrategicChargingScoringFunction.Factory(delegate, chargingScoring,
-				chargingConfig.getChargingScoreWeight());
+			chargingConfig.getChargingScoreWeight());
 	}
 
 	@Provides
@@ -295,27 +341,33 @@ public class StrategicChargingModule extends AbstractModule {
 
 	@Provides
 	@Singleton
-	RandomChargerSelector.Factory provideRandomChargerSelectorFactory() {
-		return new RandomChargerSelector.Factory();
+	RandomChargerSelector.Factory provideRandomChargerSelectorFactory(ChargingTariffRegistry tariffRegistry) {
+		return new RandomChargerSelector.Factory(tariffRegistry);
 	}
 
 	@Provides
 	@Singleton
-	MinimalCostChargerSelector.Factory provideMinimalCostChargerSelectorFactory(ChargingCostCalculator costCalculator,
-			WithinDayEvConfigGroup config, TimeInterpretation timeInterpretation,
-			@Named(MODE_BINDING) TravelTime travelTime, Network network,
-			DriveEnergyConsumption.Factory driveFactory,
-			ChargingPower.Factory chargingFactory,
-			Vehicles vehicles, ElectricFleetSpecification fleet) {
+	MinimalCostChargerSelector.Factory provideMinimalCostChargerSelectorFactory(ChargingTariffRegistry tariffRegistry,
+	                                                                            WithinDayEvConfigGroup config, TimeInterpretation timeInterpretation,
+	                                                                            @Named(MODE_BINDING) TravelTime travelTime, Network network,
+	                                                                            DriveEnergyConsumption.Factory driveFactory,
+	                                                                            ChargingPower.Factory chargingFactory,
+	                                                                            Vehicles vehicles, ElectricFleetSpecification fleet) {
 		EnergyHelper.Factory energyFactory = new EnergyHelper.Factory(timeInterpretation, travelTime, network,
-				driveFactory, chargingFactory, vehicles, fleet, config.getCarMode());
-		return new MinimalCostChargerSelector.Factory(costCalculator, energyFactory);
+			driveFactory, chargingFactory, vehicles, fleet, config.getCarMode());
+		return new MinimalCostChargerSelector.Factory(energyFactory, tariffRegistry);
 	}
 
 	@Provides
 	@Singleton
-	PersonSocWriter providPersonSocWriter(Population population, OutputDirectoryHierarchy outputDirectoryHierarchy,
-			ControllerConfigGroup controllerConfig) {
+	PersonSocWriter providePersonSocWriter(Population population, OutputDirectoryHierarchy outputDirectoryHierarchy,
+	                                      ControllerConfigGroup controllerConfig) {
 		return new PersonSocWriter(population, outputDirectoryHierarchy, controllerConfig.getCompressionType());
+	}
+
+	@Provides
+	@Singleton
+	StrategicChargingSlotFactory provideStrategicChargingSlotFactory() {
+		return new StrategicChargingSlotFactory();
 	}
 }

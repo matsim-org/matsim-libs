@@ -45,7 +45,7 @@ public class ShiftChargingLogic {
      * @param ev The electric vehicle
      * @return Optional containing the charger and strategy if found, empty otherwise
      */
-    public Optional<ChargerWithStrategy> findAvailableCharger(OperationFacility facility, ElectricVehicle ev) {
+    public Optional<ChargerWithStrategy> findAvailableCharger(double startTime, OperationFacility facility, ElectricVehicle ev) {
         // Check if there's an appropriate charger available
         List<Id<Charger>> chargerIds = facility.getChargers();
         if (chargerIds.isEmpty() || chargingInfrastructure == null) {
@@ -57,15 +57,15 @@ public class ShiftChargingLogic {
                 .map(id -> chargingInfrastructure.getChargers().get(id))
                 .filter(charger -> charger != null && 
                         shiftsParams.getBreakChargerType().equals(charger.getChargerType()))
-                .filter(charger -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger) == 0)
+                .filter(charger -> ChargingEstimations.estimateMaxWaitTimeForNextVehicle(charger, startTime) == 0)
                 .findFirst();
         
         if (selectedCharger.isPresent()) {
             Charger charger = selectedCharger.get();
-            ChargingStrategy strategy = chargingStrategyFactory.createStrategy(charger.getSpecification(), ev);
+            ChargingStrategy strategy = chargingStrategyFactory.createStrategy(startTime, charger.getSpecification(), ev);
             
             // Don't bother charging if already fully charged according to strategy
-            if (strategy.isChargingCompleted()) {
+            if (strategy.isChargingCompleted(startTime)) {
                 return Optional.empty();
             }
             

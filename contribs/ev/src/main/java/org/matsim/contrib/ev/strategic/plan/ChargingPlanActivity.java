@@ -4,6 +4,9 @@ import java.io.IOException;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.ev.infrastructure.Charger;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity.IdDeserializer;
+import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity.IdSerializer;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariff;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -48,11 +51,16 @@ public class ChargingPlanActivity {
 	@JsonDeserialize(using = IdDeserializer.class)
 	private Id<Charger> chargerId;
 
+	@JsonProperty
+	@JsonSerialize(using = IdSerializer.class)
+	@JsonDeserialize(using = IdDeserializer.class)
+	private Id<ChargingTariff> tariffId;
+
 	ChargingPlanActivity() {
 	}
 
 	public ChargingPlanActivity(int startActivityIndex, int endActivityIndex, Id<Charger> chargerId,
-			boolean isReserved) {
+			Id<ChargingTariff> tariffId, boolean isReserved) {
 		Preconditions.checkArgument(startActivityIndex >= 0);
 		Preconditions.checkArgument(endActivityIndex >= startActivityIndex);
 		Preconditions.checkNotNull(chargerId);
@@ -60,11 +68,12 @@ public class ChargingPlanActivity {
 		this.startActivityIndex = startActivityIndex;
 		this.endActivityIndex = endActivityIndex;
 		this.chargerId = chargerId;
+		this.tariffId = tariffId;
 		this.isReserved = isReserved;
 	}
 
 	public ChargingPlanActivity(int followingActivityIndex, double duration, Id<Charger> chargerId,
-			boolean isReserved) {
+			Id<ChargingTariff> tariffId, boolean isReserved) {
 		Preconditions.checkArgument(followingActivityIndex >= 0);
 		Preconditions.checkArgument(duration > 0.0);
 		Preconditions.checkNotNull(chargerId);
@@ -72,6 +81,7 @@ public class ChargingPlanActivity {
 		this.followingActivityIndex = followingActivityIndex;
 		this.duration = duration;
 		this.chargerId = chargerId;
+		this.tariffId = tariffId;
 		this.isReserved = isReserved;
 	}
 
@@ -93,6 +103,10 @@ public class ChargingPlanActivity {
 
 	public Id<Charger> getChargerId() {
 		return chargerId;
+	}
+
+	public Id<ChargingTariff> getTariffId() {
+		return tariffId;
 	}
 
 	public boolean isReserved() {
@@ -133,6 +147,7 @@ public class ChargingPlanActivity {
 		copy.followingActivityIndex = followingActivityIndex;
 		copy.duration = duration;
 		copy.chargerId = chargerId;
+		copy.tariffId = tariffId;
 		copy.isReserved = isReserved;
 
 		return copy;

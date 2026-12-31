@@ -184,12 +184,18 @@ final class QNodeImpl extends AbstractQNode {
 		this.atLeastOneOutgoingLaneIsJammed = false;
 
 		double inLinksCapSum = 0.0;
+		// number of non-null entries in tempLinks. The loops below also stop when it is 0, because rounding errors
+		// in inLinksCapSum can leave a residual above the capacityLeft() threshold when no link is left (see #5326).
+		int linksLeft = 0;
 		// Check all incoming links for buffered agents
 		for (int inLinkIndex = 0; inLinkIndex < this.inLinksArrayCache.length; inLinkIndex++) {
 			QLinkI link = this.inLinksArrayCache[inLinkIndex];
 			if (!link.isNotOfferingVehicle()) {
 				this.tempLinks[inLinkIndex] = link;
 				inLinksCapSum += link.getLink().getCapacity(now);
+			}
+			if (this.tempLinks[inLinkIndex] != null) {
+				linksLeft++;
 			}
 		}
 
@@ -203,7 +209,7 @@ final class QNodeImpl extends AbstractQNode {
 		case emptyBufferAfterBufferRandomDistribution_dontBlockNode:
 		case emptyBufferAfterBufferRandomDistribution_nodeBlockedWhenSingleOutlinkFull:
 			// randomize based on link capacity: select a link; if next links have enough space all vehicles from the buffer are allowed to pass the node
-			while (capacityLeft(inLinksCapSum)) {
+			while (capacityLeft(inLinksCapSum) && linksLeft > 0) {
 				double rndNum = random.nextDouble() * inLinksCapSum;
 				double selCap = 0.0;
 				for (int i = 0; i < this.inLinksArrayCache.length; i++) {
@@ -215,6 +221,7 @@ final class QNodeImpl extends AbstractQNode {
 							// try to move vehicles from this link over the node
 							inLinksCapSum -= link.getLink().getCapacity(now);
 							this.tempLinks[i] = null;
+							linksLeft--;
 							this.moveLink(link, now);
 							if (this.stopMoveNodeWhenSingleOutlinkFull && this.atLeastOneOutgoingLaneIsJammed) {
 								// consider intersection as blocked; stop this node sim step
@@ -229,7 +236,7 @@ final class QNodeImpl extends AbstractQNode {
 		case moveVehByVehRandomDistribution_dontBlockNode:
 		case moveVehByVehRandomDistribution_nodeBlockedWhenSingleOutlinkFull:
 			// randomize based on link capacity: select the vehicles (one by one) that are allowed to pass the node
-			while (capacityLeft(inLinksCapSum)) {
+			while (capacityLeft(inLinksCapSum) && linksLeft > 0) {
 				double rndNum = random.nextDouble() * inLinksCapSum;
 				double selCap = 0.0;
 				for (int i = 0; i < this.inLinksArrayCache.length; i++) {
@@ -243,6 +250,7 @@ final class QNodeImpl extends AbstractQNode {
 								// the link is not able to move (more) vehicles in this time step
 								inLinksCapSum -= link.getLink().getCapacity(now);
 								this.tempLinks[i] = null;
+								linksLeft--;
 							} else {
 								// a vehicle has been moved
 							}
@@ -260,7 +268,7 @@ final class QNodeImpl extends AbstractQNode {
 		case moveVehByVehDeterministicPriorities_nodeBlockedWhenSingleOutlinkFull:
 			// deterministically choose the inLinks vehicle by vehicle based on their capacity and also account for decisions made in previous time steps (i.e. update priorities) to approximate the correct distribution over time.
 			double prioWithWhichTheLastVehWasSent = 0.;
-			while (capacityLeft(inLinksCapSum)) {
+			while (capacityLeft(inLinksCapSum) && linksLeft > 0) {
 				// look for the inLink with minimal priority that has vehicles in the buffer (use first one when equal, because links are sorted by ID)
 				double minPrio = Float.MAX_VALUE;
 				int prioInLinkIndex = -1;
@@ -284,6 +292,7 @@ final class QNodeImpl extends AbstractQNode {
 					// the link is not able to move (more) vehicles in this time step
 					inLinksCapSum -= selectedLink.getLink().getCapacity(now);
 					this.tempLinks[prioInLinkIndex] = null;
+					linksLeft--;
 				} else {
 					// a vehicle has been moved; update priority of the selected link
 					prioWithWhichTheLastVehWasSent = minPrio;

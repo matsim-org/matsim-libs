@@ -79,13 +79,13 @@ public final class GlobalConfigGroup extends ReflectiveConfigGroup {
 	private int numberOfThreads = 2;
 	private static final String NUMBER_OF_THREADS = "numberOfThreads";
 	private static final String NUMBER_OF_THREADS_CMT = "\"global\" number of threads.  "
-			+ "This number is used, e.g., for replanning, but NOT in QSim.  "
-			+ "This can typically be set to as many cores as you have available, or possibly even slightly more.";
+								    + "This number is used, e.g., for replanning, but NOT in QSim.  "
+								    + "This can typically be set to as many cores as you have available, or possibly even slightly more.";
 
-    private static final String DEFAULT_DELIMITER = "defaultDelimiter";
-    private static final String DEFAULT_DELIMITER_CMT = "Default Delimiter for CSV files. May not be recognized by all writers.";
-    @NotBlank
-    private String defaultDelimiter = ";";
+	private static final String DEFAULT_DELIMITER = "defaultDelimiter";
+	private static final String DEFAULT_DELIMITER_CMT = "Default Delimiter for CSV files. May not be recognized by all writers.";
+	@NotBlank
+	private String defaultDelimiter = ";";
 
 	/**
 	 * @return {@link #NUMBER_OF_THREADS_CMT}
@@ -116,9 +116,9 @@ public final class GlobalConfigGroup extends ReflectiveConfigGroup {
 		this.coordinateSystem = coordinateSystem;
 		return this;
 	}
-	// ---
-	private boolean insistingOnDeprecatedConfigVersion = true ;
-	// yyyy this should be set to false eventually.  kai, aug'18
+	// For programmatically created configs, the current config version is the default.
+	// Deprecated config support is re-enabled explicitly when reading config_v1.
+	private boolean insistingOnDeprecatedConfigVersion = false ;
 	private static final String INSITING_ON_DEPRECATED_CONFIG_VERSION = "insistingOnDeprecatedConfigVersion" ;
 	@StringGetter( INSITING_ON_DEPRECATED_CONFIG_VERSION )
 	public final boolean isInsistingOnDeprecatedConfigVersion() { return this.insistingOnDeprecatedConfigVersion ; }
@@ -128,24 +128,38 @@ public final class GlobalConfigGroup extends ReflectiveConfigGroup {
 		return this;
 	}
 	// ---
-    @StringGetter(DEFAULT_DELIMITER)
-    public String getDefaultDelimiter() {
-        return defaultDelimiter;
-    }
-    @StringSetter(DEFAULT_DELIMITER)
-    public GlobalConfigGroup setDefaultDelimiter(String defaultDelimiter) {
-        this.defaultDelimiter = defaultDelimiter;
-		return this;
-    }
-	// ---
-	private double relativeToleranceForSampleSizeFactors = 0.;
-//	@StringSetter( "relativeScalesTolerance" )
-	public GlobalConfigGroup setRelativeToleranceForSampleSizeFactors( double val ) {
-		this.relativeToleranceForSampleSizeFactors = val;
+	@StringGetter(DEFAULT_DELIMITER)
+	public String getDefaultDelimiter() {
+		return defaultDelimiter;
+	}
+	@StringSetter(DEFAULT_DELIMITER)
+	public GlobalConfigGroup setDefaultDelimiter(String defaultDelimiter) {
+		this.defaultDelimiter = defaultDelimiter;
 		return this;
 	}
+	// ---
+	private double relativeToleranceForSampleSizeFactors = 0.;
+	@StringSetter( "relativeToleranceForSampleSizeFactors" )
+	public GlobalConfigGroup setRelativeToleranceForSampleSizeFactors( double val ) {
+//		this.relativeToleranceForSampleSizeFactors = val + Double.MIN_VALUE; // make this very slightly larger // fails the ContribV2IO test
+		this.relativeToleranceForSampleSizeFactors = val ;
+		return this;
+	}
+	@StringGetter( "relativeToleranceForSampleSizeFactors" )
 	public double getRelativeToleranceForSampleSizeFactor() {
-		return this.relativeToleranceForSampleSizeFactors + Double.MAX_VALUE; // makd this very slightly larger than zero
+		return this.relativeToleranceForSampleSizeFactors;
+	}
+	// ---
+	private static final String BASE_CASE_PATH_NAME = "baseCasePathName";
+	private String baseCasePathName;
+	@StringGetter(BASE_CASE_PATH_NAME)
+	public String getBaseCasePathName() {
+		return baseCasePathName;
+	}
+	@StringSetter(BASE_CASE_PATH_NAME)
+	public GlobalConfigGroup setBaseCasePathName(String baseCasePathName) {
+		this.baseCasePathName = baseCasePathName;
+		return this;
 	}
 	// ===
 	@Override protected void checkConsistency( Config config ){
@@ -156,13 +170,14 @@ public final class GlobalConfigGroup extends ReflectiveConfigGroup {
 		final double relativeTolerance = this.relativeToleranceForSampleSizeFactors;
 		if ( !Precision.equalsWithRelativeTolerance( flowCapFactor, config.qsim().getStorageCapFactor(), relativeTolerance ) ) {
 			throw new RuntimeException("your storageCapFactor=" + config.qsim().getStorageCapFactor() + " is more than the relativeTolerance=" + relativeTolerance + " different from the flowCapFactor=" + flowCapFactor
-										   + ". (The old approach of setting the stor cap fact larger than the flow cap fact is no longer needed since the qsim became a lot more deterministic.)  Relative tolerance can be set in the global config group." );
+							   + ". (The old approach of setting the stor cap fact larger than the flow cap fact is no longer needed since the qsim became a lot more deterministic.)  Relative tolerance can be set in the global config group." );
 		}
 		if ( config.counts().getCountsFileName()!=null && !config.counts().getCountsFileName().isEmpty() ){
-			if( !Precision.equalsWithRelativeTolerance( flowCapFactor, config.counts().getCountsScaleFactor(), relativeTolerance ) ){
+			// CountsComparisonAlgorithm multiplies the count-value from sim with the countsScaleFactor, i.e. we need the inverse of the flowCapFactor here
+			if( !Precision.equalsWithRelativeTolerance( flowCapFactor, 1. / config.counts().getCountsScaleFactor(), relativeTolerance ) ){
 				throw new RuntimeException(
 					"your countsScaleFactor=" + config.counts().getCountsScaleFactor() + " is more than the relativeTolerance=" + relativeTolerance + " different from the flowCapFactor=" + flowCapFactor
-				+ ". Relative tolerance can be set in the global config group.");
+						+ ". Relative tolerance can be set in the global config group.");
 			}
 		}
 	}

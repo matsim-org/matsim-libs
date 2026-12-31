@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
@@ -87,7 +88,7 @@ public class DistanceConstraintTest {
 		FleetSize fleetSize = FleetSize.INFINITE;
 
 		Carrier carrierV1 = CarriersUtils.createCarrier(Id.create("Carrier_Version1", Carrier.class));
-		VehicleType vehicleType_LargeV1 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V1", VehicleType.class));
+		VehicleType vehicleType_LargeV1 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V1", VehicleType.class), TransportMode.car);
 		vehicleType_LargeV1.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_LargeV1.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_LargeV1.getEngineInformation(), 450.);
@@ -95,7 +96,7 @@ public class DistanceConstraintTest {
 		vehicleType_LargeV1.getCapacity().setOther(80.);
 		vehicleType_LargeV1.setDescription("Carrier_Version1");
 
-		VehicleType vehicleType_SmallV1 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V1", VehicleType.class));
+		VehicleType vehicleType_SmallV1 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V1", VehicleType.class), TransportMode.car);
 		vehicleType_SmallV1.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(70.);
 		VehicleUtils.setHbefaTechnology(vehicleType_SmallV1.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_SmallV1.getEngineInformation(), 300.);
@@ -149,6 +150,72 @@ public class DistanceConstraintTest {
 	}
 
 	/**
+	 * Checks that the configurable distance-constraint usable range reduces the vehicle range during tour planning.
+	 * With a 75 percent usable range, the combined tour with 24 km is no longer feasible for vehicles with a nominal range of
+	 * 30 km, so the carrier needs two separate tours.
+	 */
+	@Test
+	final void distanceConstraintUsableRangeAffectsTourPlanning() throws ExecutionException, InterruptedException {
+		Config config = ConfigUtils.createConfig();
+		config.controller().setOutputDirectory(testUtils.getOutputDirectory());
+		prepareConfig(config);
+		ConfigUtils.addOrGetModule(config, FreightCarriersConfigGroup.class).setDistanceConstraintUsableRange(75.);
+
+		Scenario scenario = ScenarioUtils.loadScenario(config);
+
+		Carriers carriers = new Carriers();
+		CarrierVehicleTypes vehicleTypes = new CarrierVehicleTypes();
+		FleetSize fleetSize = FleetSize.INFINITE;
+
+		Carrier carrier = CarriersUtils.createCarrier(Id.create("Carrier_UsableRange", Carrier.class));
+		VehicleType vehicleTypeLarge = VehicleUtils.createVehicleType(Id.create("LargeBattery_UsableRange", VehicleType.class), TransportMode.car);
+		vehicleTypeLarge.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
+		VehicleUtils.setHbefaTechnology(vehicleTypeLarge.getEngineInformation(), "electricity");
+		VehicleUtils.setEnergyCapacity(vehicleTypeLarge.getEngineInformation(), 450.);
+		VehicleUtils.setEnergyConsumptionKWhPerMeter(vehicleTypeLarge.getEngineInformation(), 0.015);
+		vehicleTypeLarge.setDescription("Carrier_UsableRange");
+		vehicleTypeLarge.getCapacity().setOther(80.);
+
+		VehicleType vehicleTypeSmall = VehicleUtils.createVehicleType(Id.create("SmallBattery_UsableRange", VehicleType.class), TransportMode.car);
+		vehicleTypeSmall.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(70.);
+		VehicleUtils.setHbefaTechnology(vehicleTypeSmall.getEngineInformation(), "electricity");
+		VehicleUtils.setEnergyCapacity(vehicleTypeSmall.getEngineInformation(), 300.);
+		VehicleUtils.setEnergyConsumptionKWhPerMeter(vehicleTypeSmall.getEngineInformation(), 0.01);
+		vehicleTypeSmall.setDescription("Carrier_UsableRange");
+		vehicleTypeSmall.getCapacity().setOther(80.);
+
+		vehicleTypes.getVehicleTypes().put(vehicleTypeLarge.getId(), vehicleTypeLarge);
+		vehicleTypes.getVehicleTypes().put(vehicleTypeSmall.getId(), vehicleTypeSmall);
+
+		carriers.addCarrier(addTwoServicesToCarrier(carrier));
+		createCarrier(fleetSize, carrier, vehicleTypes);
+
+		scenario.addScenarioElement("carrierVehicleTypes", vehicleTypes);
+		scenario.addScenarioElement("carriers", carriers);
+		CarriersUtils.setJspritIterations(carrier, 25);
+
+		CarriersUtils.runJsprit(scenario);
+
+		Assertions.assertEquals(2, carrier.getSelectedPlan().getScheduledTours().size(),
+			"The usable range should make the combined 24 km tour infeasible.");
+
+		List<Double> distancesOfTours = new ArrayList<>();
+		for (ScheduledTour scheduledTour : carrier.getSelectedPlan().getScheduledTours()) {
+			Assertions.assertEquals(vehicleTypeSmall.getId(), scheduledTour.getVehicle().getType().getId());
+			double distanceTour = 0.0;
+			for (Tour.TourElement element : scheduledTour.getTour().getTourElements()) {
+				if (element instanceof Tour.Leg legElement && legElement.getRoute().getDistance() != 0) {
+					distanceTour += RouteUtils.calcDistance((NetworkRoute) legElement.getRoute(), 0, 0,
+						scenario.getNetwork());
+				}
+			}
+			distancesOfTours.add(distanceTour);
+		}
+
+		Assertions.assertTrue(distancesOfTours.contains(12000.0), "The scheduled tour has a non expected distance");
+		Assertions.assertTrue(distancesOfTours.contains(20000.0), "The scheduled tour has a non expected distance");
+	}
+	/**
 	 * Option 2: Tour is not possible with the vehicle with the small battery.
 	 * That's why one vehicle with a large battery is used.
 	 */
@@ -168,7 +235,7 @@ public class DistanceConstraintTest {
 
 		Carrier carrierV2 = CarriersUtils.createCarrier(Id.create("Carrier_Version2", Carrier.class));
 
-		VehicleType vehicleType_LargeV2 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V2", VehicleType.class));
+		VehicleType vehicleType_LargeV2 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V2", VehicleType.class), TransportMode.car);
 		vehicleType_LargeV2.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_LargeV2.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_LargeV2.getEngineInformation(), 450.);
@@ -176,7 +243,7 @@ public class DistanceConstraintTest {
 		vehicleType_LargeV2.setDescription("Carrier_Version2");
 		vehicleType_LargeV2.getCapacity().setOther(80.);
 
-		VehicleType vehicleType_SmallV2 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V2", VehicleType.class));
+		VehicleType vehicleType_SmallV2 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V2", VehicleType.class), TransportMode.car);
 		vehicleType_SmallV2.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(70.);
 		VehicleUtils.setHbefaTechnology(vehicleType_SmallV2.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_SmallV2.getEngineInformation(), 150.);
@@ -252,7 +319,7 @@ public class DistanceConstraintTest {
 		FleetSize fleetSize = FleetSize.INFINITE;
 		Carrier carrierV3 = CarriersUtils.createCarrier(Id.create("Carrier_Version3", Carrier.class));
 
-		VehicleType vehicleType_LargeV3 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V3", VehicleType.class));
+		VehicleType vehicleType_LargeV3 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V3", VehicleType.class), TransportMode.car);
 		vehicleType_LargeV3.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_LargeV3.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_LargeV3.getEngineInformation(), 450.);
@@ -260,7 +327,7 @@ public class DistanceConstraintTest {
 		vehicleType_LargeV3.setDescription("Carrier_Version3");
 		vehicleType_LargeV3.getCapacity().setOther(80.);
 
-		VehicleType vehicleType_SmallV3 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V3", VehicleType.class));
+		VehicleType vehicleType_SmallV3 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V3", VehicleType.class), TransportMode.car);
 		vehicleType_SmallV3.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(40.);
 		VehicleUtils.setHbefaTechnology(vehicleType_SmallV3.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_SmallV3.getEngineInformation(), 300.);
@@ -345,7 +412,7 @@ public class DistanceConstraintTest {
 		FleetSize fleetSize = FleetSize.INFINITE;
 		Carrier carrierV4 = CarriersUtils.createCarrier(Id.create("Carrier_Version4", Carrier.class));
 
-		VehicleType vehicleType_LargeV4 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V4", VehicleType.class));
+		VehicleType vehicleType_LargeV4 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V4", VehicleType.class), TransportMode.car);
 		vehicleType_LargeV4.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_LargeV4.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_LargeV4.getEngineInformation(), 450.);
@@ -353,7 +420,7 @@ public class DistanceConstraintTest {
 		vehicleType_LargeV4.setDescription("Carrier_Version4");
 		vehicleType_LargeV4.getCapacity().setOther(120.);
 
-		VehicleType vehicleType_SmallV4 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V4", VehicleType.class));
+		VehicleType vehicleType_SmallV4 = VehicleUtils.createVehicleType(Id.create("SmallBattery_V4", VehicleType.class), TransportMode.car);
 		vehicleType_SmallV4.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(70.);
 		VehicleUtils.setHbefaTechnology(vehicleType_SmallV4.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_SmallV4.getEngineInformation(), 300.);
@@ -361,7 +428,7 @@ public class DistanceConstraintTest {
 		vehicleType_SmallV4.setDescription("Carrier_Version4");
 		vehicleType_SmallV4.getCapacity().setOther(120.);
 
-		VehicleType vehicleType_Diesel = VehicleUtils.createVehicleType(Id.create("DieselVehicle", VehicleType.class));
+		VehicleType vehicleType_Diesel = VehicleUtils.createVehicleType(Id.create("DieselVehicle", VehicleType.class), TransportMode.car);
 		vehicleType_Diesel.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(400.);
 		VehicleUtils.setHbefaTechnology(vehicleType_Diesel.getEngineInformation(), "diesel");
 		VehicleUtils.setFuelConsumptionLitersPerMeter(vehicleType_Diesel.getEngineInformation(), 0.0001625);
@@ -448,7 +515,7 @@ public class DistanceConstraintTest {
 
 		Carrier carrierV5 = CarriersUtils.createCarrier(Id.create("Carrier_Version5", Carrier.class));
 
-		VehicleType vehicleType_MidSizeV5 = VehicleUtils.createVehicleType(Id.create("MidSizeBattery_V5", VehicleType.class));
+		VehicleType vehicleType_MidSizeV5 = VehicleUtils.createVehicleType(Id.create("MidSizeBattery_V5", VehicleType.class), TransportMode.car);
 		vehicleType_MidSizeV5.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_MidSizeV5.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_MidSizeV5.getEngineInformation(), 300.);
@@ -527,7 +594,7 @@ public class DistanceConstraintTest {
 
 		Carrier carrierV5 = CarriersUtils.createCarrier(Id.create("Carrier_Version5", Carrier.class));
 
-		VehicleType vehicleType_LargeV5 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V5", VehicleType.class));
+		VehicleType vehicleType_LargeV5 = VehicleUtils.createVehicleType(Id.create("LargeBattery_V5", VehicleType.class), TransportMode.car);
 		vehicleType_LargeV5.getCostInformation().setCostsPerMeter(0.00055).setCostsPerSecond(0.008).setFixedCost(100.);
 		VehicleUtils.setHbefaTechnology(vehicleType_LargeV5.getEngineInformation(), "electricity");
 		VehicleUtils.setEnergyCapacity(vehicleType_LargeV5.getEngineInformation(), 450.);

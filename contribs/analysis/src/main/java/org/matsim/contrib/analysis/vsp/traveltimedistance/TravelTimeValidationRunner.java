@@ -22,7 +22,7 @@
  */
 package org.matsim.contrib.analysis.vsp.traveltimedistance;
 
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.Collections;
@@ -189,10 +189,8 @@ public class TravelTimeValidationRunner {
                     yAxisd.getRange().getUpperBound());
             ((XYPlot) chart.getPlot()).addAnnotation(diagonald);
 
-            ChartUtils.writeChartAsPNG(new FileOutputStream(folder + "/validated_traveltimes.png"), chart2, 1500,
-                    1500);
-            ChartUtils.writeChartAsPNG(new FileOutputStream(folder + "/validated_traveldistances.png"), chart, 1500,
-                    1500);
+            ChartUtils.saveChartAsPNG(new File(folder + "/validated_traveltimes.png"), chart2, 1500, 1500);
+            ChartUtils.saveChartAsPNG(new File(folder + "/validated_traveldistances.png"), chart, 1500, 1500);
         } catch (IOException e) {
             // TODO Auto-generated catch block
             e.printStackTrace();

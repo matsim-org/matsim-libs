@@ -24,9 +24,9 @@ package org.matsim.freight.carriers;
 import static org.matsim.freight.carriers.CarrierConstants.*;
 
 import com.google.inject.Inject;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -111,7 +111,7 @@ import org.matsim.vehicles.VehicleType;
 		this.writeStartTag(CARRIERS, atts);
 	}
 
-	private void startCarrier(Carrier carrier, BufferedWriter writer) {
+	private void startCarrier(Carrier carrier, Writer writer) {
 		this.writeStartTag(CARRIER, List.of(
 				createTuple(ID, carrier.getId().toString())), false, true
 		);
@@ -140,7 +140,7 @@ import org.matsim.vehicles.VehicleType;
 		this.writeEndTag(CAPABILITIES);
 	}
 
-	private void writeShipments(Carrier carrier, BufferedWriter writer) {
+	private void writeShipments(Carrier carrier, Writer writer) {
 		if(carrier.getShipments().isEmpty()) return;
 		this.writeStartTag(SHIPMENTS, null);
 		for (CarrierShipment s : carrier.getShipments().values()) {
@@ -162,16 +162,16 @@ import org.matsim.vehicles.VehicleType;
 				createTuple(FROM, s.getPickupLinkId().toString()),
 				createTuple(TO, s.getDeliveryLinkId().toString()),
 				createTuple(SIZE, s.getCapacityDemand()),
-				createTuple(START_PICKUP, getTime(s.getPickupStartingTimeWindow().getStart())),
-				createTuple(END_PICKUP, getTime(s.getPickupStartingTimeWindow().getEnd())),
-				createTuple(START_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getStart())),
-				createTuple(END_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getEnd())),
+				createTuple(EARLIEST_START_PICKUP, getTime(s.getPickupStartingTimeWindow().getStart())),
+				createTuple(LATEST_START_PICKUP, getTime(s.getPickupStartingTimeWindow().getEnd())),
+				createTuple(EARLIEST_START_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getStart())),
+				createTuple(LATEST_START_DELIVERY, getTime(s.getDeliveryStartingTimeWindow().getEnd())),
 				createTuple(PICKUP_SERVICE_TIME, getTime(s.getPickupDuration())),
 				createTuple(DELIVERY_SERVICE_TIME, getTime(s.getDeliveryDuration()))), closeElement, lineBreak
 		);
 	}
 
-	private void writeServices(Carrier carrier, BufferedWriter writer) {
+	private void writeServices(Carrier carrier, Writer writer) {
 		if(carrier.getServices().isEmpty()) return;
 		this.writeStartTag(SERVICES, null);
 		for (CarrierService s : carrier.getServices().values()) {
@@ -192,8 +192,8 @@ import org.matsim.vehicles.VehicleType;
 				createTuple(ID, s.getId().toString()),
 				createTuple(TO, s.getServiceLinkId().toString()),
 				createTuple(CAPACITY_DEMAND, s.getCapacityDemand()),
-				createTuple(EARLIEST_START, getTime(s.getServiceStaringTimeWindow().getStart())),
-				createTuple(LATEST_END, getTime(s.getServiceStaringTimeWindow().getEnd())),
+				createTuple(EARLIEST_START, getTime(s.getServiceStartingTimeWindow().getStart())),
+				createTuple(LATEST_START, getTime(s.getServiceStartingTimeWindow().getEnd())),
 				createTuple(SERVICE_DURATION, getTime(s.getServiceDuration()))), closeElement, lineBreak
 		);
 	}
@@ -202,7 +202,7 @@ import org.matsim.vehicles.VehicleType;
 		return Time.writeTime(time);
 	}
 
-	private void writePlans(Carrier carrier, BufferedWriter writer)
+	private void writePlans(Carrier carrier, Writer writer)
 			throws IOException {
 		if (carrier.getSelectedPlan() == null) {
 			return;

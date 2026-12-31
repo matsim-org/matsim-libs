@@ -44,6 +44,7 @@ import org.matsim.contrib.drt.optimizer.constraints.DrtOptimizationConstraintsSe
 import org.matsim.contrib.drt.optimizer.insertion.DrtInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.extensive.ExtensiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.parallel.DrtParallelInserterParams;
+import org.matsim.contrib.drt.optimizer.servicequality.DrtServiceQualityProbeParams;
 import org.matsim.contrib.drt.optimizer.insertion.repeatedselective.RepeatedSelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.selective.SelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingParams;
@@ -202,6 +203,14 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		this.updateRoutes = updateRoutes;
 	}
 
+	public boolean isStopCompression() {
+		return stopCompression;
+	}
+
+	public void setStopCompression(boolean stopCompression) {
+		this.stopCompression = stopCompression;
+	}
+
 	public enum OperationalScheme {
 		stopbased, door2door, serviceAreaBased
 	}
@@ -246,6 +255,8 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Comment("Store planned unshared drt route as a link sequence")
 	private boolean storeUnsharedPath = false; // If true, the planned unshared path is stored and exported in plans
 
+
+
 	public enum SimulationType {
 		fullSimulation, estimateAndTeleport
 	}
@@ -257,6 +268,12 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 	@Parameter
 	@Comment("Defines whether routes along schedules are updated regularly")
 	private boolean updateRoutes = false;
+
+	@Parameter
+	@Comment("If true, the insertion search counts the waiting inside a planned stop (a vehicle that waits there, e.g. for a"
+			+ " prebooked passenger's earliest departure) as slack: a later arrival shortens the wait instead of delaying the"
+			+ " following stops. False by default.")
+	private boolean stopCompression = false;
 
 	@NotNull
 	private DrtInsertionSearchParams drtInsertionSearchParams;
@@ -287,6 +304,15 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	@Nullable
 	private DrtParallelInserterParams drtParallelInserterParams;
+
+	@Nullable
+	private DrtServiceQualityProbeParams drtServiceQualityProbeParams;
+
+	@Nullable
+	private DrtServiceRegimesParams serviceRegimesParams;
+
+	@Nullable
+	private DrtPickupDropoffRestrictionParams pickupDropoffRestrictionParams;
 
 	private ZoneSystemParams analysisZoneSystemParams;
 
@@ -345,10 +371,24 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			() -> drtParallelInserterParams,
 			params -> drtParallelInserterParams = (DrtParallelInserterParams)params);
 
+		addDefinition(DrtServiceQualityProbeParams.SET_NAME, DrtServiceQualityProbeParams::new,
+			() -> drtServiceQualityProbeParams,
+			params -> drtServiceQualityProbeParams = (DrtServiceQualityProbeParams) params);
+
 		// estimator (optional)
 		addDefinition(DrtEstimatorParams.SET_NAME, DrtEstimatorParams::new,
 			() -> drtEstimatorParams,
 			params -> drtEstimatorParams = (DrtEstimatorParams) params);
+
+		// time-dependent service regimes (optional)
+		addDefinition(DrtServiceRegimesParams.SET_NAME, DrtServiceRegimesParams::new,
+			() -> serviceRegimesParams,
+			params -> serviceRegimesParams = (DrtServiceRegimesParams) params);
+
+		// area in which the pickup and/or dropoff has to lie (optional)
+		addDefinition(DrtPickupDropoffRestrictionParams.SET_NAME, DrtPickupDropoffRestrictionParams::new,
+			() -> pickupDropoffRestrictionParams,
+			params -> pickupDropoffRestrictionParams = (DrtPickupDropoffRestrictionParams) params);
 
 		// load
 		addDefinition(DvrpLoadParams.SET_NAME, DvrpLoadParams::new,
@@ -357,7 +397,7 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 		// analysis zone systems
 		ZoneSystemUtils.registerDefaultZoneSystems(this::addDefinition,  //
-			(ZoneSystemParams params) -> analysisZoneSystemParams = params, // 
+			(ZoneSystemParams params) -> analysisZoneSystemParams = params, //
 			() -> analysisZoneSystemParams);
 
 		addDefinition(ZonalSystemWrapper.SET_NAME, ZonalSystemWrapper::new,
@@ -410,12 +450,36 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 					"maxWaitTime must not be smaller than stopDuration");
 		}
 
+		boolean withStopCandidates = drtOptimizationConstraintsSets.stream()
+				.anyMatch(constraintsSet -> constraintsSet.getMaxStopCandidates() > 1);
+		// the walks to/from alternative stops are inserted as teleported legs (with the routed duration and distance)
+		Verify.verify(!withStopCandidates || !config.routing().getNetworkModes().contains(TransportMode.walk),
+				"maxStopCandidates > 1 requires a teleported walk mode (walk must not be a network mode)");
+
 		Verify.verify(getOperationalScheme() != OperationalScheme.stopbased || getTransitStopFile() != null,
 				"transitStopFile must not be null when operationalScheme is " + OperationalScheme.stopbased);
 
-		Verify.verify(getOperationalScheme() != OperationalScheme.serviceAreaBased || getDrtServiceAreaShapeFile() != null,
-				"drtServiceAreaShapeFile must not be null when operationalScheme is "
-						+ OperationalScheme.serviceAreaBased);
+		// the polygons of the service regimes are an alternative source of the served area, see DrtServiceAreas
+		String serviceAreaFile = serviceRegimesParams == null ?
+				null :
+				serviceRegimesParams.getServiceAreaFile();
+
+		if (getOperationalScheme() == OperationalScheme.serviceAreaBased) {
+			Verify.verify(getDrtServiceAreaShapeFile() != null || serviceAreaFile != null,
+					"Either drtServiceAreaShapeFile or %s of %s must be set when operationalScheme is %s",
+					DrtServiceRegimesParams.SERVICE_AREA_FILE, DrtServiceRegimesParams.SET_NAME,
+					OperationalScheme.serviceAreaBased);
+			Verify.verify(getDrtServiceAreaShapeFile() == null || serviceAreaFile == null,
+					"drtServiceAreaShapeFile and %s of %s must not be set at the same time: the served area is the"
+							+ " union of the polygons of %s.", DrtServiceRegimesParams.SERVICE_AREA_FILE,
+					DrtServiceRegimesParams.SET_NAME, DrtServiceRegimesParams.SERVICE_AREA_FILE);
+		}
+
+		Verify.verify(serviceAreaFile == null || getOperationalScheme() != OperationalScheme.door2door,
+				"%s of %s must not be set when operationalScheme is %s: door2door serves every link, so service"
+						+ " regimes can only restrict the time there.",
+				DrtServiceRegimesParams.SERVICE_AREA_FILE, DrtServiceRegimesParams.SET_NAME,
+				OperationalScheme.door2door);
 
 		Verify.verify(getNumberOfThreads() <= Runtime.getRuntime().availableProcessors(),
 				"numberOfThreads is higher than the number of logical cores available to JVM");
@@ -437,9 +501,23 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 			DvrpModeRoutingNetworkModule.checkUseModeFilteredSubnetworkAllowed(config, getMode());
 		}
 
+		if (serviceRegimesParams != null && getOperationalScheme() == OperationalScheme.door2door) {
+			// with door2door there are no stops, so a stopNetwork would be silently ineffective
+			serviceRegimesParams.getServiceRegimes()
+					.forEach(serviceRegime -> Verify.verify(serviceRegime.getStopNetwork() == null,
+							"stopNetwork of %s '%s' must not be set when operationalScheme is %s",
+							DrtServiceRegimeParams.SET_NAME, serviceRegime.getServiceRegimeName(),
+							OperationalScheme.door2door));
+		}
+
 		if (getSimulationType() == SimulationType.estimateAndTeleport) {
 			Verify.verify(drtSpeedUpParams == null, "Simulation type is estimateAndTeleport, but drtSpeedUpParams is set. " +
 				"Please remove drtSpeedUpParams from the config, as these two functionalities are not compatible.");
+		}
+
+		if (drtServiceQualityProbeParams != null && drtServiceQualityProbeParams.isEnabled()) {
+			Verify.verify(!(drtInsertionSearchParams instanceof RepeatedSelectiveInsertionSearchParams),
+				"The side-effect-free DRT service quality probe is not supported with repeated-selective insertion search.");
 		}
 	}
 
@@ -470,6 +548,10 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 		return Optional.ofNullable(drtParallelInserterParams);
 	}
 
+	public Optional<DrtServiceQualityProbeParams> getDrtServiceQualityProbeParams() {
+		return Optional.ofNullable(drtServiceQualityProbeParams);
+	}
+
 	public Optional<DrtFareParams> getDrtFareParams() {
 		return Optional.ofNullable(drtFareParams);
 	}
@@ -488,6 +570,14 @@ public class DrtConfigGroup extends ReflectiveConfigGroupWithConfigurableParamet
 
 	public Optional<DrtEstimatorParams> getDrtEstimatorParams() {
 		return Optional.ofNullable(drtEstimatorParams);
+	}
+
+	public Optional<DrtServiceRegimesParams> getServiceRegimesParams() {
+		return Optional.ofNullable(serviceRegimesParams);
+	}
+
+	public Optional<DrtPickupDropoffRestrictionParams> getPickupDropoffRestrictionParams() {
+		return Optional.ofNullable(pickupDropoffRestrictionParams);
 	}
 
 	public DvrpLoadParams addOrGetLoadParams() {

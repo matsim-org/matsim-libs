@@ -2,6 +2,7 @@ package org.matsim.contrib.drt.prebooking;
 
 import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
+import jakarta.annotation.Nullable;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.IdSet;
@@ -11,6 +12,8 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.*;
 import org.matsim.contrib.drt.passenger.AcceptedDrtRequest;
+import org.matsim.contrib.drt.passenger.DrtRequestCreator;
+import org.matsim.contrib.drt.passenger.RequestStopCandidates;
 import org.matsim.contrib.drt.prebooking.unscheduler.RequestUnscheduler;
 import org.matsim.contrib.dvrp.fleet.DvrpVehicle;
 import org.matsim.contrib.dvrp.optimizer.Request;
@@ -19,7 +22,6 @@ import org.matsim.contrib.dvrp.passenger.*;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.framework.MobsimAgent.State;
-import org.matsim.core.mobsim.framework.MobsimPassengerAgent;
 import org.matsim.core.mobsim.framework.MobsimTimer;
 import org.matsim.core.mobsim.framework.events.MobsimAfterSimStepEvent;
 import org.matsim.core.mobsim.framework.listeners.MobsimAfterSimStepListener;
@@ -28,7 +30,6 @@ import org.matsim.core.mobsim.qsim.agents.HasModifiablePlan;
 import org.matsim.core.mobsim.qsim.agents.WithinDayAgentUtils;
 import org.matsim.core.mobsim.qsim.interfaces.MobsimEngine;
 
-import jakarta.annotation.Nullable;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,7 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
 public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListener, AdvanceRequestProvider,
-		PassengerRequestScheduledEventHandler, PassengerRequestRejectedEventHandler, PersonStuckEventHandler {
+	PassengerRequestScheduledEventHandler, PassengerRequestRejectedEventHandler, PersonStuckEventHandler {
 	private final String mode;
 
 	private final Network network;
@@ -71,7 +72,10 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 							 EventsManager eventsManager, RequestUnscheduler unscheduler, boolean abortRejectedPrebookings) {
 		this.network = network;
 		this.mode = mode;
-		this.requestCreator = requestCreator;
+		// stop candidates are part of the request and its submitted event, which only the DrtRequestCreator supports
+		Preconditions.checkArgument(requestCreator instanceof DrtRequestCreator,
+				"Prebooking requires a DrtRequestCreator, got %s", requestCreator.getClass().getName());
+		this.requestCreator = (DrtRequestCreator)requestCreator;
 		this.optimizer = optimizer;
 		this.requestAttribute = PREBOOKED_REQUEST_PREFIX + ":" + mode;
 		this.requestValidator = requestValidator;
@@ -79,6 +83,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 		this.eventsManager = eventsManager;
 		this.unscheduler = unscheduler;
 		this.abortRejectedPrebookings = abortRejectedPrebookings;
+		this.pendingStopChoices = new PendingStopChoices(network, mobsimTimer);
 	}
 
 	// Functionality for ID management
@@ -132,7 +137,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 	private record RejectionItem(Id<Request> requestId, List<Id<Person>> personIds, String cause) {
 	}
 
-	public record PersonLeg(MobsimAgent agent, Leg leg){}
+	public record PersonLeg(MobsimAgent agent, Leg leg) {}
 
 	private final ConcurrentLinkedQueue<RejectionItem> rejections = new ConcurrentLinkedQueue<>();
 
@@ -143,7 +148,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 	private void flushRejections(double now) {
 		for (RejectionItem item : rejections) {
 			eventsManager.processEvent(
-					new PassengerRequestRejectedEvent(now, mode, item.requestId, item.personIds, item.cause));
+				new PassengerRequestRejectedEvent(now, mode, item.requestId, item.personIds, item.cause));
 		}
 
 		rejections.clear();
@@ -151,7 +156,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 	// Booking functionality
 
-	private final PassengerRequestCreator requestCreator;
+	private final DrtRequestCreator requestCreator;
 	private final PassengerRequestValidator requestValidator;
 
 	// collects new bookings that need to be submitted
@@ -175,9 +180,14 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		List<Route> routes = personsLegs.stream().map(PersonLeg::leg).map(Leg::getRoute).toList();
 		Route representativeRoute = routes.get(0);
-		PassengerRequest request = requestCreator.createRequest(requestId, personIds, routes,
-				getLink(representativeRoute.getStartLinkId()), getLink(representativeRoute.getEndLinkId()), earliestDepartureTime,
-				now);
+		Link fromLink = getLink(representativeRoute.getStartLinkId());
+		Link toLink = getLink(representativeRoute.getEndLinkId());
+
+		// the stop candidates are part of the request, so they are determined before it is created and reported in its
+		// submitted event
+		Optional<RequestStopCandidates> stopCandidates = pendingStopChoices.stopCandidates(personsLegs, routes);
+		PassengerRequest request = requestCreator.createRequest(requestId, personIds, routes, fromLink, toLink,
+				earliestDepartureTime, now, stopCandidates.orElse(null));
 
 		Set<String> violations = requestValidator.validateRequest(request);
 
@@ -199,6 +209,9 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 			for (PersonLeg personLeg : personsLegs) {
 				personLeg.leg().getAttributes().putAttribute(requestAttribute, request.getId().toString());
 			}
+			if (stopCandidates.isPresent()) {
+				pendingStopChoices.add(now, request.getId(), personsLegs, stopCandidates.get());
+			}
 			bookingQueue.add(request);
 		}
 	}
@@ -218,8 +231,8 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 	private Link getLink(Id<Link> linkId) {
 		return Preconditions.checkNotNull(network.getLinks().get(linkId),
-				"Link id=%s does not exist in network for mode %s. Agent departs from a link that does not belong to that network?",
-				linkId, mode);
+			"Link id=%s does not exist in network for mode %s. Agent departs from a link that does not belong to that network?",
+			linkId, mode);
 	}
 
 	// Interface with PassengerEngine
@@ -237,11 +250,19 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		RequestItem item = requests.get(requestId);
 
-		if (item == null) {
-			return null;
+		if (item != null) {
+			return item.request;
 		}
 
-		return item.request;
+		// submitted in this time step, but not yet passed to the optimizer (see processBookingQueue): the passenger
+		// departs in the same time step, so the departure must use this request instead of creating an immediate one
+		for (PassengerRequest request : bookingQueue) {
+			if (request.getId().equals(requestId)) {
+				return request;
+			}
+		}
+
+		return null;
 	}
 
 	// Housekeeping of requests
@@ -280,6 +301,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 			if (item != null) {
 				item.vehicleId = event.getVehicleId();
+				pendingStopChoices.applyChosenStops(now, event);
 			}
 
 			if (unscheduleUponVehicleAssignment.contains(event.getRequestId())) {
@@ -292,6 +314,10 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		scheduledEvents.clear();
 	}
+
+	// Stop candidates: the insertion search may choose other stops than the routed ones
+
+	private final PendingStopChoices pendingStopChoices;
 
 	// Functionality for canceling requests
 
@@ -396,7 +422,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 					unscheduleUponVehicleAssignment.add(requestId);
 				}
 
-				if(abortRejectedPrebookings) {
+				if (abortRejectedPrebookings) {
 					for (Id<Person> passengerId : item.request.getPassengerIds()) {
 						MobsimAgent agent = internalInterface.getMobsim().getAgents().get(passengerId);
 
@@ -435,8 +461,8 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 			Id<Person> personId = stuckIterator.next();
 			MobsimAgent agent = internalInterface.getMobsim().getAgents().get(personId);
 
-			if(agent != null) {
-                if (WithinDayAgentUtils.getCurrentPlanElement(agent) instanceof Activity activity) {
+			if (agent != null) {
+				if (WithinDayAgentUtils.getCurrentPlanElement(agent) instanceof Activity activity) {
 					abortAgent(agent, activity, now);
 					stuckIterator.remove();
 				}
@@ -461,7 +487,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 		((HasModifiablePlan) agent).resetCaches();
 		internalInterface.getMobsim().rescheduleActivityEnd(agent);
 		eventsManager.processEvent(new PersonStuckEvent(now, agent.getId(), agent.getCurrentLinkId(),
-				null, mode + ABORT_STUCK_REASON));
+			null, mode + ABORT_STUCK_REASON));
 
 		internalInterface.getMobsim().getAgentCounter().incLost();
 
@@ -486,7 +512,7 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 	// Engine code
 
 	@Override
-	public void onPrepareSim() {
+	public void beforeMobsim() {
 		eventsManager.addHandler(this);
 	}
 
@@ -522,15 +548,19 @@ public class PrebookingManager implements MobsimEngine, MobsimAfterSimStepListen
 
 		// submit requests
 		processBookingQueue(now);
+
+		// hold passengers whose request may still change their pickup stop
+		pendingStopChoices.afterSimStep(now, requests::containsKey);
 	}
 
 	@Override
-	public void afterSim() {
+	public void afterMobsim() {
 		eventsManager.removeHandler(this);
 	}
 
 	@Override
 	public void setInternalInterface(InternalInterface internalInterface) {
 		this.internalInterface = internalInterface;
+		pendingStopChoices.setInternalInterface(internalInterface);
 	}
 }

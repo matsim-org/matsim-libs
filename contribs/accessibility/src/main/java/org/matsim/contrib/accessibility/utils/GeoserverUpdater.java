@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -75,18 +76,12 @@ public class GeoserverUpdater implements FacilityDataExchangeInterface {
 		this.createQGisOutput = createQGisOutput;
 	}
 
-	private Map<Tuple<ActivityFacility, Double>, Map<String,Double>> accessibilitiesMap = new HashMap<>() ;
+	// Thread safe: with useParallelization=true, several threads report results concurrently.
+	private final Map<Tuple<ActivityFacility, Double>, Map<String,Double>> accessibilitiesMap = new ConcurrentHashMap<>() ;
 
 	@Override
 	public void setFacilityAccessibilities(ActivityFacility measurePoint, Double timeOfDay, String mode, double accessibility) {
-	//public void setFacilityAccessibilities(ActivityFacility measurePoint, Double timeOfDay, Map<String, Double> accessibilities) {
-		//accessibilitiesMap.put(new Tuple<>(measurePoint, timeOfDay), accessibilities);
-		Tuple<ActivityFacility, Double> key = new Tuple<>(measurePoint, timeOfDay);
-		if (!accessibilitiesMap.containsKey(key)) {
-			Map<String,Double> accessibilitiesByMode = new HashMap<>();
-			accessibilitiesMap.put(key, accessibilitiesByMode);
-		}
-		accessibilitiesMap.get(key).put(mode, accessibility);
+		accessibilitiesMap.computeIfAbsent(new Tuple<>(measurePoint, timeOfDay), k -> new ConcurrentHashMap<>()).put(mode, accessibility);
 	}
 
 	@Override

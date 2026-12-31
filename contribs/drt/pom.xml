@@ -2,7 +2,7 @@
 	<parent>
 		<groupId>org.matsim</groupId>
 		<artifactId>contrib</artifactId>
-		<version>2026.0-SNAPSHOT</version>
+		<version>2027.0-SNAPSHOT</version>
 	</parent>
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>org.matsim.contrib</groupId>
@@ -26,6 +26,14 @@
 			<groupId>org.matsim.contrib</groupId>
 			<artifactId>common</artifactId>
 			<version>${project.parent.version}</version>
+		</dependency>
+
+		<!-- DrtIntegrationTest exercises DRT on the DSim mobsim across several ranks, which needs the Fory wire codec. -->
+		<dependency>
+			<groupId>org.matsim.contrib</groupId>
+			<artifactId>distributed-simulation</artifactId>
+			<version>${project.parent.version}</version>
+			<scope>test</scope>
 		</dependency>
 
 		<dependency>
@@ -105,7 +113,7 @@
 		<dependency>
 			<groupId>one.util</groupId>
 			<artifactId>streamex</artifactId>
-			<version>0.8.4</version>
+			<version>0.9.0</version>
 		</dependency>
 		<dependency>
 			<groupId>org.apache.commons</groupId>
@@ -114,6 +122,7 @@
 		<dependency>
 			<groupId>com.google.inject</groupId>
 			<artifactId>guice</artifactId>
+			<classifier>classes</classifier>
 		</dependency>
 		<dependency>
 			<groupId>jakarta.validation</groupId>

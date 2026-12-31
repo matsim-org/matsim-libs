@@ -31,7 +31,7 @@ public class AttributeBasedChargerAccess implements ChargerAccess {
 		}
 
 		Set<String> personSubscriptions = subscriptions.getPersonSubscriptions(person);
-		return Sets.union(personSubscriptions, chargerSubscriptions).size() > 0;
+		return Sets.intersection(personSubscriptions, chargerSubscriptions).size() > 0;
 	}
 
 	@Override

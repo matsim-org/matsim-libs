@@ -21,6 +21,7 @@
 package org.matsim.contrib.drt.optimizer.insertion.repeatedselective;
 
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.matsim.contrib.drt.optimizer.insertion.DrtInsertionSearchParams;
 
 /**
@@ -33,8 +34,39 @@ public class RepeatedSelectiveInsertionSearchParams extends DrtInsertionSearchPa
 	@Positive
 	private int retryInsertion = 5;
 
+	// For requests with stop candidates: spread the retries round robin over the best N slots (vehicle, pickup and
+	// dropoff position) instead of checking the list top down, where the variants of one slot can use up the whole
+	// budget. 0 = top down. No effect for requests without stop candidates.
+	@Parameter
+	@PositiveOrZero
+	private int slotRoundRobin = 0;
+
+	// For requests with stop candidates: after the first feasible insertion, check up to N further variants of its slot
+	// and take the one with the lowest real cost. 0 = off. No effect for requests without stop candidates.
+	@Parameter
+	@PositiveOrZero
+	private int refineVariants = 0;
+
 	public RepeatedSelectiveInsertionSearchParams() {
 		super(SET_NAME);
+	}
+
+	@PositiveOrZero
+	public int getSlotRoundRobin() {
+		return slotRoundRobin;
+	}
+
+	public void setSlotRoundRobin(@PositiveOrZero int slotRoundRobin) {
+		this.slotRoundRobin = slotRoundRobin;
+	}
+
+	@PositiveOrZero
+	public int getRefineVariants() {
+		return refineVariants;
+	}
+
+	public void setRefineVariants(@PositiveOrZero int refineVariants) {
+		this.refineVariants = refineVariants;
 	}
 
 	@Positive

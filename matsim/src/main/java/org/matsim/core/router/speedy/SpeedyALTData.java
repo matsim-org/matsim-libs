@@ -22,7 +22,7 @@ import java.util.concurrent.Future;
  *
  * @author mrieser / Simunto, sponsored by SBB Swiss Federal Railways
  */
-class SpeedyALTData {
+public class SpeedyALTData {
 
 	private final static Logger LOG = LogManager.getLogger(SpeedyALTData.class);
 
@@ -32,6 +32,7 @@ class SpeedyALTData {
 	private final int[] landmarksNodeIndices;
 	private final double[] nodesData; // for each node: 2 values per landmark
 	private final int[] deadendData;
+	private final int[] nextCopy; // null if there are no turn restrictions
 	private final double minTravelCostPerLength;
 
 	public SpeedyALTData(SpeedyGraph graph, int landmarksCount, TravelDisutility travelCosts, int threads) {
@@ -41,7 +42,11 @@ class SpeedyALTData {
 		this.landmarksNodeIndices = new int[landmarksCount];
 		this.nodesData = new double[graph.nodeCount * (landmarksCount * 2)];
 		this.deadendData = new int[graph.nodeCount];
+		this.nextCopy = graph.getTurnRestrictions().isPresent() ? new int[graph.nodeCount] : null;
 
+		if (this.nextCopy != null) {
+			this.findColoredCopies();
+		}
 		this.findDeadEnds();
 		this.calcLandmarks(threads);
 		this.minTravelCostPerLength = this.calcMinTravelCostPerLength();
@@ -145,7 +150,7 @@ class SpeedyALTData {
 		Future<double[]>[] trees = new Future[this.landmarksCount * 2];
 		ExecutorService executor = Executors.newFixedThreadPool(threads);
 
-		int firstLandmarkIndex = firstNode.getId().index();
+		int firstLandmarkIndex = graph.getNodeIndex(firstNode);
 		this.landmarksNodeIndices[0] = firstLandmarkIndex;
 		trees[0] = executor.submit(() -> calculateTreeForward(firstLandmarkIndex));
 		trees[1] = executor.submit(() -> calculateTreeBackward(firstLandmarkIndex));
@@ -191,10 +196,16 @@ class SpeedyALTData {
 		}
 	}
 
+	/**
+	 * Searches the node farthest away from all existing landmarks, measured in number of links and ignoring the direction
+	 * of the links. If only out-links were considered, the predecessor of a landmark on a long one-way road would be far
+	 * away from the landmark, resulting in many landmarks next to each other.
+	 */
 	private int calculateNextLandmark(int existingCount) {
 		double[] data = new double[this.graph.nodeCount];
 		Arrays.fill(data, Double.POSITIVE_INFINITY);
 		LinkIterator outLI = this.graph.getOutLinkIterator();
+		LinkIterator inLI = this.graph.getInLinkIterator();
 
 		for (int i = 0; i < existingCount; i++) {
 			data[this.landmarksNodeIndices[i]] = 0;
@@ -225,6 +236,22 @@ class SpeedyALTData {
 				} else {
 					data[toNode] = newCost;
 					pq.insert(toNode);
+				}
+			}
+			inLI.reset(nodeIdx);
+			while (inLI.next()) {
+				int fromNode = inLI.getFromNodeIndex();
+
+				double newCost = currCost + 1;
+
+				double oldCost = data[fromNode];
+				if (Double.isFinite(oldCost)) {
+					if (newCost < oldCost) {
+						pq.decreaseKey(fromNode, newCost);
+					}
+				} else {
+					data[fromNode] = newCost;
+					pq.insert(fromNode);
 				}
 			}
 		}
@@ -263,10 +290,6 @@ class SpeedyALTData {
 			}
 		}
 
-		if(graph.getTurnRestrictions().isPresent()) {
-			consolidateColoredNodes(data);
-		}
-
 		return data;
 	}
 
@@ -302,35 +325,32 @@ class SpeedyALTData {
 			}
 		}
 
-		if(graph.getTurnRestrictions().isPresent()) {
-			consolidateColoredNodes(data);
-		}
-
 		return data;
 	}
 
-	private void consolidateColoredNodes(double[] data) {
-		// update node values with the minimum of their colored copies, if any
-		for (int i = 0; i < graph.nodeCount; i++) {
-			Node uncoloredNode = graph.getNode(i);
-			if (uncoloredNode != null) {
+	/**
+	 * With turn restrictions, the graph contains colored copies of some nodes. This links each original node to its copies.
+	 */
+	private void findColoredCopies() {
+		Arrays.fill(this.nextCopy, -1);
+		for (int i = 0; i < this.graph.nodeCount; i++) {
+			Node node = this.graph.getNode(i);
+			if (node == null) continue; // not all indices might be in use
 
-				// the index points to a node with a different index -> colored copy
-				if (uncoloredNode.getId().index() != i) {
-					int uncoloredIndex = uncoloredNode.getId().index();
-					double uncoloredCost = data[uncoloredIndex];
-					double coloredCost = data[i];
-
-					if (Double.isFinite(uncoloredCost)) {
-						if (coloredCost < uncoloredCost) {
-							data[uncoloredIndex] = coloredCost;
-						}
-					} else {
-						data[uncoloredIndex] = coloredCost;
-					}
-				}
+			int originalIndex = this.graph.getNodeIndex(node);
+			if (originalIndex != i) {
+				this.nextCopy[i] = this.nextCopy[originalIndex];
+				this.nextCopy[originalIndex] = i;
 			}
 		}
+	}
+
+	/**
+	 * @return the index of the next colored copy of the same node, or -1 if there are no more copies.
+	 * Start with the index of the original node to get all of its copies.
+	 */
+	int getNextColoredCopy(int nodeIndex) {
+		return this.nextCopy == null ? -1 : this.nextCopy[nodeIndex];
 	}
 
 	int getNodeDeadend(int nodeIndex) {

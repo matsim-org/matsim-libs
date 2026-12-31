@@ -19,18 +19,27 @@
 
 package ch.sbb.matsim.contrib.railsim.qsimengine;
 
-import ch.sbb.matsim.contrib.railsim.RailsimUtils;
-import ch.sbb.matsim.contrib.railsim.config.RailsimConfigGroup;
-import ch.sbb.matsim.contrib.railsim.events.RailsimDetourEvent;
-import ch.sbb.matsim.contrib.railsim.events.RailsimTrainLeavesLinkEvent;
-import ch.sbb.matsim.contrib.railsim.qsimengine.disposition.DispositionResponse;
-import ch.sbb.matsim.contrib.railsim.qsimengine.disposition.TrainDisposition;
-import ch.sbb.matsim.contrib.railsim.qsimengine.resources.RailLink;
-import ch.sbb.matsim.contrib.railsim.qsimengine.resources.RailResourceManager;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.PriorityQueue;
+import java.util.Queue;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.events.*;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.LinkEnterEvent;
+import org.matsim.api.core.v01.events.LinkLeaveEvent;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
+import org.matsim.api.core.v01.events.PersonStuckEvent;
+import org.matsim.api.core.v01.events.VehicleAbortsEvent;
+import org.matsim.api.core.v01.events.VehicleEntersTrafficEvent;
+import org.matsim.api.core.v01.events.VehicleLeavesTrafficEvent;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.PlanElement;
@@ -43,11 +52,15 @@ import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.VehicleType;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.PriorityQueue;
-import java.util.Queue;
-import java.util.stream.Collectors;
+import ch.sbb.matsim.contrib.railsim.RailsimUtils;
+import ch.sbb.matsim.contrib.railsim.config.RailsimConfigGroup;
+import ch.sbb.matsim.contrib.railsim.events.RailsimDetourEvent;
+import ch.sbb.matsim.contrib.railsim.events.RailsimTrainLeavesLinkEvent;
+import ch.sbb.matsim.contrib.railsim.qsimengine.disposition.DispositionResponse;
+import ch.sbb.matsim.contrib.railsim.qsimengine.disposition.TrainDisposition;
+import ch.sbb.matsim.contrib.railsim.qsimengine.resources.RailLink;
+import ch.sbb.matsim.contrib.railsim.qsimengine.resources.RailResourceManager;
+import ch.sbb.matsim.contrib.railsim.qsimengine.resources.ResourceType;
 
 /**
  * Engine to simulate train movement.
@@ -59,6 +72,12 @@ final class RailsimEngine implements Steppable {
 	 * Ensure that trains always have enough distance to progress.
 	 */
 	private static final double SAFETY_DIST = 10;
+	/**
+	 * Distance in meter before the end of its link up to which the head counts as having reached the link end.
+	 * Larger than {@link FuzzyUtils} epsilon on purpose: the position is integrated over many updates, and a
+	 * link change that is a few millimetres early must not be rescheduled.
+	 */
+	private static final double LINK_END_TOLERANCE = 0.01;
 	private static final Logger log = LogManager.getLogger(RailsimEngine.class);
 	private final EventsManager eventsManager;
 	private final RailsimConfigGroup config;
@@ -347,9 +366,15 @@ final class RailsimEngine implements Steppable {
 		state.allowedMaxSpeed = retrieveAllowedMaxSpeed(state);
 
 		RailLink firstLink = resources.getLink(state.headLink);
+		boolean preserveGeometry = shouldPreserveDepartureGeometry(state, firstLink);
 
-		state.headPosition = firstLink.length;
-		state.tailPosition = firstLink.length - state.train.length();
+		// When a train reverses, it is already correctly positioned even across multiple links
+		// Otherwise trains are placed initially on the first link
+		// Note that tail position can be negative here when the train is longer than the first link
+		if (!preserveGeometry) {
+			state.headPosition = firstLink.length;
+			state.tailPosition = firstLink.length - state.train.length();
+		}
 
 		// reserve links and start if first one is free
 		if (blockLinkTracks(time, state) || resources.isBlockedBy(firstLink, state)) {
@@ -384,6 +409,12 @@ final class RailsimEngine implements Steppable {
 		}
 	}
 
+	private boolean shouldPreserveDepartureGeometry(TrainState state, RailLink firstLink) {
+		return Objects.equals(state.headLink, firstLink.getLinkId())
+			&& FuzzyUtils.equals(state.headPosition, firstLink.length)
+			&& RailsimCalc.checkTrainLength(state);
+	}
+
 	/**
 	 * Reserve links in advance as necessary.
 	 */
@@ -391,7 +422,12 @@ final class RailsimEngine implements Steppable {
 
 		double reserveDist = RailsimCalc.calcReservationDistance(state, resources.getLink(state.headLink));
 
-		DispositionResponse response = disposition.requestNextSegment(time, state, reserveDist);
+		// Request the safety distance on top of the required stopping distance: the train drives up to the end
+		// of the window it is granted, so a window ending exactly at the stopping distance leaves no room for
+		// the next reservation.
+		double requestDist = reserveDist + SAFETY_DIST;
+
+		DispositionResponse response = disposition.requestNextSegment(time, state, requestDist);
 
 		// Disposition assigned a detour
 		if (state.pt != null && response.detour() != null) {
@@ -415,18 +451,22 @@ final class RailsimEngine implements Steppable {
 			));
 
 			// reserve the assigned links from the detour
-			response = disposition.requestNextSegment(time, state, reserveDist);
+			response = disposition.requestNextSegment(time, state, requestDist);
 		}
 
 		state.approvedDist = response.approvedDist();
 
-		assert FuzzyUtils.greaterEqualThan(state.approvedDist, 0) : "Approved distance must be positive, but was " + response.approvedDist();
+		// The response is negative when the head already stands beyond the reserved part of its link (e.g. a
+		// partially reserved moving block). The approved distance is a remaining distance and is used as a
+		// distance in RailsimCalc.calcTargetSpeed(), which yields NaN for any negative value, however small.
+		if (state.approvedDist < 0)
+			state.approvedDist = 0;
 
-		// Stop when the approved distance is not enough
-		if (FuzzyUtils.lessThan(state.approvedDist, reserveDist + SAFETY_DIST))
-			state.approvedSpeed = 0;
-		else
-			state.approvedSpeed = response.approvedSpeed();
+		// The disposition returns approved speed 0 exactly when the train has to stop at the end of the window,
+		// i.e. when a link of the requested segment is only partially reserved. A stop derived from the granted
+		// distance instead fires whenever the window ends less than SAFETY_DIST beyond the required stopping
+		// distance, which happens on the open line with short links: the train braked for a stop that does not exist.
+		state.approvedSpeed = response.approvedSpeed();
 
 		// Return whether the train has to stop
 		return state.approvedSpeed != 0;
@@ -438,6 +478,29 @@ final class RailsimEngine implements Steppable {
 
 		updatePosition(time, event);
 
+		// The head may only be moved onto the next link once it has reached the end of the current one.
+		// Link changes can be scheduled too early, e.g. with an update time that was calculated for the end
+		// of a speed change instead of the arrival at the link end.
+		RailLink headLink = resources.getLink(state.headLink);
+		if (!event.waitingForLink && FuzzyUtils.greaterThan(headLink.length - state.headPosition, LINK_END_TOLERANCE)) {
+
+			if (FuzzyUtils.equals(state.speed, 0)) {
+				// Standing before the link end: nothing moves until the next reservation check. The event
+				// becomes a plain reservation check (waitingForLink = false), so the retry recomputes speed and
+				// next update instead of entering the link directly in checkTrackReservation().
+				event.type = UpdateEvent.Type.WAIT_FOR_RESERVATION;
+				event.waitingForLink = false;
+				event.checkReservation = time + config.getPollInterval();
+				event.plannedTime = event.checkReservation;
+				return;
+			}
+
+			// Still moving: plan the next update again from the current state
+			decideTargetSpeed(event, state);
+			decideNextUpdate(event);
+			return;
+		}
+
 		// current head link is the pt stop, which means the train is at the end of the link when this is called
 		if (!event.waitingForLink && state.isStop(state.headLink)) {
 
@@ -446,9 +509,11 @@ final class RailsimEngine implements Steppable {
 			assert stopTime >= 0 : "Stop time must be positive";
 //			assert FuzzyUtils.equals(state.speed, 0) : "Speed must be 0 at pt stop, but was " + state.speed;
 
-			// Same event is re-scheduled after stopping,
+			// Keep the original arrival time so repeated dwell checks do not restart the reverse timer.
 			event.plannedTime = time + stopTime;
-			event.lastArrivalTime = time;
+			if (event.lastArrivalTime < 0) {
+				event.lastArrivalTime = time;
+			}
 			state.speed = 0;
 
 			return;
@@ -460,6 +525,14 @@ final class RailsimEngine implements Steppable {
 //			assert FuzzyUtils.equals(state.speed, 0) : "Speed must be 0 at end, but was " + state.speed;
 
 			state.speed = 0;
+
+			// Close the leg with the counterparts of the departure events, in the same order as the
+			// standard QSim: the vehicle leaves traffic, the driver leaves the vehicle, and only then
+			// the arrival of the driver is processed in endLegAndComputeNextState.
+			createEvent(new VehicleLeavesTrafficEvent(time, state.driver.getId(), state.headLink,
+				state.driver.getVehicle().getId(), state.driver.getMode(), 1.0));
+			createEvent(new PersonLeavesVehicleEvent(time, state.driver.getId(), state.driver.getVehicle().getId()));
+
 			state.driver.notifyArrivalOnLinkByNonNetworkMode(state.headLink);
 			state.driver.endLegAndComputeNextState(Math.ceil(time));
 
@@ -500,16 +573,16 @@ final class RailsimEngine implements Steppable {
 			}
 		}
 
-		// Get link and increment
-		RailLink nextLink = state.route.get(state.routeIdx++);
+		// Peek next link and only commit the route index once the final post-reverse state is known.
+		RailLink nextLink = state.route.get(state.routeIdx);
 
 		if (Objects.equals(nextLink.getLinkId(), state.headLink)) {
 			throw new IllegalStateException("Train %s is trying to enter link %s from itself. Such Loop connections are not supported".formatted(state.driver.getId(), state.headLink));
 		}
 
 		// Check for disallowed links
-		if (state.routeIdx > 1) {
-			RailLink currentLink = state.route.get(state.routeIdx - 2);
+		if (state.routeIdx > 0) {
+			RailLink currentLink = state.route.get(state.routeIdx - 1);
 
 			if (currentLink.isDisallowedNextLink(nextLink.getLinkId()))
 				throw new IllegalStateException("Train " + state.driver.getId() + " is trying to enter the disallowed link " + nextLink.getLinkId() + " from link " + currentLink.getLinkId() + ".");
@@ -519,9 +592,6 @@ final class RailsimEngine implements Steppable {
 		if (event.type != UpdateEvent.Type.REVERSE_TRAIN && nextLink.isOppositeLink(state.headLink)) {
 			if (state.train.reversible() < 0)
 				throw new IllegalStateException("Train " + state.driver.getId() + " is trying to enter the opposite link " + nextLink.getLinkId() + " with a non-reversible train.");
-
-			// Reverse the increment
-			state.routeIdx -= 1;
 
 			// Reschedule the event
 			if (event.lastArrivalTime > -1) {
@@ -534,18 +604,44 @@ final class RailsimEngine implements Steppable {
 			return;
 		}
 
+		int nextRouteIdx = state.routeIdx + 1;
+
+		// Reverse-state reconstruction must use the pre-move geometry.
+		Id<Link> previousHeadLink = state.headLink;
+		Id<Link> previousTailLink = state.tailLink;
+		double previousHeadPosition = state.headPosition;
+		double previousTailPosition = state.tailPosition;
+
+		// A reversal moves the body onto the departure route, which is only safe when the train already
+		// holds that track. Otherwise it keeps standing on its arrival track, asks for the reservation
+		// again on every poll and reverses as soon as the departure track under its body is free.
+		if (event.type == UpdateEvent.Type.REVERSE_TRAIN) {
+
+			List<RailLink> unheld = unheldReverseBody(state, nextLink, nextRouteIdx, previousHeadLink,
+				previousHeadPosition, previousTailLink, previousTailPosition);
+
+			if (!unheld.isEmpty()) {
+				log.debug("Train {} waits to reverse, body links not held: {}", state.driver.getId(),
+					unheld.stream().map(RailLink::getLinkId).toList());
+				event.plannedTime = time + config.getPollInterval();
+				return;
+			}
+		}
+
 		// On route departure the head link is null
 		createEvent(new LinkLeaveEvent(time, state.driver.getVehicle().getId(), state.headLink));
-		state.headLink = nextLink.getLinkId();
 
-		assert resources.isBlockedBy(resources.getLink(state.headLink), state) : "Link has to be blocked by driver when entered";
+		assert resources.isBlockedBy(nextLink, state) : "Link has to be blocked by driver when entered";
 
-		state.headPosition = 0;
-
-		// Swap head and tail position
 		if (event.type == UpdateEvent.Type.REVERSE_TRAIN) {
-			reverseTrain(time, event);
+			reverseTrain(time, state, nextLink, previousHeadLink, previousHeadPosition, previousTailLink, previousTailPosition, nextRouteIdx);
+		} else {
+			state.headLink = nextLink.getLinkId();
+			state.headPosition = 0;
+			state.routeIdx = nextRouteIdx;
 		}
+
+		assert RailsimCalc.checkTrainLength(state) : String.format("Train %s length incorrect at t=%.2f, link=%s", state.driver.getId(), time, state.headLink);
 
 		// Reset waiting flag
 		event.waitingForLink = false;
@@ -567,85 +663,276 @@ final class RailsimEngine implements Steppable {
 	/**
 	 * Reverse the train.
 	 */
-	private void reverseTrain(double time, UpdateEvent event) {
-		TrainState state = event.state;
+	private void reverseTrain(double time, TrainState state, RailLink nextLink, Id<Link> previousHeadLink, double previousHeadPosition,
+							  Id<Link> previousTailLink, double previousTailPosition, int nextRouteIdx) {
 
-		RailLink headReverse = resources.getLink(state.headLink);
+		applyReverseGeometry(state, computeReverseGeometry(state, nextLink, nextRouteIdx, previousHeadLink,
+			previousHeadPosition, previousTailLink, previousTailPosition));
 
-		// Train is on one link, only need to swap positions
-		if (headReverse.isOppositeLink(state.tailLink)) {
-			state.headPosition = state.tailPosition;
-			state.tailPosition = 0;
-			return;
+		// The approved distance is measured from the head. The reversal moves the head forward along the
+		// departure route without driving, so the distance it jumped is no longer ahead of the train.
+		double jump = resources.getLink(previousHeadLink).length - previousHeadPosition;
+		for (int i = nextRouteIdx - 1; i < state.routeIdx - 1; i++) {
+			jump += state.route.get(i).length;
+		}
+		jump += state.headPosition;
+		state.approvedDist = Math.max(0, state.approvedDist - jump);
+
+		// Keep the time-distance head reference aligned when the train flips direction.
+		state.cumulativeDistance += state.train.length();
+
+		releaseReverseReservations(time, state);
+	}
+
+	/**
+	 * Geometry of a reversal, before it is applied to the train state.
+	 */
+	private record ReverseGeometry(Id<Link> headLink, double headPosition, int routeIdx, Id<Link> tailLink,
+								   double tailPosition) {
+	}
+
+	/**
+	 * Compute the state a reversal produces. {@link #unheldReverseBody} needs the resulting body before
+	 * the train is actually moved.
+	 */
+	private ReverseGeometry computeReverseGeometry(TrainState state, RailLink nextLink, int nextRouteIdx,
+												   Id<Link> previousHeadLink, double previousHeadPosition,
+												   Id<Link> previousTailLink, double previousTailPosition) {
+
+		// Train is fully contained on the current link. Keep the tail on the current link and flip the head
+		// onto the opposite link so routeIdx still means "first link the head has not entered yet".
+		if (nextLink.isOppositeLink(previousTailLink)) {
+
+			return new ReverseGeometry(nextLink.getLinkId(), nextLink.length - previousTailPosition, nextRouteIdx,
+				previousHeadLink, previousHeadPosition);
 		}
 
-		RailLink tailReverse = null;
+		Id<Link> tailLink = nextLink.getLinkId();
+		double tailPosition = nextLink.length - previousHeadPosition;
 
-		int i = state.routeIdx;
-		for (; i < state.route.size(); i++) {
-			RailLink link = state.route.get(i);
-			if (link.isOppositeLink(state.tailLink)) {
+		// Multi-link reverse: find the route element opposite to the old tail.
+		RailLink tailReverse = null;
+		int tailReverseIdx = nextRouteIdx;
+		for (; tailReverseIdx < state.route.size(); tailReverseIdx++) {
+			RailLink link = state.route.get(tailReverseIdx);
+			if (link.isOppositeLink(previousTailLink)) {
 				tailReverse = link;
 				break;
 			}
 		}
 
-		if (tailReverse == null) {
-			throw new IllegalStateException(("Train %s is trying to reverse on a route that does not contain the opposite link for %s. " +
-				"Make sure that a single transit line contains all links and stops needed for reversing.")
-				.formatted(state.driver.getVehicle().getId(), state.tailLink));
+		if (tailReverse != null) {
+			return new ReverseGeometry(tailReverse.getLinkId(), tailReverse.length - previousTailPosition,
+				tailReverseIdx + 1, tailLink, tailPosition);
 		}
 
-		state.routeIdx = i + 1;
+		// Reconstruct the new head by walking train length along the reversed route.
+		double remainingLength = state.train.length();
+		RailLink headLink = nextLink;
+		double headPosition = tailPosition;
+		int headIdx = nextRouteIdx - 1;
 
-		// Head is now at the previous tail position
-		state.headLink = tailReverse.getLinkId();
-		state.headPosition = state.tailPosition;
+		double available = headLink.length - headPosition;
+		while (FuzzyUtils.greaterThan(remainingLength, available) || (FuzzyUtils.equals(remainingLength, available) && headIdx + 1 < state.route.size()
+			&& !state.isStop(headLink.getLinkId()))) {
+			remainingLength -= available;
+			headIdx++;
 
-		state.tailLink = headReverse.getLinkId();
-		state.tailPosition = 0;
+			if (headIdx >= state.route.size()) {
+				throw new IllegalStateException(("Train %s is trying to reverse on a route that does not contain enough links for %s. " +
+					"Make sure that a single transit line contains all links and stops needed for reversing.")
+					.formatted(state.driver.getVehicle().getId(), previousTailLink));
+			}
+
+			headLink = state.route.get(headIdx);
+			headPosition = 0;
+			available = headLink.length;
+		}
+
+		return new ReverseGeometry(headLink.getLinkId(), headPosition + remainingLength, headIdx + 1, tailLink,
+			tailPosition);
+	}
+
+	private void applyReverseGeometry(TrainState state, ReverseGeometry geometry) {
+		state.headLink = geometry.headLink();
+		state.headPosition = geometry.headPosition();
+		state.routeIdx = geometry.routeIdx();
+		state.tailLink = geometry.tailLink();
+		state.tailPosition = geometry.tailPosition();
+	}
+
+	/**
+	 * Links of the body a reversal would produce whose physical track the train does not hold, i.e.
+	 * resources reserved by another train or by nobody. Holding any direction link of a resource is
+	 * enough, since a fixed block resource keeps other trains out as long as the driver holds one of its
+	 * links.
+	 */
+	private List<RailLink> unheldReverseBody(TrainState state, RailLink nextLink, int nextRouteIdx,
+											 Id<Link> previousHeadLink, double previousHeadPosition,
+											 Id<Link> previousTailLink, double previousTailPosition) {
+
+		ReverseGeometry geometry = computeReverseGeometry(state, nextLink, nextRouteIdx, previousHeadLink,
+			previousHeadPosition, previousTailLink, previousTailPosition);
+
+		List<RailLink> unheld = new ArrayList<>();
+		List<RailLink> body = bodyLinks(state.route, geometry.routeIdx(), geometry.headPosition(), state.train.length());
+		for (int i = 0; i < body.size(); i++) {
+			RailLink link = body.get(i);
+			double occupiedEnd = i == 0 ? geometry.headPosition() : link.length;
+			if (!isHeld(state, link, occupiedEnd)) {
+				unheld.add(link);
+			}
+		}
+
+		return unheld;
+	}
+
+	/**
+	 * Whether the physical track of a link is reserved by the train. A fixed block resource is reserved per
+	 * driver: once the driver holds one of its links, it holds the resource in any direction. A moving block
+	 * reserves a distance on each link, which must cover the body up to its furthest occupied position.
+	 */
+	private boolean isHeld(TrainState state, RailLink link, double occupiedEnd) {
+		if (link.getResource().getType() != ResourceType.fixedBlock) {
+			return FuzzyUtils.greaterEqualThan(link.getReservedDistance(state), occupiedEnd);
+		}
+		for (RailLink other : link.getResource().getLinks()) {
+			if (resources.isBlockedBy(other, state)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Release the reservations on arrival links that the new body no longer covers.
+	 * <p>
+	 * A reversal re-defines the train body without passing through {@link #leaveLink}, which only ever
+	 * releases {@link TrainState#tailLink}. After the reversal the tail walks along the *departure*
+	 * links, so the reservations of the arrival links behind the body are never released. Since a
+	 * resource is only freed once the driver holds none of its links, the whole track section would stay
+	 * blocked while physically empty.
+	 */
+	private void releaseReverseReservations(double time, TrainState state) {
+
+		List<RailLink> body = bodyLinks(state);
+		Set<Id<Link>> bodyIds = new HashSet<>();
+		for (RailLink link : body) {
+			bodyIds.add(link.getLinkId());
+		}
+
+		// A route may visit a link twice: never touch a reservation that is still ahead of the head.
+		Set<Id<Link>> ahead = new HashSet<>();
+		for (int i = Math.max(0, state.routeIdx); i < state.route.size(); i++) {
+			ahead.add(state.route.get(i).getLinkId());
+		}
+
+		for (int i = Math.max(0, state.routeIdx - 1); i >= 0; i--) {
+			RailLink link = state.route.get(i);
+
+			if (bodyIds.contains(link.getLinkId()) || ahead.contains(link.getLinkId()))
+				continue;
+
+			if (!resources.isBlockedBy(link, state))
+				continue;
+
+			// Do not free a resource that the body still occupies: its link in the body has to be
+			// reserved, otherwise the release would open the track below the train.
+			boolean covered = true;
+			for (RailLink bodyLink : body) {
+				if (bodyLink.getResource() == link.getResource() && !resources.isBlockedBy(bodyLink, state)) {
+					covered = false;
+					break;
+				}
+			}
+
+			if (covered) {
+				// Same headway rule as when the tail leaves a link.
+				if (link.minimumHeadwayTime == 0)
+					disposition.unblockRailLink(time, state.driver, link);
+				else
+					updateQueue.add(new UpdateEvent(state, link, time));
+			}
+		}
 	}
 
 	private void leaveLink(double time, UpdateEvent event) {
 
 		TrainState state = event.state;
 
-		RailLink nextTailLink = null;
-		// Find the next link in the route
-		for (int i = state.routeIdx; i >= 1; i--) {
-			if (state.route.get(i - 1).getLinkId().equals(state.tailLink)) {
-				nextTailLink = state.route.get(i);
-			}
-		}
-
-		// CHeck element of previous route as well
-		if (nextTailLink == null)
-			for (int i = state.previousRoute.size() - 1; i >= 0; i--) {
-				if (state.previousRoute.get(i).getLinkId().equals(state.tailLink)) {
-					// Use next link from current route if it is the last
-					nextTailLink = i == state.previousRoute.size() - 1 ? state.route.getFirst() : state.previousRoute.get(i + 1);
-				}
-			}
-
-		Objects.requireNonNull(nextTailLink, () -> "Could not find next link in route " + state.tailLink);
-
 		updatePosition(time, event);
-
-		createEvent(new RailsimTrainLeavesLinkEvent(time, state.driver.getVehicle().getId(), state.tailLink));
 
 		RailLink tailLink = resources.getLink(state.tailLink);
 
-		state.tailLink = nextTailLink.getLinkId();
-		state.tailPosition = 0;
+		// Forced position updates can make a queued leave-link event stale, i.e. the tail may be before or
+		// beyond the end of its link. While it is beyond, the distance past the boundary is its position on
+		// the next link, and every link that is really left has to be released.
+		List<RailLink> released = new ArrayList<>(1);
+		while (!FuzzyUtils.lessThan(state.tailPosition, tailLink.length)) {
+
+			RailLink nextTailLink = nextTailLink(state);
+			Objects.requireNonNull(nextTailLink, () -> "Could not find next link in route " + state.tailLink);
+
+			createEvent(new RailsimTrainLeavesLinkEvent(time, state.driver.getVehicle().getId(), state.tailLink));
+
+			// Positions within the tolerance of the boundary are the boundary (see FuzzyUtils), everything
+			// beyond it is the tail's position on the next link.
+			double overshoot = FuzzyUtils.greaterThan(state.tailPosition, tailLink.length)
+				? state.tailPosition - tailLink.length : 0;
+			state.tailLink = nextTailLink.getLinkId();
+			state.tailPosition = overshoot;
+
+			released.add(tailLink);
+
+			// The next tail link can be the same link: a new route usually starts on the link where the previous
+			// one ended (see nextTailLink). Its position has been reduced above, so the loop has to stop here.
+			if (Objects.equals(state.tailLink, tailLink.getLinkId()))
+				break;
+
+			tailLink = nextTailLink;
+		}
+
+		assert RailsimCalc.checkTrainLength(state) : String.format("Train %s length incorrect at t=%.2f, link=%s", state.driver.getId(), time, state.headLink);
 
 		decideTargetSpeed(event, state);
 
 		decideNextUpdate(event);
 
-		if (tailLink.minimumHeadwayTime == 0)
-			unblockTrack(time, state, tailLink);
-		else
-			updateQueue.add(new UpdateEvent(state, tailLink, time));
+		for (RailLink link : released) {
+			if (link.minimumHeadwayTime == 0)
+				unblockTrack(time, state, link);
+			else
+				updateQueue.add(new UpdateEvent(state, link, time));
+		}
+	}
+
+	/**
+	 * Next link of the tail in the route, or in the previous route across a circulation boundary.
+	 */
+	private RailLink nextTailLink(TrainState state) {
+
+		RailLink nextTailLink = null;
+		// Find the next link in the route. The tail is at most one train length behind the head, so the
+		// nearest occurrence of the tail link is the one the tail is on, unless the route returns to that
+		// link within less than one train length.
+		for (int i = state.routeIdx; i >= 1; i--) {
+			if (state.route.get(i - 1).getLinkId().equals(state.tailLink)) {
+				nextTailLink = state.route.get(i);
+				break;
+			}
+		}
+
+		// Check element of previous route as well
+		if (nextTailLink == null)
+			for (int i = state.previousRoute.size() - 1; i >= 0; i--) {
+				if (state.previousRoute.get(i).getLinkId().equals(state.tailLink)) {
+					// Use next link from current route if it is the last
+					nextTailLink = i == state.previousRoute.size() - 1 ? state.route.getFirst() : state.previousRoute.get(i + 1);
+					break;
+				}
+			}
+
+		return nextTailLink;
 	}
 
 	/**
@@ -653,6 +940,82 @@ final class RailsimEngine implements Steppable {
 	 */
 	private void unblockTrack(double time, TrainState state, RailLink unblockLink) {
 		disposition.unblockRailLink(time, state.driver, unblockLink);
+		releaseResourceSiblings(time, state, unblockLink);
+	}
+
+	/**
+	 * Release the train's reservations on the other links of the resource of {@code released}, except
+	 * the links the body still stands on and the links that are still ahead of the head. A resource
+	 * stays blocked as long as the driver holds any of its links, so leaving it in one direction is not
+	 * enough once the train does not occupy it any more.
+	 */
+	private void releaseResourceSiblings(double time, TrainState state, RailLink released) {
+
+		// A moving block reservation is kept per link and distance and is released link by link when
+		// the tail leaves it. Only a fixed block resource blocks all of its links together.
+		if (released.getResource().getType() != ResourceType.fixedBlock)
+			return;
+
+		// Usually the train holds no other link of the resource; skip the route scans below then.
+		boolean holdsSibling = false;
+		for (RailLink other : released.getResource().getLinks()) {
+			if (other != released && resources.isBlockedBy(other, state)) {
+				holdsSibling = true;
+				break;
+			}
+		}
+		if (!holdsSibling)
+			return;
+
+		Set<Id<Link>> bodyIds = new HashSet<>();
+		for (RailLink link : bodyLinks(state)) {
+			bodyIds.add(link.getLinkId());
+		}
+
+		Set<Id<Link>> ahead = new HashSet<>();
+		for (int i = Math.max(0, state.routeIdx); i < state.route.size(); i++) {
+			ahead.add(state.route.get(i).getLinkId());
+		}
+
+		for (RailLink other : released.getResource().getLinks()) {
+			if (other == released || bodyIds.contains(other.getLinkId()) || ahead.contains(other.getLinkId())) {
+				continue;
+			}
+			if (resources.isBlockedBy(other, state)) {
+				disposition.unblockRailLink(time, state.driver, other);
+			}
+		}
+	}
+
+	/**
+	 * Links physically covered by the train body, walking back from the head by the train length. The
+	 * recorded tail is deliberately not used, so that a stale tail cannot hide track the train has
+	 * already left.
+	 */
+	private List<RailLink> bodyLinks(TrainState state) {
+		return bodyLinks(state.route, state.routeIdx, state.headPosition, state.train.length());
+	}
+
+	/**
+	 * Links physically covered by a body on the given route geometry.
+	 */
+	private static List<RailLink> bodyLinks(List<RailLink> route, int routeIdx, double headPosition, double length) {
+
+		List<RailLink> body = new ArrayList<>();
+		double remaining = length;
+
+		for (int i = routeIdx - 1; i >= 0; i--) {
+			RailLink link = route.get(i);
+			body.add(link);
+			// The head covers its link up to the head position, every link behind it completely.
+			double covered = i == routeIdx - 1 ? headPosition : link.length;
+			if (FuzzyUtils.lessEqualThan(remaining, covered)) {
+				break;
+			}
+			remaining -= covered;
+		}
+
+		return body;
 	}
 
 	/**
@@ -717,6 +1080,12 @@ final class RailsimEngine implements Steppable {
 		state.headPosition += dist;
 		state.tailPosition += dist;
 		state.approvedDist -= dist;
+
+		// The train always drives to the end of its head link, so it can pass the end of a short approved
+		// window, and floating point noise adds to that. A negative approved distance yields NaN as target
+		// speed in RailsimCalc.calcTargetSpeed(), after which the train drives backwards.
+		if (state.approvedDist < 0)
+			state.approvedDist = 0;
 
 		if (Double.isFinite(state.targetDecelDist)) {
 			state.targetDecelDist -= dist;
@@ -783,7 +1152,7 @@ final class RailsimEngine implements Steppable {
 		if (!state.isRouteAtEnd() && !event.isAwaitingReservation()) {
 
 			// Check first if more distance than for the next stop is needed
-			double nextStop = RailsimCalc.calcDistToNextStop(state, currentLink);
+			double nextStop = distToNextStop(state);
 
 			if (!FuzzyUtils.equals(state.approvedDist, nextStop)) {
 				double requiredDist = RailsimCalc.calcReservationDistance(state, currentLink);
@@ -859,6 +1228,18 @@ final class RailsimEngine implements Steppable {
 		assert Double.isFinite(event.plannedTime) : "Planned update time must be finite, but was " + event.plannedTime;
 		assert event.plannedTime >= state.timestamp : "Planned time must be after current time";
 
+	}
+
+	/**
+	 * Distance from the head to the end of the next stop link. {@link RailsimCalc#calcDistToNextStop} only
+	 * looks ahead of the head link, so a train that is already running along its stop link reports the stop
+	 * after that one instead.
+	 */
+	private double distToNextStop(TrainState state) {
+		RailLink head = resources.getLink(state.headLink);
+		if (state.isStop(state.headLink))
+			return head.length - state.headPosition;
+		return RailsimCalc.calcDistToNextStop(state, head);
 	}
 
 	/**
@@ -978,13 +1359,13 @@ final class RailsimEngine implements Steppable {
 
 		double maxSpeed = resources.getLink(state.headLink).getAllowedFreespeed(state.driver);
 
-		// get minium allowed speed on all links occupied by the train
-		for (int i = state.routeIdx - 1; i >= 0; i--) {
+		// get minium allowed speed on all links occupied by the train, i.e. the vehicle length measured
+		// back from the head. The tail link is only bookkeeping and can lag behind the real tail.
+		double back = state.headPosition;
+		for (int i = state.routeIdx - 2; i >= 0 && FuzzyUtils.lessThan(back, state.train.length()); i--) {
 			RailLink link = state.route.get(i);
 			maxSpeed = Math.min(maxSpeed, link.getAllowedFreespeed(state.driver));
-			if (link.getLinkId().equals(state.tailLink)) {
-				break;
-			}
+			back += link.length;
 		}
 
 		return maxSpeed;

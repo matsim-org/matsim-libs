@@ -19,21 +19,16 @@
 
 package org.matsim.contrib.ev.charging;
 
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.LinkedList;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Queue;
-import java.util.concurrent.LinkedBlockingQueue;
-
+import com.google.inject.Inject;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
+import org.matsim.contrib.ev.fleet.ElectricFleetUtils;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.vehicles.Vehicle;
+
+import java.util.*;
+import java.util.concurrent.LinkedBlockingQueue;
 
 public class ChargingWithQueueingLogic implements ChargingLogic {
 	protected final ChargerSpecification charger;
@@ -46,7 +41,7 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 	private final Queue<ChargingVehicle> arrivingVehicles = new LinkedBlockingQueue<>();
 	private final Map<Id<Vehicle>, ChargingListener> listeners = new LinkedHashMap<>();
 
-	public ChargingWithQueueingLogic(ChargerSpecification charger,  EventsManager eventsManager, ChargingPriority priority, ChargerPower chargerPower) {
+	public ChargingWithQueueingLogic(ChargerSpecification charger, EventsManager eventsManager, ChargingPriority priority, ChargerPower chargerPower) {
 		this.charger = Objects.requireNonNull(charger);
 		this.eventsManager = Objects.requireNonNull(eventsManager);
 		this.priority = priority;
@@ -54,43 +49,70 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 	}
 
 	@Override
-	public void chargeVehicles(double chargePeriod, double now) {
+	public void chargeVehicles(double chargeTimeStep, double now) {
 		Iterator<ChargingVehicle> cvIter = pluggedVehicles.values().iterator();
-		
+
 		chargerPower.update(now);
-		
+
 		while (cvIter.hasNext()) {
 			ChargingVehicle cv = cvIter.next();
 
-			// how much the vehicle would like to charge
-			double requestedEnergy = cv.strategy().calcRemainingEnergyToCharge();
+			// how much the vehicle would still like to charge
+			double requestedEnergy = cv.strategy().calcRemainingEnergyToCharge(now);
 
 			// current state of the vehicle
 			double currentVehicleCharge = cv.ev().getBattery().getCharge();
 
-			// maximum power with which the vehicle can charge
-			double chargingPower = cv.ev().getChargingPower().calcChargingPower(charger);
-			
+			// power with which the vehicle wants to charge
+			double chargingPower = cv.strategy().getPower(now, chargeTimeStep);
+
 			// with fast charging, we charge around 4% of SOC per minute,
 			// so when updating SOC every 10 seconds, SOC increases by less then 1%
-			double chargedEnergy = chargingPower * chargePeriod;
+			double chargedEnergy = chargingPower * chargeTimeStep;
 
-			// limited by requested energy
-			chargedEnergy = Math.min(chargedEnergy, requestedEnergy);
+			// if requested energy is NaN, we charge as much as possible in that duration
+			if (Double.isNaN(requestedEnergy)) {
+				if (chargingPower >= 0.0) {
+					requestedEnergy = Double.POSITIVE_INFINITY;
+				} else {
+					requestedEnergy = Double.NEGATIVE_INFINITY;
+				}
+			}
+
+			// limited by requested energy (handles both charging and discharging)
+			if (chargingPower >= 0) {
+				chargedEnergy = Math.min(chargedEnergy, requestedEnergy);
+			} else {
+				chargedEnergy = Math.max(chargedEnergy, requestedEnergy);
+			}
 
 			// limited by available energy that can be given by charger in that period
-			chargedEnergy = Math.min(chargedEnergy, chargerPower.calcMaximumEnergyToCharge(now, cv.ev()));
+			if (chargingPower >= 0) {
+				chargedEnergy = Math.min(chargedEnergy, chargerPower.calcMaximumEnergyToCharge(now, cv.ev()));
+			} else {
+				chargedEnergy = Math.max(chargedEnergy, -chargerPower.calcMaximumEnergyToReceive(now, cv.ev()));
+				// Enforce vehicle capability
+				chargedEnergy = Math.max(chargedEnergy,
+						-ElectricFleetUtils.calculateMaximumFeedingPower(cv.ev(), charger) * chargeTimeStep);
+			}
 
-			// limited by battery capacity
-			chargedEnergy = Math.min(chargedEnergy, cv.ev().getBattery().getCapacity() - currentVehicleCharge);
+			// limited by battery capacity (cannot charge above capacity, cannot discharge below 0)
+			if (chargingPower >= 0) {
+				chargedEnergy = Math.min(chargedEnergy, cv.ev().getBattery().getCapacity() - currentVehicleCharge);
+			} else {
+				chargedEnergy = Math.max(chargedEnergy, -currentVehicleCharge);
+			}
 
-			double updatedCharge = currentVehicleCharge + chargedEnergy; // cannot exceed battery capacity
-			cv.ev().getBattery().setCharge(updatedCharge);
+			if (chargedEnergy != 0.0) {
+				double updatedCharge = currentVehicleCharge + chargedEnergy; // cannot exceed battery capacity
+				cv.ev().getBattery().setCharge(updatedCharge);
 
-			eventsManager.processEvent(new EnergyChargedEvent(now, charger.getId(), cv.ev().getId(), chargedEnergy, updatedCharge));
-			chargerPower.consumeEnergy(chargedEnergy);
-			
-			if (cv.strategy().isChargingCompleted()) {
+				// we announce that the vehicle charges now the `chargedEnergy` during the interval [now, now + chargeTimeStep]:
+				eventsManager.processEvent(new EnergyChargedEvent(now, charger.getId(), cv.ev().getId(), chargedEnergy, updatedCharge));
+				chargerPower.consumeEnergy(chargedEnergy);
+			}
+
+			if (cv.strategy().isChargingCompleted(now)) {
 				cvIter.remove();
 				eventsManager.processEvent(new ChargingEndEvent(now, charger.getId(), cv.ev().getId(), cv.ev().getBattery().getCharge()));
 				chargerPower.unplugVehicle(now, cv.ev());
@@ -106,9 +128,7 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 			}
 		}
 
-		var arrivingVehiclesIter = arrivingVehicles.iterator();
-		while (arrivingVehiclesIter.hasNext()) {
-			var cv = arrivingVehiclesIter.next();
+		for (ChargingVehicle cv : arrivingVehicles) {
 			if (pluggedVehicles.size() >= charger.getPlugCount() || !plugVehicle(cv, now)) {
 				queueVehicle(cv, now);
 			}
@@ -150,6 +170,7 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 				if (queuedVehicle.ev() == ev) {
 					queuedVehiclesIter.remove();
 					eventsManager.processEvent(new QuitQueueAtChargerEvent(now, charger.getId(), ev.getId()));
+					listeners.remove(ev.getId()).notifyVehicleQuitChargerQueue(ev, now);
 					return; // found the vehicle
 				}
 			}
@@ -202,6 +223,7 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 		private final ChargingPriority.Factory chargingPriorityFactory;
 		private final ChargerPower.Factory chargerPowerFactory;
 
+		@Inject
 		public Factory(EventsManager eventsManager, ChargingPriority.Factory chargingPriorityFactory, ChargerPower.Factory chargerPowerFactory) {
 			this.eventsManager = eventsManager;
 			this.chargingPriorityFactory = chargingPriorityFactory;
@@ -210,7 +232,7 @@ public class ChargingWithQueueingLogic implements ChargingLogic {
 
 		@Override
 		public ChargingLogic create(ChargerSpecification charger) {
-			return new ChargingWithQueueingLogic(charger,  eventsManager, chargingPriorityFactory.create(charger), chargerPowerFactory.create(charger));
+			return new ChargingWithQueueingLogic(charger, eventsManager, chargingPriorityFactory.create(charger), chargerPowerFactory.create(charger));
 		}
 	}
 }

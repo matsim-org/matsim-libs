@@ -38,6 +38,26 @@ import com.google.common.collect.ImmutableMap;
  * @author Michal Maciejewski (michalm)
  */
 public class ChargingInfrastructureUtils{
+	public static final String FEEDING_PLUG_POWER_ATTRIBUTE = "feedingPlugPower_W";
+
+	/**
+	 * Maximum feeding power per plug in W, expressed as a nonnegative value.
+	 * Defaults to the charging plug power when the attribute is absent; zero disables feeding.
+	 */
+	public static double getFeedingPlugPower(ChargerSpecification charger) {
+		Object value = charger.getAttributes().getAttribute(FEEDING_PLUG_POWER_ATTRIBUTE);
+		if (value != null && !(value instanceof Number)) {
+			throw new IllegalArgumentException("Expected numeric " + FEEDING_PLUG_POWER_ATTRIBUTE
+					+ " for charger " + charger.getId());
+		}
+		double power = value == null ? charger.getPlugPower() : ((Number) value).doubleValue();
+		if (!Double.isFinite(power) || power < 0.0) {
+			throw new IllegalArgumentException("Invalid " + FEEDING_PLUG_POWER_ATTRIBUTE
+					+ " for charger " + charger.getId() + ": " + power);
+		}
+		return power;
+	}
+
 	static final Logger log = LogManager.getLogger( ChargingInfrastructureUtils.class );
 
 	private ChargingInfrastructureUtils(){} // do not instantiate

@@ -2,6 +2,7 @@ package org.matsim.dsim.simulation;
 
 import com.google.inject.Inject;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Message;
 import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -9,25 +10,29 @@ import org.matsim.core.api.experimental.events.TeleportationArrivalEvent;
 import org.matsim.core.mobsim.dsim.DistributedDepartureHandler;
 import org.matsim.core.mobsim.dsim.DistributedMobsimAgent;
 import org.matsim.core.mobsim.dsim.DistributedMobsimEngine;
-import org.matsim.core.mobsim.dsim.SimStepMessage;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.qsim.InternalInterface;
 import org.matsim.core.mobsim.qsim.TeleportationEngine;
-import org.matsim.dsim.scoring.BackpackDataCollector;
 import org.matsim.vis.snapshotwriters.AgentSnapshotInfo;
 
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.PriorityQueue;
-import java.util.Queue;
+import java.util.*;
 
 public class DistributedTeleportationEngine implements DistributedDepartureHandler, DistributedMobsimEngine, TeleportationEngine {
 
 	private final EventsManager em;
-	private final Queue<TeleportationEntry> personsTeleporting = new PriorityQueue<>(Comparator.comparingDouble(TeleportationEntry::exitTime));
-	private final SimStepMessaging simStepMessaging;
+	/**
+	 * Ordered by exit time, ties broken by the person id. Without the tie-break a {@link PriorityQueue} releases agents that are due in the
+	 * same time step in an order that follows its insertion history rather than the agents, and that history need not be the same in two
+	 * runs: teleportation hand-overs to a partition that is not a network neighbour are not covered by the per-step barrier, so they can be
+	 * applied in a different step. That does not move an arrival, because such a leg is due hours later, but it does change the shape of
+	 * this queue - and the order in which agents are released here decides the order of the departures that follow.
+	 */
+	private final Queue<TeleportationEntry> personsTeleporting = new PriorityQueue<>(
+		Comparator.comparingDouble(TeleportationEntry::exitTime)
+			.thenComparing(entry -> entry.person().getId())
+	);
+	private final PartitionTransfer partitionTransfer;
 	private final AgentSourcesContainer asc;
-	private final BackpackDataCollector bdc;
 
 	private InternalInterface internalInterface;
 	// store the current time, so we can use it for after sim.
@@ -39,12 +44,10 @@ public class DistributedTeleportationEngine implements DistributedDepartureHandl
 	}
 
 	@Inject
-	DistributedTeleportationEngine(EventsManager em, SimStepMessaging simStepMessaging, AgentSourcesContainer asc,
-								   BackpackDataCollector bdc) {
-		this.simStepMessaging = simStepMessaging;
-		this.em = em;
+	DistributedTeleportationEngine(EventsManager em, PartitionTransfer partitionTransfer, AgentSourcesContainer asc) {
+		this.partitionTransfer = partitionTransfer;
 		this.asc = asc;
-		this.bdc = bdc;
+		this.em = em;
 	}
 
 	@Override
@@ -69,29 +72,37 @@ public class DistributedTeleportationEngine implements DistributedDepartureHandl
 		var travelTime = person.getExpectedTravelTime().seconds();
 		var exitTime = now + travelTime;
 
-		if (simStepMessaging.isLocal(person.getDestinationLinkId())) {
+		if (partitionTransfer.isLocal(person.getDestinationLinkId())) {
 			personsTeleporting.add(new TeleportationEntry(person, exitTime));
 		} else {
-			bdc.teleportedPersonLeavesPartition(person);
-			simStepMessaging.collectTeleportation(person, exitTime);
+			var toPartition = partitionTransfer.getPartitionIndex(person.getDestinationLinkId());
+			internalInterface.notifyAgentLeavesPartition(person, toPartition);
+			partitionTransfer.collect(new TeleportationMessage(person.getClass(), person.toMessage(), exitTime), toPartition);
 		}
 
 		return true;
 	}
 
 	@Override
-	public void process(SimStepMessage stepMessage, double now) {
-		for (var teleportation : stepMessage.teleportations()) {
-			var exitTime = teleportation.exitTime();
-			if (exitTime < now) {
-				throw new IllegalStateException("Teleportation message was received too late. Exit time is supposed to be" +
-					exitTime + " but simulation time is already at: " + now + ". This might happen, if partitions " +
-					"diverge in simulation time. We don't really have a solution to this problem yet. However, this" +
-					" error might be an indicator, that the speed of the teleported leg is too fast.");
-			}
+	public Map<Class<? extends Message>, MessageHandler> getMessageHandlers() {
+		return Map.of(
+			TeleportationMessage.class,
+			this::processTeleportationMessages
+		);
+	}
 
-			DistributedMobsimAgent agent = asc.agentFromMessage(teleportation.type(), teleportation.agent());
-			personsTeleporting.add(new TeleportationEntry(agent, exitTime));
+	private void processTeleportationMessages(List<Message> messages, double now) {
+		for (var m : messages) {
+			var msg = (TeleportationMessage) m;
+			if (msg.exitTime() < now) {
+				throw new IllegalStateException("Teleportation message was received too late. Exit time is supposed to be " +
+					msg.exitTime() + " but simulation time is already at: " + now + ". This might happen, if partitions " +
+					"diverge in simulation time. We don't really have a solution to this problem yet. However, this " +
+					"error might be an indicator, that the speed of the teleported leg is too fast.");
+			}
+			var agent = asc.agentFromMessage(msg.type(), msg.agent());
+			personsTeleporting.add(new TeleportationEntry(agent, msg.exitTime()));
+			internalInterface.notifyAgentEntersPartition(agent);
 		}
 	}
 
@@ -114,7 +125,7 @@ public class DistributedTeleportationEngine implements DistributedDepartureHandl
 	}
 
 	@Override
-	public void afterSim() {
+	public void afterMobsim() {
 		for (var entry : personsTeleporting) {
 			var person = entry.person();
 			em.processEvent(new PersonStuckEvent(now, person.getId(), person.getDestinationLinkId(), person.getMode()));
@@ -138,4 +149,7 @@ public class DistributedTeleportationEngine implements DistributedDepartureHandl
 
 	private record TeleportationEntry(DistributedMobsimAgent person, double exitTime) {
 	}
+
+	// intentionally public, so that the SerializationProvider can pick up this class
+	public record TeleportationMessage(Class<? extends DistributedMobsimAgent> type, Message agent, double exitTime) implements Message {}
 }

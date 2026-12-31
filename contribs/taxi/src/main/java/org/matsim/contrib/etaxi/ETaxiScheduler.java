@@ -68,13 +68,14 @@ public class ETaxiScheduler extends TaxiScheduler {
 		Schedule schedule = vehicle.getSchedule();
 		divertOrAppendDrive(schedule, vrpPath, DRIVE_TO_CHARGER);
 
+		double chargingStartTime = vrpPath.getArrivalTime() + ChargingEstimations.estimateMaxWaitTimeForNextVehicle(
+				charger, vrpPath.getArrivalTime()); // TODO not precise!!!
+
 		ChargingWithAssignmentLogic logic = (ChargingWithAssignmentLogic)charger.getLogic();
-		ChargingStrategy strategy = chargingStrategyFactory.createStrategy(charger.getSpecification(), ev);
-		double chargingEndTime = vrpPath.getArrivalTime() + ChargingEstimations.estimateMaxWaitTimeForNextVehicle(
-				charger)// TODO not precise!!!
-				+ strategy.calcRemainingTimeToCharge();// TODO not precise !!! (SOC will be lower)
+		ChargingStrategy strategy = chargingStrategyFactory.createStrategy(chargingStartTime, charger.getSpecification(), ev);
+		double chargingEndTime = chargingStartTime + strategy.calcRemainingTimeToCharge(chargingStartTime);// TODO not precise !!! (SOC will be lower)
 		schedule.addTask(new ETaxiChargingTask(vrpPath.getArrivalTime(), chargingEndTime, charger, ev,
-				-strategy.calcRemainingEnergyToCharge(), strategy));// TODO not precise !!! (ditto)
+				-strategy.calcRemainingEnergyToCharge(chargingStartTime), strategy));// TODO not precise !!! (ditto)
 		logic.assignVehicle(ev, strategy);
 
 		appendStayTask(vehicle);

@@ -46,6 +46,7 @@ import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.router.TripStructureUtils.StageActivityHandling;
 import org.matsim.core.scenario.MutableScenario;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.geometry.CoordUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.facilities.ActivityFacilities;
@@ -57,7 +58,10 @@ import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
 
 import java.io.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * @author nagel, ikaddoura
@@ -67,10 +71,7 @@ public final class PopulationUtils {
 	private static final PopulationFactory populationFactory = createPopulation(
 			new PlansConfigGroup(), null, null).getFactory();
 
-//	/**
-//	 * @deprecated -- this is public only because it is needed in the also deprecated method {@link PlansConfigGroup#getSubpopulationAttributeName()}
-//	 */
-//	@Deprecated
+
 	private static final String SUBPOPULATION_ATTRIBUTE_NAME = "subpopulation";
 
 
@@ -767,8 +768,8 @@ public final class PopulationUtils {
 
 	public static boolean hasCarLeg(Plan plan) {
 		List<PlanElement> planElements = plan.getPlanElements();
-		for (int i = 0; i < planElements.size(); i++) {
-			if (planElements.get(i) instanceof Leg leg) {
+		for (PlanElement planElement : planElements) {
+			if (planElement instanceof Leg leg) {
 				if (leg.getMode().equalsIgnoreCase(TransportMode.car)) {
 					return true;
 				}
@@ -891,7 +892,7 @@ public final class PopulationUtils {
 	}
 
 	private static void verifyCreateLeg(Plan plan) throws IllegalStateException {
-		if (plan.getPlanElements().size() == 0) {
+		if (plan.getPlanElements().isEmpty()) {
 			throw new IllegalStateException("The order of 'acts'/'legs' is wrong in some way while trying to create a 'leg'.");
 		}
 	}
@@ -917,6 +918,7 @@ public final class PopulationUtils {
 		for( Plan inPlan : in.getPlans() ){
 			Plan outPlan = getFactory().createPlan();
 			copyFromTo( inPlan, outPlan );
+			out.addPlan(outPlan);
 		}
 	}
 
@@ -1039,11 +1041,11 @@ public final class PopulationUtils {
 	// --- positional methods:
 
 	public static Activity getFirstActivity(Plan plan) {
-		return (Activity) plan.getPlanElements().get(0);
+		return (Activity) plan.getPlanElements().getFirst();
 	}
 
 	public static Activity getLastActivity(Plan plan) {
-		return (Activity) plan.getPlanElements().get(plan.getPlanElements().size() - 1);
+		return (Activity) plan.getPlanElements().getLast();
 	}
 
 	public static Activity getNextActivity(Plan plan, Leg leg) {
@@ -1199,6 +1201,19 @@ public final class PopulationUtils {
 	}
 
 	public static Coord decideOnCoordForActivity(Activity act, Scenario sc) {
+		return decideOnCoordForActivity(act, sc.getActivityFacilities(), sc.getNetwork(),
+				sc.getConfig().global().getRelativePositionOfEntryExitOnLink());
+	}
+
+	/**
+	 * Same as {@link #decideOnCoordForActivity(Activity, Scenario)}, for callers that only have the activity
+	 * facilities and network at hand, not a full {@link Scenario}.
+	 *
+	 * @param relativePositionOfEntryExitOnLink see {@link org.matsim.core.config.groups.GlobalConfigGroup#getRelativePositionOfEntryExitOnLink()},
+	 *        only used as a fallback when the activity has neither a facility nor a coordinate
+	 */
+	public static Coord decideOnCoordForActivity(Activity act, ActivityFacilities facilities, Network network,
+			double relativePositionOfEntryExitOnLink) {
 		Id<ActivityFacility> facilityId;
 		try {
 			facilityId = act.getFacilityId();
@@ -1208,7 +1223,7 @@ public final class PopulationUtils {
 		// some people prefer throwing exceptions over using null
 
 		if (facilityId != null) {
-			final ActivityFacility facility = sc.getActivityFacilities().getFacilities().get(facilityId);
+			final ActivityFacility facility = facilities.getFacilities().get(facilityId);
 			Gbl.assertNotNull(facility);
 			Gbl.assertNotNull(facility.getCoord());
 			return facility.getCoord();
@@ -1218,20 +1233,63 @@ public final class PopulationUtils {
 			return act.getCoord();
 		}
 
-		Gbl.assertNotNull(sc.getNetwork());
-		Link link = sc.getNetwork().getLinks().get(act.getLinkId());
+		Gbl.assertNotNull(network);
+		Link link = network.getLinks().get(act.getLinkId());
 		Gbl.assertNotNull(link);
 		Coord fromCoord = link.getFromNode().getCoord();
 		Coord toCoord = link.getToNode().getCoord();
-		double rel = sc.getConfig().global().getRelativePositionOfEntryExitOnLink();
-		return new Coord(fromCoord.getX() + rel * (toCoord.getX() - fromCoord.getX()), fromCoord.getY() + rel * (toCoord.getY() - fromCoord.getY()));
+		return CoordUtils.interpolate(fromCoord, toCoord, relativePositionOfEntryExitOnLink);
 	}
 
-	public static void sampleDown(Population pop, double sample) {
+	/**
+	 * Method samples down the population separately for each subpopulation.
+	 * The group of persons with no subpopulation is handled as a separate subpopulation. The same sampling rate is
+	 * applied to each group, and the number of remaining persons per subpopulation is chosen deterministically via
+	 * rounding so that a single population scale can still be used consistently afterwards.
+	 *
+	 * @param pop    population to be downsampled
+	 * @param sampleTo sample rate, e.g. 0.1 for 10% of the population
+	 */
+	public static void sampleDown(Population pop, double sampleTo) {
+		if (sampleTo < 0 || sampleTo > 1) {
+			throw new IllegalArgumentException("sampleTo must be within [0, 1], but is " + sampleTo);
+		}
+
 		final Random rnd = MatsimRandom.getLocalInstance();
-		log.info("population size before downsampling=" + pop.getPersons().size());
-		pop.getPersons().values().removeIf(person -> rnd.nextDouble() >= sample);
-		log.info("population size after downsampling=" + pop.getPersons().size());
+		log.info("population size before downsampling={}", pop.getPersons().size());
+
+		Map<String, List<Id<Person>>> personsPerSubpopulation = new LinkedHashMap<>();
+		pop.getPersons().values().forEach(person ->
+			personsPerSubpopulation
+				.computeIfAbsent(PopulationUtils.getSubpopulation(person), ignored -> new ArrayList<>())
+				.add(person.getId())
+		);
+
+		for (Map.Entry<String, List<Id<Person>>> entry : personsPerSubpopulation.entrySet()) {
+			List<Id<Person>> personIds = entry.getValue();
+			Collections.shuffle(personIds, rnd);
+
+			int targetSize = (int) Math.round(personIds.size() * sampleTo);
+			for (int i = targetSize; i < personIds.size(); i++) {
+				pop.removePerson(personIds.get(i));
+			}
+		}
+
+		// if the input population has no scale attribute, in this method it is not clear which sampleSize the input has and the new scale is not written to the pop.
+		Double scale = ScenarioUtils.getScale(pop);
+		if (scale != null) {
+			ScenarioUtils.putScale(pop, scale * sampleTo);
+		}
+		log.info("population size after downsampling={}", pop.getPersons().size());
+	}
+
+	/**
+	 * Create the sample label as a percentage, rounded to four decimal places and without trailing zeros.
+	 *
+	 * @param sampleSize sample between 0 and 1
+	 */
+	public static String getSampleLabel(double sampleSize) {
+		return BigDecimal.valueOf(sampleSize * 100).setScale(4, RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString() + "pct";
 	}
 
 	public static void readPopulation(Population population, String filename) {
@@ -1264,35 +1322,6 @@ public final class PopulationUtils {
 		return PopulationComparison.compare(population1, population2);
 	}
 
-	// ---
-
-	/**
-	 * @deprecated -- please inline.  kai, jun'22
-	 */
-	public static Object getPersonAttribute(HasPlansAndId<?, ?> person, String key) {
-		if (person == null) {
-			return null;
-		}
-		// (This was originally "if person instanceof Attributable then ...".  Since HasPlansAndId now implements Attributable, this is in
-		// principle always fulfilled.  However, if person==null, then person instanceof Attributable also fails.  kai, jul'22)
-
-		return person.getAttributes().getAttribute(key);
-	}
-
-	/**
-	 * @deprecated -- please inline.  kai, jun'22
-	 */
-	public static void putPersonAttribute(HasPlansAndId<?, ?> person, String key, Object value) {
-		person.getAttributes().putAttribute(key, value);
-	}
-
-	/**
-	 * @deprecated -- please inline.  kai, jun'22
-	 */
-	public static Object removePersonAttribute(Person person, String key) {
-		return person.getAttributes().removeAttribute(key);
-	}
-
 	/**
 	 * @deprecated -- this command is dangerous since it might clear some else's attributes.  Better just remove specificially the attributes that you "own".  kai, may'19
 	 */
@@ -1311,11 +1340,21 @@ public final class PopulationUtils {
 	}
 
 	public static void putSubpopulation(HasPlansAndId<?, ?> person, String subpopulation) {
-		putPersonAttribute(person, SUBPOPULATION_ATTRIBUTE_NAME, subpopulation);
+		person.getAttributes().putAttribute(SUBPOPULATION_ATTRIBUTE_NAME, subpopulation);
 	}
 
 	public static void removeSubpopulation(Person person) {
 		person.getAttributes().removeAttribute(SUBPOPULATION_ATTRIBUTE_NAME);
+	}
+
+	/**
+	 * Returns all non-null subpopulation names used by the population.
+	 */
+	public static Set<String> getSubpopulationsOfPopulation(Population population) {
+		return population.getPersons().values().stream()
+			.map(PopulationUtils::getSubpopulation)
+			.filter(Objects::nonNull)
+			.collect(Collectors.toCollection(LinkedHashSet::new));
 	}
 
 	public static Population getOrCreateAllPersons(Scenario scenario) {
@@ -1335,7 +1374,7 @@ public final class PopulationUtils {
 		if (person == null) {
 			if (tryStdCnt > 0) {
 				tryStdCnt--;
-				log.info("personId=" + personId + " not in allPersons; trying standard population container ...");
+				log.info("personId={} not in allPersons; trying standard population container ...", personId);
 				if (tryStdCnt == 0) {
 					log.info(Gbl.FUTURE_SUPPRESSED);
 				}
@@ -1343,7 +1382,7 @@ public final class PopulationUtils {
 			person = scenario.getPopulation().getPersons().get(personId);
 		}
 		if (person == null) {
-			log.info("unable to find person for personId=" + personId + "; will return null");
+			log.info("unable to find person for personId={}; will return null", personId);
 		}
 		return person;
 	}
@@ -1381,10 +1420,10 @@ public final class PopulationUtils {
 		population.getPersons().values().forEach(
 			personRouteChecker::run
 		);
-		///  There is also a {@link PersonNetworkLinkCheck}
+		//  There is also a {@link PersonNetworkLinkCheck}
 	}
 	public static void cleanPopulation( Scenario scenario ) {
 		checkRouteModeAndReset( scenario.getPopulation(), scenario.getNetwork() );
-		///  There is also a {@link PersonNetworkLinkCheck}
+		//  There is also a {@link PersonNetworkLinkCheck}
 	}
 }

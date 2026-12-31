@@ -122,7 +122,7 @@ class TravelTimeDataArray extends TravelTimeData {
 		// ttime can only be <0 if it never accumulated anything, i.e. if cnt == 0, so just use freespeed
 		double freespeed = this.link.getLength() / this.link.getFreespeed(now);
 		this.data[timeSlot] = encode(0, freespeed);
-		return freespeed;
+		return traveltime(this.data[timeSlot]); // same precision as in later calls
 	}
 
 	/* package-private for debugging */ String cntToString(){

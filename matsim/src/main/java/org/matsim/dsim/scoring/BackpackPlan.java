@@ -3,6 +3,7 @@ package org.matsim.dsim.scoring;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Message;
 import org.matsim.api.core.v01.events.*;
+import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.core.population.PopulationUtils;
 import org.matsim.vehicles.Vehicle;
@@ -80,6 +81,16 @@ class BackpackPlan {
 		currentLeg = null;
 	}
 
+	/**
+	 * Starts the experienced plan with the agent's first planned activity. This way, agents which never end their first activity still
+	 * have an experienced plan.
+	 */
+	void startWithActivity(Activity plannedActivity) {
+		if (currentActivity != null || currentLeg != null || !experiencedPlan.getPlanElements().isEmpty())
+			throw new IllegalStateException("Backpack plan was already started.");
+		currentActivity = new BackpackActivity(plannedActivity);
+	}
+
 	void handleActivityStart(ActivityStartEvent e) {
 		if (currentActivity != null) throw new IllegalStateException("Agent already performs an activity.");
 		currentActivity = new BackpackActivity();
@@ -96,11 +107,16 @@ class BackpackPlan {
 		currentActivity = null;
 	}
 
+	/**
+	 * Treats a stuck agent as the events-based scoring of the QSim does ({@code EventsToLegs}, {@code EventsToActivities}): the leg in
+	 * progress is not part of the experienced plan. An activity the agent started stays, and is closed when the plan is finished, like the
+	 * last activity of any plan. The first activity of a plan, which the agent never left, has no start and stays out.
+	 */
 	void handleStuck() {
-		// discard what is currently going on, so that we don't put
-		// unfinished plan elements into the experienced plan.
 		this.currentLeg = null;
-		this.currentActivity = null;
+		if (this.currentActivity != null && !this.currentActivity.isStarted()) {
+			this.currentActivity = null;
+		}
 	}
 
 	void dispatchToBuilders(Event e) {

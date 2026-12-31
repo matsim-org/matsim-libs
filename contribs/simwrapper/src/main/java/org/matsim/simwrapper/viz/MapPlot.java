@@ -22,6 +22,7 @@ public final class MapPlot extends VizMap<MapPlot> {
 	public Display display = new Display();
 	public Double minValue;
 	public Double maxValue;
+	public String projection;
 	@JsonProperty(required = true)
 	private Object shapes;
 
