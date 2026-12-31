@@ -29,7 +29,7 @@ import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.router.SingleModeNetworksCache;
-import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
+import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.pt.config.TransitConfigGroup;
 
@@ -53,12 +53,13 @@ final class PtStatsControllerListener implements IterationEndsListener {
 
 	@Inject
 	PtStatsControllerListener(PtStatsCollector collector, Network network, SingleModeNetworksCache networks,
-							  Map<String, TravelTime> travelTimes, LeastCostPathCalculatorFactory routerFactory, Config config,
-							  OutputDirectoryHierarchy controllerIO) {
+							  Map<String, TravelTime> travelTimes, Config config, OutputDirectoryHierarchy controllerIO) {
 		this.collector = collector;
 		this.directDistanceIterations = config.transit().getPtStatsDirectDistance();
-		this.directDistance = new CarDirectDistance(network, networks.getOrCreateSingleModeNetwork(TransportMode.car), routerFactory,
-			config.travelTimeCalculator().getTraveltimeBinSize(), config.global().getNumberOfThreads());
+		// not the injected factory: it caches landmarks in the cost unit of its first user, the car router (utils, not seconds)
+		this.directDistance = new CarDirectDistance(network, networks.getOrCreateSingleModeNetwork(TransportMode.car),
+			new SpeedyALTFactory(config.global(), config.routing()), config.travelTimeCalculator().getTraveltimeBinSize(),
+			config.global().getNumberOfThreads());
 		this.travelTimes = travelTimes;
 		this.deniedBoardingEvents = config.vspExperimental().isGeneratingBoardingDeniedEvents();
 		if (!deniedBoardingEvents) {
