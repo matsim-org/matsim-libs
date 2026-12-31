@@ -22,7 +22,7 @@ package org.matsim.contrib.drt.extension.services.analysis;
 import com.google.common.base.Verify;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
-import org.matsim.contrib.common.timeprofile.TimeDiscretizer;
+import org.matsim.core.trafficmonitoring.TimeDiscretizer;
 import org.matsim.contrib.drt.extension.services.events.DrtServiceEndedEvent;
 import org.matsim.contrib.drt.extension.services.events.DrtServiceEndedEventHandler;
 import org.matsim.contrib.drt.extension.services.events.DrtServiceStartedEvent;

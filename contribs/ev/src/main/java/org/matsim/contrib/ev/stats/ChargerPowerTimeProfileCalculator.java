@@ -5,7 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.matsim.api.core.v01.Id;
-import org.matsim.contrib.common.timeprofile.TimeDiscretizer;
+import org.matsim.core.trafficmonitoring.TimeDiscretizer;
 import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.EvUnits;
 import org.matsim.contrib.ev.charging.ChargingEndEvent;
