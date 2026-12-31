@@ -87,7 +87,26 @@ class PtStatsModuleIT {
 		assertThat(customerLines.getLast().stats().get(PtCustomerStats.DIRECT_DISTANCE_M_MEAN)).isNaN();
 	}
 
+	@Test
+	void ptTutorial_byDefault_writesNoStats() {
+		Config config = loadPtTutorialConfig();
+		config.controller().setLastIteration(0);
+		Controler controler = new Controler(config);
+
+		controler.run();
+
+		assertThat(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.CUSTOMER_STATS_FILE))).doesNotExist();
+		assertThat(Path.of(controler.getControllerIO().getOutputFilename(PtStatsCsv.VEHICLE_STATS_FILE))).doesNotExist();
+	}
+
+	/** The pt tutorial with the pt stats switched on. */
 	private Config ptTutorialConfig() {
+		Config config = loadPtTutorialConfig();
+		config.transit().setWritePtStats(true);
+		return config;
+	}
+
+	private Config loadPtTutorialConfig() {
 		return utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
 	}
 }

@@ -142,6 +142,26 @@ public class SpeedyGraph {
 			return Optional.ofNullable(this.turnRestrictions);
 		}
 
+	/**
+	 * Checks if a route to <code>toLink</code> can end at the given node: this is the case for the from-node of
+	 * <code>toLink</code>, and for its colored copies unless the turn onto <code>toLink</code> is forbidden there.
+	 *
+	 * @param toLink the destination link, or <code>null</code> if any copy of the node is fine
+	 */
+	boolean isDestination(int nodeIndex, int endNodeIndex, Link toLink) {
+		return nodeIndex == endNodeIndex || (this.nodes[nodeIndex] == this.nodes[endNodeIndex]
+			&& (toLink == null || hasOutLink(nodeIndex, toLink) || !hasOutLink(endNodeIndex, toLink))); // toLink might not be part of the graph
+	}
+
+	private boolean hasOutLink(int nodeIndex, Link link) {
+		for (int linkIdx = this.nodeData[nodeIndex * NODE_SIZE]; linkIdx >= 0; linkIdx = this.linkData[linkIdx * LINK_SIZE]) {
+			if (this.links[linkIdx].getId() == link.getId()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
     public interface LinkIterator {
 
         void reset(int nodeIdx);

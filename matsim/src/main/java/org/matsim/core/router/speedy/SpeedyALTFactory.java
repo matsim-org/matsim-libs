@@ -42,7 +42,7 @@ public class SpeedyALTFactory implements LeastCostPathCalculatorFactory {
 
 	@Override
 	public LeastCostPathCalculator createPathCalculator(Network network, TravelDisutility travelCosts, TravelTime travelTimes) {
-		SpeedyGraph graph = graphs.computeIfAbsent(network, SpeedyGraphBuilder::build);
+		SpeedyGraph graph = graphs.computeIfAbsent(network, SpeedyGraphBuilder::buildWithSpatialOrdering);
 		
 		SpeedyALTData landmarks = landmarksData.computeIfAbsent(graph, g -> {
 			int reducedLandmarksCount = Math.min(landmarksCount, g.nodeCount);
