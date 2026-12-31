@@ -22,6 +22,13 @@ package org.matsim.core.network;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
@@ -347,6 +354,97 @@ public class TimeVariantLinkImplTest {
         }
 	}
 
+
+	/**
+	 * Change times on a regular grid are looked up through a dense array, other change times through a binary search.
+	 * Both must return the value of the last change at or before the query time.
+	 */
+	@Test
+	void testManyFreespeedChangesOnAndOffGrid() {
+		// on the 900 s grid with gaps, as produced from binned travel times when unchanged bins are skipped
+		double[] onGrid = { 0, 900, 1800, 4500, 5400, 9000, 86400 - 900 };
+		// irregular times, so no common interval
+		double[] offGrid = { 0.5, 100, 333.3, 7200, 7201 };
+
+		for (double[] changeTimes : new double[][] { onGrid, offGrid }) {
+			final Network network = new NetworkImpl(new VariableIntervalTimeVariantLinkFactory());
+			Node node1 = NetworkUtils.createAndAddNode(network, Id.create("1", Node.class), new Coord(0, 0));
+			Node node2 = NetworkUtils.createAndAddNode(network, Id.create("2", Node.class), new Coord(100, 0));
+			TimeVariantLinkImpl link = (TimeVariantLinkImpl)NetworkUtils.createAndAddLink(network,
+				Id.create("1", Link.class), node1, node2, 100, 10, 3600, 1);
+
+			// alternate absolute changes and factors, so that cumulative application is covered as well
+			double[] expectedValues = new double[changeTimes.length];
+			double value = 10;
+			for (int i = 0; i < changeTimes.length; i++) {
+				NetworkChangeEvent change = new NetworkChangeEvent(changeTimes[i]);
+				change.addLink(link);
+				if (i % 2 == 0) {
+					value = 5 + i;
+					change.setFreespeedChange(new ChangeValue(ChangeType.ABSOLUTE_IN_SI_UNITS, value));
+				} else {
+					value *= 0.5;
+					change.setFreespeedChange(new ChangeValue(ChangeType.FACTOR, 0.5));
+				}
+				expectedValues[i] = value;
+				link.applyEvent(change);
+			}
+
+			double[] queryTimes = { Double.NEGATIVE_INFINITY, TIME_BEFORE_FIRST_CHANGE_EVENTS, -0.1, 0, 0.4, 0.5, 450,
+				899.999, 900, 901, 2699, 2700, 4499.9, 4500, 7200, 7200.5, 7201, 9000, 50000, 85500, 86400, 200000,
+				Double.POSITIVE_INFINITY };
+			for (double time : queryTimes) {
+				double expected = 10;
+				for (int i = 0; i < changeTimes.length && changeTimes[i] <= time; i++) {
+					expected = expectedValues[i];
+				}
+				assertEquals(expected, link.getFreespeed(time), MatsimTestUtils.EPSILON, "time " + time);
+			}
+		}
+	}
+
+	/**
+	 * The time-dependent getters do not lock. Concurrent readers that trigger the lazy recalculation at the same time
+	 * must all see the complete set of changes.
+	 */
+	@Test
+	void testConcurrentReadsAfterChanges() throws Exception {
+		for (LinkFactory lf : linkFactories(900, 24 * 3600)) {
+			final Network network = new NetworkImpl(lf);
+			Node node1 = NetworkUtils.createAndAddNode(network, Id.create("1", Node.class), new Coord(0, 0));
+			Node node2 = NetworkUtils.createAndAddNode(network, Id.create("2", Node.class), new Coord(100, 0));
+			TimeVariantLinkImpl link = (TimeVariantLinkImpl)NetworkUtils.createAndAddLink(network,
+				Id.create("1", Link.class), node1, node2, 100, 10, 3600, 1);
+			for (int bin = 0; bin < 96; bin++) {
+				NetworkChangeEvent change = new NetworkChangeEvent(bin * 900.);
+				change.addLink(link);
+				change.setFreespeedChange(new ChangeValue(ChangeType.ABSOLUTE_IN_SI_UNITS, 1 + bin));
+				link.applyEvent(change);
+			}
+
+			int threads = 8;
+			ExecutorService executor = Executors.newFixedThreadPool(threads);
+			try {
+				CountDownLatch start = new CountDownLatch(1);
+				List<Future<?>> futures = new ArrayList<>();
+				for (int t = 0; t < threads; t++) {
+					futures.add(executor.submit(() -> {
+						start.await();
+						for (int bin = 95; bin >= 0; bin--) {
+							assertEquals(1 + bin, link.getFreespeed(bin * 900. + 450), MatsimTestUtils.EPSILON);
+						}
+						return null;
+					}));
+				}
+				start.countDown();
+				for (Future<?> future : futures) {
+					future.get();
+				}
+			} finally {
+				executor.shutdown();
+			}
+		}
+	}
 
     static LinkFactory[] linkFactories(int interval, int maxTime)
     {

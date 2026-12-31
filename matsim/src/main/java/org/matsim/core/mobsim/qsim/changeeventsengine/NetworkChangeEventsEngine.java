@@ -33,6 +33,10 @@ import org.matsim.core.mobsim.qsim.interfaces.TimeVariantLink;
 import org.matsim.core.network.NetworkChangeEvent;
 import org.matsim.core.network.NetworkUtils;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 
 class NetworkChangeEventsEngine implements NetworkChangeEventsEngineI {
@@ -50,9 +54,24 @@ class NetworkChangeEventsEngine implements NetworkChangeEventsEngineI {
 
 	@Override
 	public void beforeMobsim() {
+		// One message per start time instead of one per event: files generated from binned travel times hold one event
+		// per link and bin, i.e. millions of events but only a few distinct start times. The recalculation of a link
+		// reads its values at that time, including all events up to then, so the order of the links within a start time
+		// does not matter.
 		Queue<NetworkChangeEvent> changeEvents = NetworkUtils.getNetworkChangeEvents(this.network);
+		Map<Double, List<Link>> linksByStartTime = new HashMap<>();
 		for (final NetworkChangeEvent changeEvent : changeEvents) {
-			addNetworkChangeEventToMessageQ(changeEvent);
+			linksByStartTime.computeIfAbsent(changeEvent.getStartTime(), t -> new ArrayList<>())
+				.addAll(changeEvent.getLinks());
+		}
+		for (Map.Entry<Double, List<Link>> entry : linksByStartTime.entrySet()) {
+			List<Link> links = entry.getValue();
+			this.messageQueue.putMessage(new Message(entry.getKey()) {
+				@Override
+				public void handleMessage() {
+					recalcLinks(links);
+				}
+			});
 		}
 	}
 
@@ -67,7 +86,11 @@ class NetworkChangeEventsEngine implements NetworkChangeEventsEngineI {
 	}
 
 	private void applyTheChangeEvent(NetworkChangeEvent changeEvent) {
-		for (Link link : changeEvent.getLinks()) {
+		recalcLinks(changeEvent.getLinks());
+	}
+
+	private void recalcLinks(Iterable<? extends Link> links) {
+		for (Link link : links) {
 			final NetsimLink netsimLink = this.internalInterface.getMobsim().getNetsimNetwork().getNetsimLink(link.getId());
 			if (netsimLink instanceof TimeVariantLink) {
 				((TimeVariantLink) netsimLink).recalcTimeVariantAttributes();

@@ -70,6 +70,16 @@ public interface QLaneI extends Identifiable<Lane> {
 
 	void changeEffectiveNumberOfLanes( final double val ) ;
 
+	/**
+	 * Sets flow capacity and number of lanes together and recalculates the derived capacities. Called for every network
+	 * change event on the link. Implementations may override this to recalculate only once.
+	 */
+	default void changeTimeVariantAttributes( final double unscaledFlowCapacityPerSecond, final double effectiveNumberOfLanes ) {
+		changeUnscaledFlowCapacityPerSecond( unscaledFlowCapacityPerSecond );
+		changeEffectiveNumberOfLanes( effectiveNumberOfLanes );
+		recalcTimeVariantAttributes();
+	}
+
 	boolean doSimStep();
 
 	void clearVehicles();

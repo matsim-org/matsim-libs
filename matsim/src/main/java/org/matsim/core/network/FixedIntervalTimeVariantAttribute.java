@@ -38,11 +38,17 @@ final class FixedIntervalTimeVariantAttribute implements TimeVariantAttribute {
 	private final int timeSlice;
 	private final int numSlots;
 
-	private double baseValue;
-	private double[] values;
+	/**
+	 * Base value and per-bin values, published together. {@code values} is null as long as there is no change event.
+	 * Reads are lock-free; writers (recalc, incChangeEvents, clearEvents) are synchronized by the owning link.
+	 */
+	private record Values(double baseValue, double[] values) {
+	}
 
-	private int eventsCount = 0;
-	private int eventsCountWhenLastRecalc = -1;
+	private volatile Values current = new Values(Double.NaN, null);
+
+	private volatile int eventsCount = 0;
+	private volatile int eventsCountWhenLastRecalc = -1;
 
 	public FixedIntervalTimeVariantAttribute(int timeSlice, int maxTime) {
 		this.timeSlice = timeSlice;
@@ -58,16 +64,17 @@ final class FixedIntervalTimeVariantAttribute implements TimeVariantAttribute {
 	@Override
 	public void recalc(NavigableMap<Double, List<NetworkChangeEvent>> changeEvents, ChangeValueGetter valueGetter,
 			double baseValue1) {
-		this.baseValue = baseValue1;
-
 		if (eventsCount == 0) {
+			//To save memory, the array is constructed only if there is at least one ChangeEvent.
+			//This saves a lot of memory in cases when only one attribute is time variant, while
+			//the remaining two are invariant.
+			this.current = new Values(baseValue1, null);
+			eventsCountWhenLastRecalc = 0;
 			return;
 		}
 
-		//To save memory, the array is constructed only if there is at least one ChangeEvent.
-		//This saves a lot of memory in cases when only one attribute is time variant, while
-		//the remaining two are invariant.
-		double[] newValues = values == null ? new double[numSlots] : values;
+		// always a new array: readers do not lock, so an array that has been published must not be modified
+		double[] newValues = new double[numSlots];
 
 		int numEvent = 0;
 		int fromBin = 0;//inclusive
@@ -109,7 +116,8 @@ final class FixedIntervalTimeVariantAttribute implements TimeVariantAttribute {
 		}
 
 		Arrays.fill(newValues, fromBin, newValues.length, currentValue);
-		this.values = newValues;
+		// publish the values before marking them as up to date
+		this.current = new Values(baseValue1, newValues);
 		eventsCountWhenLastRecalc = eventsCount;
 	}
 
@@ -124,12 +132,13 @@ final class FixedIntervalTimeVariantAttribute implements TimeVariantAttribute {
 	@Override
 	public double getValue(final double time) {
 		Preconditions.checkArgument(!Double.isNaN(time), "NaN time is not supported");
-		if (eventsCount == 0) {
-			return baseValue;
+		Values current = this.current;
+		if (current.values() == null) {
+			return current.baseValue();
 		}
 
 		int bin = TimeBinUtils.getTimeBinIndex(time, timeSlice, numSlots);
-		return bin < 0 ? baseValue : values[bin];
+		return bin < 0 ? current.baseValue() : current.values()[bin];
 	}
 
 	@Override
@@ -141,6 +150,6 @@ final class FixedIntervalTimeVariantAttribute implements TimeVariantAttribute {
 	public void clearEvents() {
 		eventsCount = 0;
 		eventsCountWhenLastRecalc = -1;
-		values = null;
+		current = new Values(Double.NaN, null);
 	}
 }

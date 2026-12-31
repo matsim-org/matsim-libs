@@ -1031,6 +1031,15 @@ final class QueueWithBuffer implements QLaneI, SignalizeableItem {
 	}
 
 	@Override
+	public final void changeTimeVariantAttributes(final double unscaledFlowCapacityPerSecond, final double effectiveNumberOfLanes) {
+		// the derived capacities depend only on these fields, so recalculating once after setting both gives the same
+		// state as recalculating after each of them
+		this.unscaledFlowCapacity_s = unscaledFlowCapacityPerSecond;
+		this.effectiveNumberOfLanes = effectiveNumberOfLanes;
+		this.recalcTimeVariantAttributes();
+	}
+
+	@Override
 	public Id<Lane> getId() {
 		return this.id;
 	}
