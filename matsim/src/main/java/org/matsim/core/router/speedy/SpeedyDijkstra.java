@@ -8,6 +8,8 @@ import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.network.turnRestrictions.TurnRestrictionsContext;
 import org.matsim.core.router.util.LeastCostPathCalculator;
+import org.matsim.core.router.util.LeastCostPathUtils;
+import org.matsim.core.router.util.LeastCostPathUtils.NoPathBehavior;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.vehicles.Vehicle;
@@ -71,7 +73,7 @@ public class SpeedyDijkstra implements LeastCostPathCalculator {
 	public Path calcLeastCostPath(Node startNode, Node endNode, double startTime, Person person, Vehicle vehicle) {
 		int startNodeIndex = this.graph.getNodeIndex(startNode);
 		int endNodeIndex = this.graph.getNodeIndex(endNode);
-		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, startTime, person, vehicle, Double.POSITIVE_INFINITY);
+		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, null, startTime, person, vehicle, Double.POSITIVE_INFINITY);
 
 		if(path == null) {
 			LOG.warn("No route was found from node " + startNode.getId() + " to node " + endNode.getId() + ". Some possible reasons:");
@@ -101,19 +103,14 @@ public class SpeedyDijkstra implements LeastCostPathCalculator {
 			}
 		}
 
-		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, starttime, person, vehicle, maxCost);
-		// Do not warn on cutoff-driven aborts: a bounded null is an intentional caller hint, not a config issue.
-		if(path == null && Double.isInfinite(maxCost)) {
-			LOG.warn("No route was found from link " + fromLink.getId() + " to link " + toLink.getId() + ". Some possible reasons:");
-			LOG.warn("  * Network is not connected.  Run NetworkCleaner().");
-			LOG.warn("  * Network for considered mode does not even exist.  Modes need to be entered for each link in network.xml.");
-			LOG.warn("  * Network for considered mode is not connected to starting or ending point of route.  Setting insertingAccessEgressWalk to true may help.");
-			LOG.warn("This will now return null, but it may fail later with a NullPointerException.");
+		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, toLink, starttime, person, vehicle, maxCost);
+		if(path == null) {
+			LeastCostPathUtils.handleNotFound(noPathBehavior, LOG, fromLink, toLink, person, vehicle);
 		}
 		return path;
 	}
 
-	private Path calcLeastCostPathImpl(int startNodeIndex, int endNodeIndex, double startTime, Person person, Vehicle vehicle, double maxCost) {
+	private Path calcLeastCostPathImpl(int startNodeIndex, int endNodeIndex, Link toLink, double startTime, Person person, Vehicle vehicle, double maxCost) {
 		this.currentIteration++;
 		if (this.currentIteration == Integer.MAX_VALUE) {
 			// reset iteration as we overflow
@@ -142,7 +139,7 @@ public class SpeedyDijkstra implements LeastCostPathCalculator {
 				break;
 			}
 			// if turn restrictions are used, we might be on a colored node, so check for the original node
-			if (hasTurnRestrictions && this.graph.getNode(nodeIdx).getId().index() == this.graph.getNode(endNodeIndex).getId().index()) {
+			if (hasTurnRestrictions && this.graph.isDestination(nodeIdx, endNodeIndex, toLink)) {
 				foundEndNode = true;
 				endNodeIndex = nodeIdx;
 				break;
@@ -227,5 +224,11 @@ public class SpeedyDijkstra implements LeastCostPathCalculator {
 		Collections.reverse(links);
 
 		return new Path(nodes, links, travelTime, travelCost);
+	}
+
+	private NoPathBehavior noPathBehavior = NoPathBehavior.warning;
+
+	public void setNoPathBehavior(NoPathBehavior value) {
+		this.noPathBehavior = value;
 	}
 }

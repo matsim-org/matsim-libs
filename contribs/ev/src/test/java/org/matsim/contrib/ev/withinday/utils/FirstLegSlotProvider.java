@@ -13,6 +13,7 @@ import org.matsim.contrib.ev.infrastructure.Charger;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
 import org.matsim.contrib.ev.withinday.ChargingSlotProvider;
+import org.matsim.contrib.ev.withinday.DefaultLegBasedChargingSlot;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
@@ -37,7 +38,7 @@ public class FirstLegSlotProvider implements ChargingSlotProvider {
 
 		for (PlanElement element : plan.getPlanElements()) {
 			if (element instanceof Leg leg) {
-				return Collections.singletonList(new ChargingSlot(null, null, leg, DURATION, charger));
+				return Collections.singletonList(new DefaultLegBasedChargingSlot(leg, DURATION, charger));
 			}
 		}
 

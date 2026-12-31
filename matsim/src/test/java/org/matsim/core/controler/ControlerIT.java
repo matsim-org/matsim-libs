@@ -91,6 +91,18 @@ public class ControlerIT {
 	}
 
 	@Test
+	void testInitialConfigWithXmlInOutputDirectory() {
+		final Config config = utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("equil"), "config.xml"));
+		String outputDirectory = new File(utils.getOutputDirectory(), "run.xml").getPath();
+		config.controller().setOutputDirectory(outputDirectory);
+		config.controller().setLastIteration(0);
+		config.controller().setCleanItersAtEnd(ControllerConfigGroup.CleanIterations.keep);
+		new Controler(config).run();
+
+		assertTrue(new File(outputDirectory, "output_config_initial.xml").exists());
+	}
+
+	@Test
 	void testTerminationCriterion() {
 		final Config config = utils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("equil"), "config.xml"));
 		config.controller().setOutputDirectory(utils.getOutputDirectory());
@@ -192,7 +204,7 @@ public class ControlerIT {
 		ActivityParams actParams = new ActivityParams("h");
 		actParams.setTypicalDuration(8 * 3600);
 		actParams.setPriority(1.0);
-		config.scoring().addActivityParams(actParams);
+		config.scoring().addDefaultActivityParams(actParams);
 		// - define iterations
 		config.controller().setLastIteration(0);
 		// - make sure we don't use threads, as they are not deterministic
@@ -333,7 +345,7 @@ public class ControlerIT {
 		ActivityParams actParams = new ActivityParams("h");
 		actParams.setTypicalDuration(8 * 3600);
 		actParams.setPriority(1.0);
-		config.scoring().addActivityParams(actParams);
+		config.scoring().addDefaultActivityParams(actParams);
 		// - define iterations
 		config.controller().setLastIteration(0);
 		// - make sure we don't use threads, as they are not deterministic
@@ -432,7 +444,7 @@ public class ControlerIT {
 		ActivityParams actParams = new ActivityParams("h");
 		actParams.setTypicalDuration(8 * 3600);
 		actParams.setPriority(1.0);
-		config.scoring().addActivityParams(actParams);
+		config.scoring().addDefaultActivityParams(actParams);
 		// - define iterations
 		config.controller().setLastIteration(0);
 		// - make sure we don't use threads, as they are not deterministic

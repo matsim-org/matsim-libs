@@ -55,6 +55,7 @@ import org.matsim.contrib.dvrp.fleet.FleetSpecification;
 import org.matsim.contrib.dvrp.load.DvrpLoadType;
 import org.matsim.contrib.dvrp.optimizer.Request;
 import org.matsim.contrib.dvrp.passenger.PassengerPickedUpEvent;
+import org.matsim.contrib.dvrp.passenger.PassengerRequestScheduledEvent;
 import org.matsim.contrib.dvrp.passenger.PassengerRequestRejectedEvent;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.groups.QSimConfigGroup;
@@ -64,12 +65,13 @@ import org.matsim.core.controler.events.ShutdownEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.controler.listener.ShutdownListener;
 import org.matsim.core.utils.io.IOUtils;
+import org.matsim.core.utils.misc.StatisticsUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.vehicles.Vehicle;
 
 import java.awt.*;
 import java.io.BufferedWriter;
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -124,13 +126,14 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 		this.delimiter = config.global().getDefaultDelimiter();
 	}
 
-	private record DrtLeg(Id<Request> request, double submissionTime, double readyForPickupTime, double pickupTime, Id<Person> person,
+	record DrtLeg(Id<Request> request, double submissionTime, double readyForPickupTime, double pickupTime, Id<Person> person,
 						  Id<DvrpVehicle> vehicle, Id<Link> fromLinkId, Coord fromCoord,
 						  Id<Link> toLinkId, Coord toCoord, double waitTime, double unsharedDistanceEstimate_m, double unsharedTimeEstimate,
-						  double arrivalTime, double fare, double earliestDepartureTime, double latestDepartureTime, double latestArrivalTime) {
+						  double arrivalTime, double fare, double earliestDepartureTime, double latestDepartureTime, double latestArrivalTime,
+						  double waitTimeAtStop) {
 	}
 
-	private static List<DrtLeg> newDrtLegs(EventSequence sequence, Function<Id<Link>, ? extends Link> linkProvider) {
+	static List<DrtLeg> newDrtLegs(EventSequence sequence, Function<Id<Link>, ? extends Link> linkProvider) {
 		Preconditions.checkArgument(sequence.isCompleted());
 		List<DrtLeg> legs = new ArrayList<>();
 		DrtRequestSubmittedEvent submittedEvent = sequence.getSubmitted();
@@ -139,10 +142,16 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 
 		var request = submittedEvent.getRequestId();
 		var submissionTime = submittedEvent.getTime();
-		var fromLinkId = submittedEvent.getFromLinkId();
+		// the scheduled stops, which may differ from the submitted ones if the request had stop candidates
+		var scheduled = sequence.getScheduled();
+		var fromLinkId = scheduled.flatMap(PassengerRequestScheduledEvent::getPickupLinkId)
+				.orElse(submittedEvent.getFromLinkId());
 		var fromCoord = linkProvider.apply(fromLinkId).getToNode().getCoord();
-		var toLinkId = submittedEvent.getToLinkId();
+		var toLinkId = scheduled.flatMap(PassengerRequestScheduledEvent::getDropoffLinkId)
+				.orElse(submittedEvent.getToLinkId());
 		var toCoord = linkProvider.apply(toLinkId).getToNode().getCoord();
+		// earliest departure of the submitted request refers to its own pickup stop
+		boolean pickupStopChanged = !fromLinkId.equals(submittedEvent.getFromLinkId());
 		var unsharedDistanceEstimate_m = submittedEvent.getUnsharedRideDistance();
 		var unsharedTimeEstimate = submittedEvent.getUnsharedRideTime();
 		// PersonMoneyEvent has negative amount because the agent's money is reduced -> for the operator that is a positive amount
@@ -155,10 +164,15 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 			var pickupReadyTime = personEvents.get(person).getDeparture().get().getTime();
 			PassengerPickedUpEvent pickedUp = personEvents.get(person).getPickedUp().get();
 			var vehicle = pickedUp.getVehicleId();
+			// wait relative to the desired departure, as used by the constraints: independent of the chosen stop
 			var waitTime = pickedUp.getTime() - earliestDepartureTime;
+			// physical wait at the stop: from the earliest departure, or, at another than the submitted pickup stop, from the
+			// passenger's departure there (the walk to that stop is not waiting), but never before the earliest departure:
+			// for a prebooked request the departure event can come well before it
+			var waitTimeAtStop = pickedUp.getTime() - (pickupStopChanged ? Math.max(pickupReadyTime, earliestDepartureTime) : earliestDepartureTime);
 			var arrivalTime = personEvents.get(person).getDroppedOff().get().getTime();
 			legs.add(new DrtLeg(request, submissionTime, pickupReadyTime, pickedUp.getTime(), person, vehicle, fromLinkId, fromCoord, toLinkId, toCoord, waitTime, unsharedDistanceEstimate_m,
-					unsharedTimeEstimate, arrivalTime, fare, earliestDepartureTime, latestDepartureTime, latestArrivalTime));
+					unsharedTimeEstimate, arrivalTime, fare, earliestDepartureTime, latestDepartureTime, latestArrivalTime, waitTimeAtStop));
 		}
 		return legs;
 	}
@@ -247,7 +261,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 					"fareForLeg", //
 					"earliestDepartureTime",
 					"latestDepartureTime", //
-					"latestArrivalTime");
+					"latestArrivalTime",//
+					"waitTimeAtStop");
 
 			collection2Text(legs, filename(event, "drt_legs", ".csv"), header, leg -> String.join(delimiter,//
 					(Double)leg.submissionTime + "",//
@@ -270,7 +285,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 					format.format(leg.fare), //
 					format.format(leg.earliestDepartureTime), //
 					format.format(leg.latestDepartureTime), //
-					format.format(leg.latestArrivalTime)));
+					format.format(leg.latestArrivalTime),//
+					leg.waitTimeAtStop + ""));
 		}
 		writeVehicleDistances(drtVehicleStats.getVehicleStates(), filename(event, "vehicleDistanceStats", ".csv"), delimiter);
 		analyseDetours(network, legs, drtVehicleStats.getTravelDistances(), drtCfg, filename(event, "drt_detours"), createGraphs, delimiter);
@@ -409,7 +425,7 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 						times, Pair.of(0., drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet().getMaxWaitTime()));
 				//			xAxis.setLowerBound(0);
 				//			yAxis.setLowerBound(0);
-				ChartUtils.writeChartAsPNG(new FileOutputStream(plotFileName), chart2, 1500, 1500);
+				ChartUtils.saveChartAsPNG(new File(plotFileName), chart2, 1500, 1500);
 			}
 		} catch (IOException e) {
 			throw new RuntimeException(e);
@@ -523,7 +539,7 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 
 		for (DrtLeg leg : legs) {
 			int[] board = boardings.getOrDefault(leg.fromLinkId, new int[bins]);
-			int startTimeBin = (int)((leg.readyForPickupTime + leg.waitTime - startTime) / timeBinSize);
+			int startTimeBin = (int)((leg.pickupTime - startTime) / timeBinSize);
 			if (startTimeBin < bins) {
 				board[startTimeBin]++;
 				boardings.put(leg.fromLinkId, board);
@@ -588,7 +604,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 			rideStats.addValue(leg.arrivalTime - leg.pickupTime);
 			distanceStats.addValue(travelDistances.get(leg.request));
 			directDistanceStats.addValue(leg.unsharedDistanceEstimate_m);
-			traveltimes.addValue(leg.arrivalTime - leg.readyForPickupTime);
+			// from the desired departure: with prebooking the departure event can come well before it
+			traveltimes.addValue(leg.arrivalTime - leg.earliestDepartureTime);
 		}
 
 		return String.join(delimiter, format.format(servedRides.entrySet().size()) + "",//
@@ -599,8 +616,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 				format.format(waitStats.getPercentile(95)) + "",//
 				format.format(waitStats.getPercentile(75)) + "",//
 				format.format(waitStats.getPercentile(50)) + "",//
-				format.format(getPercentageWaitTimeBelow(600, waitStats)) + "",//
-				format.format(getPercentageWaitTimeBelow(900, waitStats)) + "",//
+				format.format(StatisticsUtils.percentageBelow(waitStats, 600)) + "",//
+				format.format(StatisticsUtils.percentageBelow(waitStats, 900)) + "",//
 				format.format(rideStats.getMean()) + "",//
 				format.format(distanceStats.getMean()) + "",//
 				format.format(directDistanceStats.getMean()) + "",//
@@ -642,7 +659,7 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 			}
 
 			double travelDistance = travelDistances.get(leg.request);
-			double travelTime = leg.arrivalTime - leg.readyForPickupTime;
+			double travelTime = leg.arrivalTime - leg.earliestDepartureTime;
 			if (createGraphs) {
 				distances.add(travelDistance, leg.unsharedDistanceEstimate_m);
 				travelTimes.add(travelTime, leg.unsharedTimeEstimate);
@@ -968,17 +985,6 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 		return result.toString();
 	}
 
-	private static double getPercentageWaitTimeBelow(int timeCriteria, DescriptiveStatistics stats) {
-		double[] waitingTimes = stats.getValues();
-
-		if (waitingTimes.length == 0) {
-			return Double.NaN; // to be consistent with DescriptiveStatistics
-		}
-
-		double count = (double)Arrays.stream(waitingTimes).filter(t -> t < timeCriteria).count();
-		return count * 100 / waitingTimes.length;
-	}
-
 	private static void analyseConstraints(String fileName, List<DrtLeg> legs, boolean createGraphs) {
 		if (legs == null)
 			return;
@@ -995,8 +1001,8 @@ public class DrtAnalysisControlerListener implements IterationEndsListener, Shut
 			waitingTimes.add(maximumWaitingTime, waitingTime);
 
 			if (leg.toLinkId != null) {
-				double travelTime = leg.arrivalTime - leg.readyForPickupTime;
-				double maximumTravelTime = leg.latestArrivalTime - leg.readyForPickupTime;
+				double travelTime = leg.arrivalTime - leg.earliestDepartureTime;
+				double maximumTravelTime = leg.latestArrivalTime - leg.earliestDepartureTime;
 				travelTimes.add(maximumTravelTime, travelTime);
 			}
 		}

@@ -12,14 +12,10 @@ import org.matsim.contrib.ev.infrastructure.Charger;
  *
  * @author Sebastian Hörl (sebhoerl), IRT SystemX
  */
-public record ChargingAlternative(Id<Charger> charger, double duration) {
-	public ChargingAlternative(Id<Charger> charger) {
-		this(charger, 0.0);
-	}
+public interface ChargingAlternative {
+	Id<Charger> getCharger();
 
-	public boolean isLegBased() {
-		return duration > 0.0;
-	}
+	double getDuration();
+
+	boolean isLegBased();
 }
-
-

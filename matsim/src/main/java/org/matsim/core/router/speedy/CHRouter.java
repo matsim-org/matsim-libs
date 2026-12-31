@@ -27,6 +27,8 @@ import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.network.turnRestrictions.TurnRestrictionsContext;
 import org.matsim.core.router.util.LeastCostPathCalculator;
+import org.matsim.core.router.util.LeastCostPathUtils;
+import org.matsim.core.router.util.LeastCostPathUtils.NoPathBehavior;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.vehicles.Vehicle;
@@ -126,8 +128,8 @@ public class CHRouter implements LeastCostPathCalculator {
                                   double startTime, Person person, Vehicle vehicle) {
         int startIdx = baseGraph.getNodeIndex(startNode);
         int endIdx   = baseGraph.getNodeIndex(endNode);
-        Path path    = calcLeastCostPathImpl(startIdx, endIdx, startTime, person, vehicle, Double.POSITIVE_INFINITY);
-        if (path == null) logNoRoute("node " + startNode.getId(), "node " + endNode.getId());
+        Path path    = calcLeastCostPathImpl(startIdx, endIdx, null, startTime, person, vehicle, Double.POSITIVE_INFINITY);
+        if (path == null) LeastCostPathUtils.handleNotFound(noPathBehavior, LOG, startNode, endNode, person, vehicle);
         return path;
     }
 
@@ -150,12 +152,13 @@ public class CHRouter implements LeastCostPathCalculator {
             }
         }
 
-        Path path = calcLeastCostPathImpl(startIdx, endIdx, startTime, person, vehicle, maxCost);
-        if (path == null) logNoRoute("link " + fromLink.getId(), "link " + toLink.getId());
+
+        Path path = calcLeastCostPathImpl(startIdx, endIdx, toLink, startTime, person, vehicle, maxCost);
+        if (path == null) LeastCostPathUtils.handleNotFound(noPathBehavior, LOG, fromLink, toLink, person, vehicle);
         return path;
     }
 
-    private Path calcLeastCostPathImpl(int startIdx, int endIdx,
+    private Path calcLeastCostPathImpl(int startIdx, int endIdx, Link toLink,
                                        double startTime, Person person, Vehicle vehicle, double maxCost) {
         advanceIteration();
 
@@ -175,23 +178,18 @@ public class CHRouter implements LeastCostPathCalculator {
 
         // Seed colored copies for turn restrictions.
         // Colored nodes duplicate real nodes to model forbidden turn sequences.
-        // We must seed all colored copies of start/end so the bidirectional
-        // search can find paths that traverse these colored subgraphs.
+        // We must seed the colored copies of the end node so the bidirectional
+        // search can find paths that arrive through these colored subgraphs.
         // IMPORTANT: cn.index() is an EXTERNAL index from TurnRestrictionsContext;
         // it must be mapped to the internal (spatially reordered) index via
         // getInternalIndex() before accessing any CH array or priority queue.
         if (turnRestrictions != null) {
             for (TurnRestrictionsContext.ColoredNode cn : turnRestrictions.coloredNodes) {
-                int origIdx = baseGraph.getNodeIndex(cn.node());
                 int coloredIdx = baseGraph.getInternalIndex(cn.index());
                 if (coloredIdx < 0) continue; // unmapped node (should not happen)
-                if (origIdx == endIdx && coloredIdx != endIdx) {
+                if (coloredIdx != endIdx && baseGraph.isDestination(coloredIdx, endIdx, toLink)) {
                     setBwd(coloredIdx, 0.0, -1, -1);
                     bwdPQ.insert(coloredIdx, 0.0);
-                }
-                if (origIdx == startIdx && coloredIdx != startIdx) {
-                    setFwd(coloredIdx, 0.0, -1, -1);
-                    fwdPQ.insert(coloredIdx, 0.0);
                 }
             }
         }
@@ -432,11 +430,9 @@ public class CHRouter implements LeastCostPathCalculator {
         bwdIterIds[node]    = currentIteration;
     }
 
-    private static void logNoRoute(String from, String to) {
-        LOG.warn("No route was found from {} to {}. Some possible reasons:", from, to);
-        LOG.warn("  * Network is not connected.  Run NetworkUtils.cleanNetwork(...).");
-        LOG.warn("  * Network for considered mode does not even exist.");
-        LOG.warn("  * Network for considered mode is not connected to start/end point.");
-        LOG.warn("This will now return null, but it may fail later with a NullPointerException.");
-    }
+	private NoPathBehavior noPathBehavior = NoPathBehavior.warning;
+
+	public void setNoPathBehavior(NoPathBehavior value) {
+		this.noPathBehavior = value;
+	}
 }

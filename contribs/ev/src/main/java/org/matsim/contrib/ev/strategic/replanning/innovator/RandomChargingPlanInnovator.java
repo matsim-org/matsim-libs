@@ -1,8 +1,11 @@
 package org.matsim.contrib.ev.strategic.replanning.innovator;
 
+import java.util.Iterator;
+import java.util.List;
+import java.util.Random;
+
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
 import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureSpecification;
 import org.matsim.contrib.ev.reservation.ChargerReservability;
 import org.matsim.contrib.ev.strategic.StrategicChargingConfigGroup;
@@ -11,17 +14,15 @@ import org.matsim.contrib.ev.strategic.infrastructure.ChargerProvider;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlan;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlanActivity;
 import org.matsim.contrib.ev.strategic.plan.ChargingPlans;
+import org.matsim.contrib.ev.strategic.power.PowerStrategy;
 import org.matsim.contrib.ev.strategic.replanning.innovator.chargers.ChargerSelector;
 import org.matsim.contrib.ev.strategic.reservation.StrategicChargingReservationEngine;
+import org.matsim.contrib.ev.strategic.tariff.ChargingTariffRegistry;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.ActivityBasedCandidate;
 import org.matsim.contrib.ev.withinday.ChargingSlotFinder.LegBasedCandidate;
 import org.matsim.core.gbl.MatsimRandom;
 import org.matsim.core.utils.timing.TimeInterpretation;
-
-import java.util.Iterator;
-import java.util.List;
-import java.util.Random;
 
 /**
  * This is the current default implementation of the charging plan innovator. It
@@ -44,6 +45,8 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 	private final ChargerReservability chargerReservability;
 	private final ChargingInfrastructureSpecification infrastructure;
 	private final ChargerAccess chargerAccess;
+	private final ChargingTariffRegistry tariffRegistry;
+	private final PowerStrategySelector powerStrategySelector;
 
 	private final Random random;
 
@@ -63,7 +66,8 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 	public RandomChargingPlanInnovator(ChargerProvider chargerProvider, ChargingSlotFinder candidateFinder,
 	                                   TimeInterpretation timeInterpretation, StrategicChargingConfigGroup config, Parameters parameters,
 	                                   ChargerSelector.Factory selectorFactory, ChargerReservability chargerReservability,
-	                                   ChargingInfrastructureSpecification infrastructure, ChargerAccess chargerAccess) {
+	                                   ChargingInfrastructureSpecification infrastructure, ChargerAccess chargerAccess,
+									   ChargingTariffRegistry tariffRegistry, PowerStrategySelector powerStrategySelector) {
 		this.chargerProvider = chargerProvider;
 		this.timeInterpretation = timeInterpretation;
 
@@ -83,13 +87,15 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 		this.chargerReservability = chargerReservability;
 		this.infrastructure = infrastructure;
 		this.chargerAccess = chargerAccess;
+		this.tariffRegistry = tariffRegistry;
+		this.powerStrategySelector = powerStrategySelector;
 	}
 
 	@Override
 	public ChargingPlan createChargingPlan(Person person, Plan plan, ChargingPlans chargingPlans) {
 		// set up the helper
 		InnovationHelper helper = InnovationHelper.build(plan, timeInterpretation, candidateFinder,
-			chargerReservability);
+			chargerReservability, tariffRegistry);
 		ChargerSelector chargerSelector = selectorFactory.create(person, plan, random, helper);
 
 		// get existing plan if available
@@ -111,20 +117,21 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 
 					if (helper.isSame(candidate, activity)) {
 						if (random.nextDouble() <= retentionProbability) {
-							ChargerSpecification charger = infrastructure.getChargerSpecifications()
-								.get(activity.getChargerId());
+							ChargerWithTariff selection = new ChargerWithTariff(
+								infrastructure.getChargerSpecifications().get(activity.getChargerId()),
+								tariffRegistry.getTariff(activity.getTariffId()));
 
 							if (random.nextDouble() <= updateChargerProbability) {
 								boolean withReservation = StrategicChargingReservationEngine
 									.getReservationSlack(person) != null
 									&& random.nextDouble() < reservationProbability;
 
-								charger = helper.selectCharger(candidate, chargerProvider, chargerSelector,
+								selection = helper.selectCharger(candidate, chargerProvider, chargerSelector,
 									withReservation);
 							}
 
-							if (charger != null && chargerAccess.hasAccess(person, charger)) {
-								helper.push(candidate, charger, activity.isReserved());
+							if (selection != null && chargerAccess.hasAccess(person, selection.charger())) {
+								helper.push(candidate, selection, activity.isReserved());
 								iterator.remove();
 							}
 						}
@@ -140,11 +147,11 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 					&& random.nextDouble() < reservationProbability;
 
 				// find chargers
-				ChargerSpecification charger = helper.selectCharger(candidate, chargerProvider, chargerSelector,
+				ChargerWithTariff selection = helper.selectCharger(candidate, chargerProvider, chargerSelector,
 					withReservation);
 
 				// integrate into plan
-				helper.push(candidate, charger, withReservation);
+				helper.push(candidate, selection, withReservation);
 			}
 		}
 
@@ -164,21 +171,22 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 
 					if (helper.isSame(candidate, activity)) {
 						if (random.nextDouble() <= retentionProbability) {
-							ChargerSpecification charger = infrastructure.getChargerSpecifications()
-								.get(activity.getChargerId());
+							ChargerWithTariff selection = new ChargerWithTariff(
+								infrastructure.getChargerSpecifications().get(activity.getChargerId()),
+								tariffRegistry.getTariff(activity.getTariffId()));
 
 							if (random.nextDouble() <= updateChargerProbability) {
 								boolean withReservation = StrategicChargingReservationEngine
 									.getReservationSlack(person) != null
 									&& random.nextDouble() < reservationProbability;
 
-								charger = helper.selectCharger(candidate, activity.getDuration(), chargerProvider,
+								selection = helper.selectCharger(candidate, activity.getDuration(), chargerProvider,
 									chargerSelector,
 									withReservation);
 							}
 
-							if (charger != null && chargerAccess.hasAccess(person, charger)) {
-								helper.push(candidate, activity.getDuration(), charger, activity.isReserved());
+							if (selection != null && chargerAccess.hasAccess(person, selection.charger())) {
+								helper.push(candidate, activity.getDuration(), selection, activity.isReserved());
 								iterator.remove();
 							}
 						}
@@ -198,15 +206,21 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 					&& random.nextDouble() < reservationProbability;
 
 				// find charger
-				ChargerSpecification charger = helper.selectCharger(candidate, duration, chargerProvider,
+				ChargerWithTariff selection = helper.selectCharger(candidate, duration, chargerProvider,
 					chargerSelector, withReservation);
 
 				// integrate into plan
-				helper.push(candidate, duration, charger, withReservation);
+				helper.push(candidate, duration, selection, withReservation);
 			}
 		}
 
-		return helper.getChargingPlan();
+		// select a power strategy
+		ChargingPlan chargingPlan = helper.getChargingPlan();
+
+		PowerStrategy powerStrategy = powerStrategySelector.choosePowerStrategy(person, chargingPlan, random);
+		chargingPlan.setPowerInformation(powerStrategy.apply(person, plan, chargingPlan));
+
+		return chargingPlan;
 	}
 
 	static public class Parameters extends ChargingInnovationParameters {
@@ -270,5 +284,9 @@ public class RandomChargingPlanInnovator implements ChargingPlanInnovator {
 		public void setUpdateChargerProbability(double val) {
 			updateChargerProbability = val;
 		}
+	}
+
+	static public interface PowerStrategySelector {
+		PowerStrategy choosePowerStrategy(Person person, ChargingPlan chargingPlan, Random random);
 	}
 }

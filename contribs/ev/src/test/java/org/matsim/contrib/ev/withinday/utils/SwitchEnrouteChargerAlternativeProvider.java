@@ -11,6 +11,7 @@ import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 
 import java.util.List;
 
@@ -25,8 +26,8 @@ public class SwitchEnrouteChargerAlternativeProvider implements ChargingAlternat
 	public ChargingAlternative findEnrouteAlternative(double now, Person person, Plan plan,
 	                                                  ElectricVehicle vehicle, @Nullable ChargingSlot initialSlot) {
 		for (Charger charger : infrastructure.getChargers().values()) {
-			if (charger != initialSlot.charger()) {
-				return new ChargingAlternative(charger.getId(), initialSlot.duration());
+			if (charger != initialSlot.getCharger()) {
+				return new DefaultChargingAlternative(charger.getId(), initialSlot.getDuration());
 			}
 		}
 

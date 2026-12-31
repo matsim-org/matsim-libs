@@ -16,7 +16,7 @@ import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.utils.io.IOUtils;
 
 import java.io.BufferedWriter;
-import java.io.FileOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
@@ -107,8 +107,8 @@ class SharingMetricsControllerListener implements IterationEndsListener {
 
                 ((BoxAndWhiskerRenderer) chartRides.getCategoryPlot().getRenderer()).setMeanVisible(false);
                 ((BoxAndWhiskerRenderer) chartPooling.getCategoryPlot().getRenderer()).setMeanVisible(false);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(sharingFactors), chartRides, 1500, 1500);
-                ChartUtils.writeChartAsPNG(new FileOutputStream(poolingRates), chartPooling, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(sharingFactors), chartRides, 1500, 1500);
+                ChartUtils.saveChartAsPNG(new File(poolingRates), chartPooling, 1500, 1500);
             }
         } catch (
                 IOException e) {

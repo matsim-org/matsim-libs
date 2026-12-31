@@ -10,8 +10,11 @@ import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.mobsim.dsim.DistributedMobsimVehicle;
 import org.matsim.core.mobsim.framework.MobsimDriverAgent;
+import org.matsim.core.mobsim.framework.PassengerAgent;
 import org.matsim.vehicles.Vehicle;
 import org.mockito.ArgumentCaptor;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -150,6 +153,10 @@ public class DefaultWait2LinkTest {
 		when(driver1.getMode()).thenReturn("car");
 		when(driver2.getMode()).thenReturn("car");
 		when(driver3.getMode()).thenReturn("car");
+		PassengerAgent passenger = mock(PassengerAgent.class);
+		when(passenger.getId()).thenReturn(Id.createPersonId("passenger"));
+		when(passenger.getMode()).thenReturn("pt");
+		doReturn(List.of(passenger)).when(veh3).getPassengers();
 
 		// Only one vehicle can move
 		when(link.isAccepting(any(), anyDouble())).thenReturn(true).thenReturn(false);
@@ -167,10 +174,12 @@ public class DefaultWait2LinkTest {
 		wait2Link.afterMobsim();
 
 		ArgumentCaptor<PersonStuckEvent> captor = ArgumentCaptor.forClass(PersonStuckEvent.class);
-		verify(eventsManager, times(2)).processEvent(captor.capture());
+		verify(eventsManager, times(3)).processEvent(captor.capture());
 
 		assertEquals(Id.createPersonId("p2"), captor.getAllValues().get(0).getPersonId());
 		assertEquals(Id.createPersonId("p3"), captor.getAllValues().get(1).getPersonId());
+		assertEquals(Id.createPersonId("passenger"), captor.getAllValues().get(2).getPersonId());
+		assertEquals("pt", captor.getAllValues().get(2).getLegMode());
 		assertEquals(10.0, captor.getAllValues().get(0).getTime());
 	}
 }

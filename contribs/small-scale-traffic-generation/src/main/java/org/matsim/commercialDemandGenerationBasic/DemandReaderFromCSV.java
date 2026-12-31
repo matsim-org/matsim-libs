@@ -382,55 +382,60 @@ final class DemandReaderFromCSV {
 	static Set<DemandInformationElement> readDemandInformation(Path csvLocationDemand) throws IOException {
 
 		Set<DemandInformationElement> demandInformation = new LinkedHashSet<>();
-		CSVParser parse = CSVFormat.Builder.create(CSVFormat.TDF).setDelimiter('\t').setHeader()
-			.setSkipHeaderRecord(true).get().parse(IOUtils.getBufferedReader(csvLocationDemand.toString()));
+		try (CSVParser parse = CSVFormat.Builder.create(CSVFormat.TDF).setDelimiter('\t').setHeader()
+			.setSkipHeaderRecord(true).get().parse(IOUtils.getBufferedReader(csvLocationDemand.toString()))) {
 
-		for (CSVRecord record : parse) {
-			DemandInformationElement.Builder builder;
-			if (!record.get("carrierName").isBlank() && !record.get("demandToDistribute").isBlank())
-				builder = DemandInformationElement.Builder.newInstance(record.get("carrierName"),
-					Integer.parseInt(record.get("demandToDistribute")));
-			else
-				throw new RuntimeException(
-					"Minimum one DemandInformationElement has no name or demand. Both is necessary. Please check the input csv file!");
-			if (!record.get("numberOfJobs").isBlank())
-				builder.setNumberOfJobs(Integer.parseInt(record.get("numberOfJobs")));
-			if (!record.get("shareOfPopulationWithFirstJobElement").isBlank())
-				builder.setShareOfPopulationWithFirstJobElement(
-					Double.parseDouble(record.get("shareOfPopulationWithFirstJobElement")));
-			if (!record.get("areasFirstJobElement").isBlank())
-				builder.setAreasFirstJobElement(record.get("areasFirstJobElement").split(";"));
-			if (!record.get("numberOfFirstJobElementLocations").isBlank())
-				builder.setNumberOfFirstJobElementLocations(
-					Integer.parseInt(record.get("numberOfFirstJobElementLocations")));
-			if (!record.get("locationsOfFirstJobElement").isBlank())
-				builder.setLocationsOfFirstJobElement(record.get("locationsOfFirstJobElement").split(";"));
-			if (!record.get("firstJobElementTimePerUnit").isBlank())
-				builder.setFirstJobElementTimePerUnit(Integer.parseInt(record.get("firstJobElementTimePerUnit")));
-			if (!record.get("firstJobElementStartTime").isBlank() || !record.get("firstJobElementEndTime").isBlank())
-				builder.setFirstJobElementTimeWindow(
-					TimeWindow.newInstance(Integer.parseInt(record.get("firstJobElementStartTime")),
-						Integer.parseInt(record.get("firstJobElementEndTime"))));
-			if (!record.get("shareOfPopulationWithSecondJobElement").isBlank())
-				builder.setShareOfPopulationWithSecondJobElement(
-					Double.parseDouble(record.get("shareOfPopulationWithSecondJobElement")));
-			if (!record.get("areasSecondJobElement").isBlank())
-				builder.setAreasSecondJobElement(record.get("areasSecondJobElement").split(";"));
-			if (!record.get("numberOfSecondJobElementLocations").isBlank())
-				builder.setNumberOfSecondJobElementLocations(
-					Integer.parseInt(record.get("numberOfSecondJobElementLocations")));
-			if (!record.get("locationsOfSecondJobElement").isBlank())
-				builder.setLocationsOfSecondJobElement(record.get("locationsOfSecondJobElement").split(";"));
-			if (!record.get("secondJobElementTimePerUnit").isBlank()) {
-				builder.setSecondJobElementTimePerUnit(Integer.parseInt(record.get("secondJobElementTimePerUnit")));
-				builder.setTypeOfDemand("shipment");
+			for (CSVRecord record : parse) {
+				DemandInformationElement.Builder builder;
+				if (!record.get("carrierName").isBlank() && !record.get("demandToDistribute").isBlank())
+					builder = DemandInformationElement.Builder.newInstance(record.get("carrierName"),
+						Integer.parseInt(record.get("demandToDistribute")));
+				else
+					throw new RuntimeException(
+						"Minimum one DemandInformationElement has no name or demand. Both is necessary. Please check the input csv file!");
+				if (!record.get("numberOfJobs").isBlank())
+					builder.setNumberOfJobs(Integer.parseInt(record.get("numberOfJobs")));
+				if (!record.get("shareOfPopulationWithFirstJobElement").isBlank())
+					builder.setShareOfPopulationWithFirstJobElement(
+						Double.parseDouble(record.get("shareOfPopulationWithFirstJobElement")));
+				if (!record.get("areasFirstJobElement").isBlank())
+					builder.setAreasFirstJobElement(record.get("areasFirstJobElement").split(";"));
+				if (!record.get("numberOfFirstJobElementLocations").isBlank())
+					builder.setNumberOfFirstJobElementLocations(
+						Integer.parseInt(record.get("numberOfFirstJobElementLocations")));
+				if (!record.get("locationsOfFirstJobElement").isBlank())
+					builder.setLocationsOfFirstJobElement(record.get("locationsOfFirstJobElement").split(";"));
+				if (!record.get("firstJobElementTimePerUnit").isBlank())
+					builder.setFirstJobElementTimePerUnit(Integer.parseInt(record.get("firstJobElementTimePerUnit")));
+				String firstJobElementEarliestStartTime = record.get("firstJobElementEarliestStartTime");
+				String firstJobElementLatestStartTime = record.get("firstJobElementLatestStartTime");
+				if (!firstJobElementEarliestStartTime.isBlank() || !firstJobElementLatestStartTime.isBlank())
+					builder.setFirstJobElementTimeWindow(
+						TimeWindow.newInstance(Integer.parseInt(firstJobElementEarliestStartTime),
+							Integer.parseInt(firstJobElementLatestStartTime)));
+				if (!record.get("shareOfPopulationWithSecondJobElement").isBlank())
+					builder.setShareOfPopulationWithSecondJobElement(
+						Double.parseDouble(record.get("shareOfPopulationWithSecondJobElement")));
+				if (!record.get("areasSecondJobElement").isBlank())
+					builder.setAreasSecondJobElement(record.get("areasSecondJobElement").split(";"));
+				if (!record.get("numberOfSecondJobElementLocations").isBlank())
+					builder.setNumberOfSecondJobElementLocations(
+						Integer.parseInt(record.get("numberOfSecondJobElementLocations")));
+				if (!record.get("locationsOfSecondJobElement").isBlank())
+					builder.setLocationsOfSecondJobElement(record.get("locationsOfSecondJobElement").split(";"));
+				if (!record.get("secondJobElementTimePerUnit").isBlank()) {
+					builder.setSecondJobElementTimePerUnit(Integer.parseInt(record.get("secondJobElementTimePerUnit")));
+					builder.setTypeOfDemand("shipment");
+				}
+				String secondJobElementEarliestStartTime = record.get("secondJobElementEarliestStartTime");
+				String secondJobElementLatestStartTime = record.get("secondJobElementLatestStartTime");
+				if (!secondJobElementEarliestStartTime.isBlank() || !secondJobElementLatestStartTime.isBlank())
+					builder.setSecondJobElementTimeWindow(
+						TimeWindow.newInstance(Integer.parseInt(secondJobElementEarliestStartTime),
+							Integer.parseInt(secondJobElementLatestStartTime)));
+				DemandInformationElement newDemandInformationElement = builder.build();
+				demandInformation.add(newDemandInformationElement);
 			}
-			if (!record.get("secondJobElementStartTime").isBlank() || !record.get("secondJobElementEndTime").isBlank())
-				builder.setSecondJobElementTimeWindow(
-					TimeWindow.newInstance(Integer.parseInt(record.get("secondJobElementStartTime")),
-						Integer.parseInt(record.get("secondJobElementEndTime"))));
-			DemandInformationElement newDemandInformationElement = builder.build();
-			demandInformation.add(newDemandInformationElement);
 		}
 		return demandInformation;
 	}
@@ -1315,7 +1320,7 @@ final class DemandReaderFromCSV {
 								CarrierService thisService = thisCarrier.getServices().get(thisServiceId);
 								if (baseService.getId() != thisService.getId()
 									&& baseService.getServiceLinkId() == thisService.getServiceLinkId() && baseService
-									.getServiceStaringTimeWindow() == thisService.getServiceStaringTimeWindow())
+									.getServiceStartingTimeWindow() == thisService.getServiceStartingTimeWindow())
 									servicesToConnect.put(thisServiceId, thisService);
 							}
 						}
@@ -1332,7 +1337,7 @@ final class DemandReaderFromCSV {
 								CarrierService.Builder builder = CarrierService.Builder
 									.newInstance(idNewService, baseService.getServiceLinkId(), demandForThisLink)
 									.setServiceDuration(serviceTimeService);
-								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStaringTimeWindow()).build();
+								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStartingTimeWindow()).build();
 								servicesToAdd.add(newService);
 								demandForThisLink = 0;
 								serviceTimeService = 0;
@@ -1347,7 +1352,7 @@ final class DemandReaderFromCSV {
 								CarrierService.Builder builder = CarrierService.Builder
 									.newInstance(idNewService, baseService.getServiceLinkId(), demandForThisLink)
 									.setServiceDuration(serviceTimeService);
-								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStaringTimeWindow()).build();
+								CarrierService newService = builder.setServiceStartingTimeWindow(baseService.getServiceStartingTimeWindow()).build();
 								servicesToAdd.add(newService);
 							}
 						}

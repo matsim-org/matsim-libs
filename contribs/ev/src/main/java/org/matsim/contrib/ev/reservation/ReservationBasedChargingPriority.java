@@ -38,7 +38,7 @@ public class ReservationBasedChargingPriority implements ChargingPriority {
 			return true;
 		}
 
-		double endTime = cv.strategy().calcRemainingTimeToCharge() + now;
+		double endTime = cv.strategy().calcRemainingTimeToCharge(now) + now;
 		var onTheFlyReservation = manager.addLocalReservation(charger.getId(), cv.ev().getId(), now, endTime);
 
 		if (onTheFlyReservation.isPresent()) {

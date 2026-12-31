@@ -4,98 +4,53 @@ import com.google.inject.Inject;
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
-import org.matsim.api.core.v01.population.PopulationFactory;
-import org.matsim.core.gbl.Gbl;
-import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.router.TripStructureUtils;
-import org.matsim.core.scoring.ScoringFunction;
 import org.matsim.core.scoring.ScoringFunctionFactory;
-
-import static org.matsim.core.router.TripStructureUtils.StageActivityHandling.ExcludeStageActivities;
 
 /**
  * MUSE = marginal utility of starting early.  In score space, only time structure, i.e. no direct disutilities of travelling etc.
+ *
+ * <p>The person's whole day is replayed through the run's scoring function, once as it was and once per destination
+ * with only that destination starting a second earlier. The difference does not depend on when a scorer accounts for
+ * an activity's utility, or on which other callbacks it uses.
  */
-class MuseComputation{
+public class MuseComputation{
+	// Use the scenario's bindings, including person/subpopulation-specific scoring behavior.
 	@Inject private ScoringFunctionFactory scoringFunctionFactory;
-	@Inject private PopulationFactory pf;
 
-	void computeMuseForAllActs( Plan plan ){
-		// yy we need the person to get the scoring function.  However, how do we know which plan to use?  Could provide the plan instead; person is available as backpointer.
+	/** Entry point for plans that already belong to their original person, as in the KN comparison. */
+	public void computeMuseForAllActs( Plan plan ){
+		computeMuseForAllActs( plan.getPerson(), plan );
+	}
 
-		// compute MUSE for rule-of-half:
-		ScoringFunction sfNormal = scoringFunctionFactory.createNewScoringFunction( plan.getPerson() );
-		ScoringFunction sfEarly = scoringFunctionFactory.createNewScoringFunction( plan.getPerson() );
-		MuseComputationForOneAct museComputation = new MuseComputationForOneAct( sfNormal, sfEarly );
-		Activity firstActivityOfPlan = null;
+	/** Experienced plans may have no person backpointer; use the original person to create scorers. */
+	public void computeMuseForAllActs( Person person, Plan plan ){
+
+		var trips = TripStructureUtils.getTrips( plan );
+		double unchanged = trips.isEmpty() ? Double.NaN : ScoringReplay.score( scoringFunctionFactory, person, trips );
 		double sumMuse_h = 0.;
 		double cntMuse_h = 0.;
-		for( Activity act : TripStructureUtils.getActivities( plan, ExcludeStageActivities ) ){
-			// Ihab-style MarginalSumScoringFct computation but w/o leg:
-			if( act.getStartTime().isDefined() && act.getEndTime().isDefined() ){
-				double scoreNormalBefore = sfNormal.getScore();
-				double scoreEarlyBefore = sfEarly.getScore();
-				sumMuse_h += museComputation.computeMUSE_h( act, pf, scoreNormalBefore, scoreEarlyBefore );
-				cntMuse_h++;
-			} else if( act.getStartTime().isUndefined() ){
-				firstActivityOfPlan = act;
-			} else{
-				Gbl.assertIf( act.getEndTime().isUndefined() );
-
-				double scoreNormalBefore = sfNormal.getScore();
-				double scoreEarlyBefore = sfEarly.getScore();
-
-				// handle the first activity of the plan:
-				sfNormal.handleActivity( firstActivityOfPlan );
-				sfEarly.handleActivity( firstActivityOfPlan );
-				// (the standard scoring function treats an activity without startTime as firstActivityOfPlan.  no matter if it arrives in correct sequence or not, as long as
-				// it arrives before the evening activity)
-
-				// handle the last activity of the plan:
-				sumMuse_h += museComputation.computeMUSE_h( act, pf, scoreNormalBefore, scoreEarlyBefore );
-				// ("act" is now the evening activity; will be started once at the normal time and once one second early)
-
-				cntMuse_h++;
+		for( var trip : trips ){
+			Activity destination = trip.getDestinationActivity();
+			if( destination.getStartTime().isUndefined() ){
+				continue;
 			}
+			// A scoring experiment only: the start time is restored, and attributes stay on the activity.
+			double start = destination.getStartTime().seconds();
+			destination.setStartTime( start - 1 );
+			double muse_h;
+			try{
+				// A one-second perturbation gives score/second; scale to the reported score/hour unit.
+				muse_h = (ScoringReplay.score( scoringFunctionFactory, person, trips ) - unchanged) * 3600.;
+			} finally{
+				destination.setStartTime( start );
+			}
+			VttsAttributes.setMuse( destination, muse_h );
+			sumMuse_h += muse_h;
+			cntMuse_h++;
 		}
-		AddVttsEtcToActivities.setMUSE_h( plan, sumMuse_h / cntMuse_h );
+		// Preserve KN's unweighted destination mean, including NaN when there are no destinations.
+		// The dashboard analysis handles non-mobile and incomplete plans before calling MUSE.
+		VttsAttributes.setMuse( plan, sumMuse_h / cntMuse_h );
 	}
-
-	static class MuseComputationForOneAct{
-		// yy not sure if this is a good design; it came out of refactoring. kai, mar'26
-
-		private final ScoringFunction sfNormal;
-		private final ScoringFunction sfEarly;
-
-		MuseComputationForOneAct( ScoringFunction sfNormal, ScoringFunction sfEarly ){
-			this.sfNormal = sfNormal;
-			this.sfEarly = sfEarly;
-		}
-
-		double computeMUSE_h( Activity act, PopulationFactory pf, double scoreNormalBefore, double scoreEarlyBefore ){
-
-			// normal handling of the activity:
-			sfNormal.handleActivity( act );
-
-			// construct an activity that starts one second early, and score that one in sfEarly:
-			Activity earlyActivity = pf.createActivityFromLinkId( act.getType(), act.getLinkId() );
-			PopulationUtils.copyFromTo( act, earlyActivity );
-			earlyActivity.setStartTime( earlyActivity.getStartTime().seconds() - 1 );
-			sfEarly.handleActivity( earlyActivity );
-
-			// finish the scoring computation (this can be multiple times (or so I hope)):
-			sfNormal.finish();
-			sfEarly.finish();
-
-			double scoreDiffNormal = sfNormal.getScore() - scoreNormalBefore;
-			double scoreDiffEarly = sfEarly.getScore() - scoreEarlyBefore;
-
-			final double muse_h = (scoreDiffEarly - scoreDiffNormal) * 3600.;
-
-			AddVttsEtcToActivities.setMUSE_h( act, muse_h );
-
-			return muse_h;
-		}
-	}
-
 }

@@ -361,7 +361,9 @@ public final class ATAPReplanning implements PlansReplanning, ReplanningListener
 
 		final EmulationEngine replanningEngine = this.emulationEngineProvider.get();
 		replanningEngine.replan(event.getIteration(), listOfMode2travelTimes4emulation, true);
-		final PlansContainer newPlans = new PlansContainer(event.getServices().getScenario().getPopulation());
+		// By reference: nothing modifies these plan objects until they are handed over
+		// to the persons below (the testing block works on copies).
+		final PlansContainer newPlans = new PlansContainer(event.getServices().getScenario().getPopulation(), false);
 
 		/*
 		 * (2) Compute intermediate statistics.
@@ -410,9 +412,9 @@ public final class ATAPReplanning implements PlansReplanning, ReplanningListener
 
 		for (Person person : this.persons) {
 			if (replannerIds.contains(person.getId())) {
-				newPlans.set(person);
+				newPlans.moveTo(person);
 			} else {
-				oldPlans.set(person);
+				oldPlans.moveTo(person);
 			}
 		}
 

@@ -86,7 +86,7 @@
 		<activity type="work">
 		</activity>
 	</facility>
-	<facility id="25" x="6500.0" y="0.0">
+	<facility id="27" x="8500.0" y="0.0">
 		<activity type="home">
 		</activity>
 		<activity type="work">
@@ -198,12 +198,6 @@
 		<activity type="leisure">
 		</activity>
 	</facility>
-	<facility id="5" x="0.0" y="4500.0">
-		<activity type="home">
-		</activity>
-		<activity type="work">
-		</activity>
-	</facility>
 	<facility id="6" x="0.0" y="5500.0">
 		<activity type="home">
 		</activity>
@@ -211,6 +205,18 @@
 		</activity>
 	</facility>
 	<facility id="7" x="0.0" y="6500.0">
+		<activity type="home">
+		</activity>
+		<activity type="work">
+		</activity>
+	</facility>
+	<facility id="8" x="0.0" y="7500.0">
+		<activity type="home">
+		</activity>
+		<activity type="work">
+		</activity>
+	</facility>
+	<facility id="9" x="0.0" y="8500.0">
 		<activity type="home">
 		</activity>
 		<activity type="work">

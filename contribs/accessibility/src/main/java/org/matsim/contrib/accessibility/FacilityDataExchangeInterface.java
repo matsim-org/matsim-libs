@@ -1,11 +1,12 @@
 package org.matsim.contrib.accessibility;
 
-import java.util.Map;
 import org.matsim.facilities.ActivityFacility;
 
-public interface FacilityDataExchangeInterface {
-	
+/**
+ * Receives the accessibility per measure point, time of day and mode. Used when {@link AccessibilityConfigGroup#isPersonBased()} is false.
+ */
+public interface FacilityDataExchangeInterface extends DataExchangeInterface {
+
 	void setFacilityAccessibilities(ActivityFacility measurePoint, Double timeOfDay, String mode, double accessibility);
 
-	void finish();
 }

@@ -57,6 +57,8 @@ import org.matsim.core.router.util.TravelTime;
 
 import com.google.common.base.Verify;
 
+import jakarta.annotation.Nullable;
+
 /**
  * @author michalm
  * @author Sebastian Hörl, IRT SystemX (sebhoerl)
@@ -187,6 +189,18 @@ public class DefaultRequestInsertionScheduler implements RequestInsertionSchedul
 		// 		timeFromScheduler);
 	}
 
+	/**
+	 * Whether a pickup is added to an existing stop task instead of a new one: the stop task is on the pickup link, is no
+	 * capacity change, and does not depart before the request may start. Public so that insertion filters that must agree with
+	 * this scheduler (e.g. stops where no extra stop task may be created) use the same condition.
+	 *
+	 * @param stopTask the stop task before the pickup, or {@code null} if there is none (e.g. a stay or drive)
+	 */
+	public static boolean canMergePickup(@Nullable DrtStopTask stopTask, Link fromLink, double earliestStartTime) {
+		return stopTask != null && !(stopTask instanceof CapacityChangeTask) && fromLink == stopTask.getLink()
+				&& stopTask.calcLatestDepartureTime() >= earliestStartTime;
+	}
+
 	private DrtStopTask insertPickup(AcceptedDrtRequest request, InsertionWithDetourData insertionWithDetourData) {
 		final double now = timer.getTimeOfDay();
 		var insertion = insertionWithDetourData.insertion;
@@ -224,7 +238,7 @@ public class DefaultRequestInsertionScheduler implements RequestInsertionSchedul
 					// prebooking: may want to wait before or after driving
 					beforePickupTask = insertDriveWithWait(vehicleEntry.vehicle, currentTask, vrpPath, request.getEarliestStartTime(), scheduleWaitBeforeDriveToNewStop);
 				} else { // no need for a new drive task, but may want to wait until start of stop
-					beforePickupTask = insertWait(vehicleEntry.vehicle, currentTask, dropoffIdx);
+					beforePickupTask = insertWait(vehicleEntry.vehicle, currentTask, request.getEarliestStartTime());
 				}
 			}
 			if(!stops.isEmpty() && stops.size() + 1 > pickupIdx) {
@@ -250,8 +264,7 @@ public class DefaultRequestInsertionScheduler implements RequestInsertionSchedul
 				stopTask = stops.get(pickupIdx - 1).getTask(); // future stop task
 			}
 
-boolean canMergePickup = stopTask != null && !(stopTask instanceof CapacityChangeTask) && request.getFromLink() == stopTask.getLink()
-					&& stopTask.calcLatestDepartureTime() >= request.getEarliestStartTime();
+			boolean canMergePickup = canMergePickup(stopTask, request.getFromLink(), request.getEarliestStartTime());
 
 			if (canMergePickup) { // no detour; no new stop task
 				// add pickup request to stop task

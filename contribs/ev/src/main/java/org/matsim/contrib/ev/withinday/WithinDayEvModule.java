@@ -20,6 +20,7 @@ public class WithinDayEvModule extends AbstractModule {
 		installQSimModule(new WithinDayEvQSimModule());
 		addControllerListenerBinding().to(WithinDayChargingAnalysisListener.class);
 		addEventHandlerBinding().to(WithinDayChargingAnalysisHandler.class);
+		bind(ChargingSlotFactory.class).to(DefaultChargingSlotFactory.class);
 	}
 
 	@Provides
@@ -33,5 +34,11 @@ public class WithinDayEvModule extends AbstractModule {
 	@Singleton
 	WithinDayChargingAnalysisHandler provideWithinDayChargingAnalysisHandler() {
 		return new WithinDayChargingAnalysisHandler();
+	}
+
+	@Provides
+	@Singleton
+	DefaultChargingSlotFactory provideDefaultChargingSlotFactory() {
+		return new DefaultChargingSlotFactory();
 	}
 }

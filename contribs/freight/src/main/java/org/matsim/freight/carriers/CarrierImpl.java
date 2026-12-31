@@ -37,10 +37,6 @@ import org.matsim.utils.objectattributes.attributable.AttributesImpl;
  *
  */
 public final class CarrierImpl implements Carrier {
-	@Deprecated // refactoring device, please inline
-	public static Carrier newInstance( Id<Carrier> carrierId ){
-		return CarriersUtils.createCarrier( carrierId ) ;
-	}
 
 	private final Id<Carrier> id;
 	private final List<CarrierPlan> plans;

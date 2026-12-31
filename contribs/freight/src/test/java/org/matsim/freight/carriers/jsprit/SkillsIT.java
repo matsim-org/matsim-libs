@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.network.io.MatsimNetworkReader;
@@ -119,6 +120,7 @@ public class SkillsIT {
 
 				/* Vehicle type 1. */
 				VehicleType typeOne = scenario.getVehicles().getFactory().createVehicleType(Id.create("Type 1", VehicleType.class));
+				typeOne.setNetworkMode(TransportMode.car);
 				typeOne.getCostInformation().setFixedCost( 1000.0 ).setCostsPerMeter( 0.001 ).setCostsPerSecond( 0.001 ) ;
 				typeOne.getCapacity().setOther( 2.0 );
 				CarriersUtils.addSkill(typeOne, "skill 1");
@@ -130,6 +132,7 @@ public class SkillsIT {
 
 				/* Vehicle type 2. */
 				VehicleType typeTwo = scenario.getVehicles().getFactory().createVehicleType(Id.create("Type 1", VehicleType.class));
+				typeTwo.setNetworkMode(TransportMode.car);
 				typeTwo.getCostInformation().setFixedCost( 1000.0 ).setCostsPerMeter( 0.001 ).setCostsPerSecond( 0.001 ) ;
 				typeTwo.getCapacity().setOther( 2.0 );
 				CarriersUtils.addSkill(typeTwo, "skill 2");

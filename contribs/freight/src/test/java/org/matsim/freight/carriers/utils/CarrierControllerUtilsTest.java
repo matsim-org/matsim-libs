@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.config.Config;
@@ -99,6 +100,7 @@ public class CarrierControllerUtilsTest{
 		//Create vehicle for Carriers
 		final Id<VehicleType> vehicleTypeId = Id.create( "gridType", VehicleType.class );
 		VehicleType carrierVehType = VehicleUtils.getFactory().createVehicleType( vehicleTypeId );
+		carrierVehType.setNetworkMode(TransportMode.car);
 		VehicleUtils.setHbefaTechnology(carrierVehType.getEngineInformation(), "diesel");
 		VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType.getEngineInformation(), 0.015);
 		VehicleCapacity vehicleCapacity = carrierVehType.getCapacity();
@@ -242,7 +244,7 @@ public class CarrierControllerUtilsTest{
 		CarrierShipment carrierShipment1 = CarriersUtils.getShipment(carrierWShipmentsOnlyFromCarrierWShipments, Id.create("shipment1", CarrierShipment.class));
 		assert carrierShipment1 != null;
 		if (carrierShipment1.getId() == Id.create("shipment1", CarrierShipment.class)) {
-			System.out.println("Found Shipment1");
+			log.info("Found Shipment1");
 			foundShipment1 = true;
 			Assertions.assertEquals(Id.createLinkId("i(1,0)"), carrierShipment1.getPickupLinkId());
 			Assertions.assertEquals(Id.createLinkId("i(7,6)R"), carrierShipment1.getDeliveryLinkId());
@@ -257,7 +259,7 @@ public class CarrierControllerUtilsTest{
 		CarrierShipment carrierShipment2 = CarriersUtils.getShipment(carrierWShipmentsOnlyFromCarrierWShipments, Id.create("shipment2", CarrierShipment.class));
 		assert carrierShipment2 != null;
 		if (carrierShipment2.getId() == Id.create("shipment2", CarrierShipment.class)) {
-			System.out.println("Found Shipment2");
+			log.info("Found Shipment2");
 			foundShipment2 = true;
 			Assertions.assertEquals(Id.createLinkId("i(3,0)"), carrierShipment2.getPickupLinkId());
 			Assertions.assertEquals(Id.createLinkId("i(3,7)"), carrierShipment2.getDeliveryLinkId());
@@ -275,7 +277,7 @@ public class CarrierControllerUtilsTest{
 
 
 	@Test
-	void convertionOfServicesIsDoneCorrectly() {
+	void conversionOfServicesIsDoneCorrectly() {
 		boolean foundService1 = false;
 		boolean foundService2 = false;
 		CarrierShipment carrierShipment1 = CarriersUtils.getShipment(carrierWShipmentsOnlyFromCarrierWServices, Id.create("Service1", CarrierShipment.class));
@@ -411,7 +413,7 @@ public class CarrierControllerUtilsTest{
 		String vraFile= IOUtils.extendUrl(scenarioUrl, "algorithm_v2.xml" ).toString();
 
 		FreightCarriersConfigGroup freightConfig = ConfigUtils.addOrGetModule( config, FreightCarriersConfigGroup.class ) ;
-		freightConfig.setVehicleRoutingAlgorithmFileFile(vraFile);
+		freightConfig.setVehicleRoutingAlgorithmFile(vraFile);
 
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 
@@ -466,6 +468,22 @@ public class CarrierControllerUtilsTest{
 			Assertions.fail();
 		}
 		Assertions.assertNull(ConfigUtils.addOrGetModule(scenario.getConfig(), FreightCarriersConfigGroup.class).getVehicleRoutingAlgorithmFile());
+	}
+
+	/** Checks that a missing vehicle network mode stops jsprit before tour optimization starts. */
+	@Test
+	void testRunJsprit_MissingNetworkMode() {
+		Config config = prepareConfig();
+		config.controller().setOutputDirectory(utils.getOutputDirectory());
+		Scenario scenario = ScenarioUtils.loadScenario(config);
+		CarriersUtils.loadCarriersAccordingToFreightConfig(scenario);
+		var carrier = CarriersUtils.getCarriers(scenario).getCarriers().values().iterator().next();
+		var type = carrier.getCarrierCapabilities().getCarrierVehicles().values().iterator().next().getType();
+		type.setNetworkMode(null);
+
+		IllegalStateException exception = assertThrows(IllegalStateException.class, () -> CarriersUtils.runJsprit(scenario));
+		Assertions.assertTrue(exception.getMessage().contains(type.getId().toString()));
+		Assertions.assertTrue(exception.getMessage().contains("networkMode"));
 	}
 
 	private Config prepareConfig(){

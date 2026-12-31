@@ -4,14 +4,17 @@ import com.google.inject.Inject;
 import org.matsim.contrib.ev.EvConfigGroup;
 import org.matsim.contrib.ev.fleet.ElectricVehicle;
 import org.matsim.contrib.ev.infrastructure.ChargerSpecification;
+import org.matsim.contrib.ev.infrastructure.ChargingInfrastructureUtils;
 
 public class DefaultChargerPower implements ChargerPower {
 	private final ChargerSpecification charger;
 	private final double chargingPeriod;
+	private final double feedingPlugPower;
 
 	public DefaultChargerPower(ChargerSpecification charger, double chargingPeriod) {
 		this.charger = charger;
 		this.chargingPeriod = chargingPeriod;
+		this.feedingPlugPower = ChargingInfrastructureUtils.getFeedingPlugPower(charger);
 	}
 
 	@Override
@@ -27,6 +30,11 @@ public class DefaultChargerPower implements ChargerPower {
 	@Override
 	public double calcMaximumEnergyToCharge(double now, ElectricVehicle vehicle) {
 		return charger.getPlugPower() * chargingPeriod;
+	}
+
+	@Override
+	public double calcMaximumEnergyToReceive(double now, ElectricVehicle vehicle) {
+		return feedingPlugPower * chargingPeriod;
 	}
 
 	@Override

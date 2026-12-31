@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.contrib.ev.withinday.WithinDayEvEngine;
 
@@ -108,7 +109,7 @@ public class ChargingPlans {
 		}
 
 		// manage deep copy of charging plans after creating new regular plans
-		if (chargingPlans.ownerPlan == null) {
+		if (chargingPlans.ownerPlan == null || sameRuntimeElements(chargingPlans.ownerPlan, plan)) {
 			chargingPlans.ownerPlan = plan;
 		} else if (chargingPlans.ownerPlan != plan) {
 			chargingPlans = chargingPlans.createCopy();
@@ -117,5 +118,29 @@ public class ChargingPlans {
 		}
 
 		return chargingPlans;
+	}
+
+	/** DSim reconstructs the plan container on transfer, retaining its runtime elements. */
+	private static boolean sameRuntimeElements(Plan first, Plan second) {
+		if (first == second) {
+			return true;
+		}
+		if (first.getPlanElements().isEmpty() || first.getPlanElements().size() != second.getPlanElements().size()) {
+			return false;
+		}
+		for (int i = 0; i < first.getPlanElements().size(); i++) {
+			if (first.getPlanElements().get(i) != second.getPlanElements().get(i)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static public ChargingPlan getSelected(Plan plan) {
+		return get(plan).getSelectedPlan();
+	}
+
+	static public ChargingPlan getSelected(Person person) {
+		return getSelected(person.getSelectedPlan());
 	}
 }

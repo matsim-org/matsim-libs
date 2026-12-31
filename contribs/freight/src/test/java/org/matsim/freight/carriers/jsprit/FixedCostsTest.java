@@ -36,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
@@ -86,7 +87,7 @@ public class FixedCostsTest  {
 
 		//only variable costs (per distance), no fixed costs
 		final Id<VehicleType> vehicleTypeId = Id.create( "gridType_A", VehicleType.class );
-		VehicleType carrierVehType_A = VehicleUtils.getFactory().createVehicleType( vehicleTypeId );
+		VehicleType carrierVehType_A = VehicleUtils.createVehicleType(vehicleTypeId, TransportMode.car);
 		{
 			EngineInformation engineInformation1 = carrierVehType_A.getEngineInformation();
 			VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType_A.getEngineInformation(), 0.015);
@@ -101,7 +102,7 @@ public class FixedCostsTest  {
 
 		//only fixed costs, no variable costs
 		final Id<VehicleType> vehicleTypeId1 = Id.create( "gridType_B", VehicleType.class );
-		VehicleType carrierVehType_B = VehicleUtils.getFactory().createVehicleType( vehicleTypeId1 );
+		VehicleType carrierVehType_B = VehicleUtils.createVehicleType(vehicleTypeId1, TransportMode.car);
 		{
 			EngineInformation engineInformation = carrierVehType_B.getEngineInformation();
 			VehicleUtils.setFuelConsumptionLitersPerMeter(carrierVehType_A.getEngineInformation(), 0.015);

@@ -20,15 +20,16 @@
 
 package org.matsim.contrib.common.util;
 
-import com.google.common.base.Preconditions;
-import com.google.common.base.Verify;
-import org.matsim.core.config.ConfigGroup;
-import org.matsim.core.config.ReflectiveConfigGroup;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+
+import org.matsim.core.config.ConfigGroup;
+import org.matsim.core.config.ReflectiveConfigGroup;
+
+import com.google.common.base.Preconditions;
+import com.google.common.base.Verify;
 
 /**
  * Provides additional functionality for handling parameter sets according to definitions.
@@ -52,7 +53,8 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 		}
 	}
 
-	private final Map<String, Definition<? extends ConfigGroup>> definitions = new HashMap<>();
+	private final Map<String, Definition<? extends ConfigGroup>> singleDefinitions = new HashMap<>();
+	private final Map<String, Supplier<? extends ConfigGroup>> multiDefinitions = new HashMap<>();
 
 	public ReflectiveConfigGroupWithConfigurableParameterSets(String name) {
 		super(name);
@@ -60,13 +62,30 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 
 	protected <T extends ConfigGroup> void addDefinition(String type, Supplier<T> creator, Supplier<ConfigGroup> getter,
 			Consumer<ConfigGroup> setter) {
-		var oldDefinition = definitions.put(type, new Definition<>(creator, getter, setter));
-		Preconditions.checkState(oldDefinition == null, "Parameter set for type (%s) already defined", type);
+		Preconditions.checkState(!singleDefinitions.containsKey(type), "Parameter set type '%s' already defined as single", type);
+		Preconditions.checkState(!multiDefinitions.containsKey(type), "Parameter set type '%s' already defined as multi", type);
+		singleDefinitions.put(type, new Definition<>(creator, getter, setter));
+	}
+
+	protected <T extends ConfigGroup> void addMultiDefinition(String type, Supplier<T> creator) {
+		Preconditions.checkState(!singleDefinitions.containsKey(type), "Parameter set type '%s' already defined as single", type);
+		Preconditions.checkState(!multiDefinitions.containsKey(type), "Parameter set type '%s' already defined as multi", type);
+		multiDefinitions.put(type, creator);
 	}
 
 	@Override
 	public final ConfigGroup createParameterSet( String type ) {
-		ConfigGroup params = Preconditions.checkNotNull(definition(type).creator.get());
+		Supplier<? extends  ConfigGroup> creator = null;
+
+		if (singleDefinitions.containsKey(type)) {
+			creator = singleDefinitions.get(type).creator;
+		} else if (multiDefinitions.containsKey(type)) {
+			creator = multiDefinitions.get(type);
+		}
+
+		Preconditions.checkNotNull(creator, "Unsupported parameter set type (%s)", type);
+
+		ConfigGroup params = Preconditions.checkNotNull(creator.get());
 		Verify.verify(params.getName().equals(type), "The created parameter set has type (%s) instead of (%s)",
 				params.getName(), type);
 		return params;
@@ -75,6 +94,12 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 	@Override
 	public final void addParameterSet( ConfigGroup set ) {
 		testForLocked() ;
+
+		if (multiDefinitions.containsKey(set.getName())) {
+			super.addParameterSet(set);
+			return;
+		}
+
 		Definition<?> definition = definition(set.getName());
 		ConfigGroup existingParams = definition.getter.get();
 		if (existingParams != null) {
@@ -89,6 +114,10 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 
 	@Override
 	public final boolean removeParameterSet( ConfigGroup set ) {
+		if (multiDefinitions.containsKey(set.getName())) {
+			return super.removeParameterSet(set);
+		}
+
 		Definition<?> definition = definition(set.getName());
 		ConfigGroup existingParams = definition.getter.get();
 		if (existingParams == null || !existingParams.equals(set)) {
@@ -101,6 +130,6 @@ public abstract class ReflectiveConfigGroupWithConfigurableParameterSets extends
 	}
 
 	private Definition<?> definition(String type) {
-		return Preconditions.checkNotNull(definitions.get(type), "Unsupported parameter set type (%s)", type);
+		return Preconditions.checkNotNull(singleDefinitions.get(type), "Unsupported parameter set type (%s)", type);
 	}
 }

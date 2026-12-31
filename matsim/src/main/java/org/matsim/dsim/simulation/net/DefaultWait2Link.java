@@ -63,7 +63,7 @@ public class DefaultWait2Link implements Wait2Link {
 				em.processEvent(
 					new PersonStuckEvent(now, veh.vehicle().getDriver().getId(), veh.link().getId(), veh.vehicle().getDriver().getMode()));
 				for (var p : veh.vehicle().getPassengers()) {
-					em.processEvent(new PersonStuckEvent(now, p.getId(), veh.link().getId(), veh.vehicle().getDriver().getMode()));
+					em.processEvent(new PersonStuckEvent(now, p.getId(), veh.link().getId(), p.getMode()));
 				}
 			}
 		}

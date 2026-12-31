@@ -35,6 +35,9 @@ public class PassengerDelayObjective implements DrtInsertionObjective {
 					* remainingTimeLoss;
 			totalDropoffValue += getPassengers(vehicleEntry.stops.get(i).getTask().getDropoffRequests().values())
 					* remainingTimeLoss;
+
+			// a stop that waits for a later departure absorbs delay for the stops after it
+			remainingTimeLoss = Math.max(0.0, remainingTimeLoss - vehicleEntry.getCompressibleStopDuration(i));
 		}
 
 		remainingTimeLoss += detourTimeInfo.dropoffDetourInfo.dropoffTimeLoss;
@@ -47,6 +50,9 @@ public class PassengerDelayObjective implements DrtInsertionObjective {
 					* remainingTimeLoss;
 			totalDropoffValue += getPassengers(vehicleEntry.stops.get(i).getTask().getDropoffRequests().values())
 					* remainingTimeLoss;
+
+			// a stop that waits for a later departure absorbs delay for the stops after it
+			remainingTimeLoss = Math.max(0.0, remainingTimeLoss - vehicleEntry.getCompressibleStopDuration(i));
 		}
 
 		return totalPickupValue * pickupWeight + totalDropoffValue * dropoffWeight;

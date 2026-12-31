@@ -381,7 +381,7 @@ public class ChargingActivityEngineTest {
 	                                         ActivityEngine delegateEngine) {
 		var handler = new ChargingActivityEngine(
 			chargingInfrastructure, electricFleet, evCfg,
-			(chargerSpec, vehicle) -> new ChargeUpToMaxSocStrategy(chargerSpec, vehicle, 1.0),
+			(now, chargerSpec, vehicle) -> new ChargeUpToMaxSocStrategy(chargerSpec, vehicle, 1.0),
 			delegateEngine);
 		handler.setInternalInterface(internalInterface);
 		return handler;

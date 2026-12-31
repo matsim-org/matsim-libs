@@ -260,6 +260,99 @@ public class InsertionDetourTimeCalculatorTest {
 		return to.getArrivalTime() - from.getDepartureTime();
 	}
 
+	/**
+	 * A stop between pickup and dropoff that waits (here 50 s, e.g. for a prebooked passenger) absorbs that much of the delay
+	 * of the pickup detour: it departs on time if it begins up to 50 s later.
+	 */
+	@Test
+	void calculateRemainingPickupTimeLossAtDropoff_withCompressibleStop() {
+		Waypoint.Start start = start(null, 5, link("start"));
+		VehicleEntry entry = new VehicleEntry(null, start, ImmutableList.of(stop(50, link("stop0")), stop(150, link("stop1"))), null,
+				List.of(0.0, 0.0), List.of(50.0, 0.0), 0);
+		var pickupDetourInfo = new PickupDetourInfo(25, 25, 70);
+
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(
+				new Insertion(drtRequest, entry, 0, 1), pickupDetourInfo)).isEqualTo(20);
+		// stays absorb before the arrival, the compression after it
+		VehicleEntry withStay = new VehicleEntry(null, start, ImmutableList.of(stop(50, link("stop0")), stop(150, link("stop1"))),
+				null, List.of(30.0, 0.0), List.of(50.0, 0.0), 0);
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(
+				new Insertion(drtRequest, withStay, 0, 1), pickupDetourInfo)).isEqualTo(0);
+	}
+
+	/**
+	 * Alighting into the compressible stop itself (same link): the new passenger arrives with the vehicle, so the compression of
+	 * that stop does not shorten the delay of the arrival, only of the departure.
+	 */
+	@Test
+	void dropoffIntoACompressibleStop_arrivesWithTheFullDelay() {
+		Waypoint.Start start = start(null, 5, link("start"));
+		Link stopLink = toLink;
+		StopWaypoint waiting = new StopWaypointImpl(new DefaultDrtStopTask(50, 150, stopLink), loadType.getEmptyLoad(), loadType,
+				false); // begins at 50, waits until 150
+		VehicleEntry entry = new VehicleEntry(null, start, ImmutableList.of(waiting), null, List.of(0.0), List.of(90.0), 0);
+		var insertion = new Insertion(drtRequest, entry, 0, 1);
+		var pickupDetourInfo = new PickupDetourInfo(25, 25, 70);
+
+		var dropoff = new InsertionDetourTimeCalculator(new DefaultStopTimeCalculator(STOP_DURATION), null)
+				.calcDropoffDetourInfo(insertion, 0, 0, pickupDetourInfo, drtRequest);
+
+		assertThat(dropoff.vehicleArrivalTime).isEqualTo(50 + 70);
+		// the stop still ends at 150: no delay on top of the remaining pickup loss (0)
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(insertion, pickupDetourInfo)
+				+ dropoff.dropoffTimeLoss).isEqualTo(0);
+
+		// 150 s late: arrives at 200, compressed to its remaining 10 s, departs at 210, i.e. 60 s late
+		var late = new PickupDetourInfo(25, 25, 150);
+		var lateDropoff = new InsertionDetourTimeCalculator(new DefaultStopTimeCalculator(STOP_DURATION), null)
+				.calcDropoffDetourInfo(insertion, 0, 0, late, drtRequest);
+		assertThat(lateDropoff.vehicleArrivalTime).isEqualTo(200);
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(insertion, late)
+				+ lateDropoff.dropoffTimeLoss).isEqualTo(60);
+	}
+
+	/**
+	 * Once a compressible stop absorbs the whole pickup loss, the stops after it cannot change the result (stays and
+	 * compressible durations are not negative), so they are not read: schedules of a whole day hold about 1,000 stops,
+	 * and the remaining loss is computed for every pickup and dropoff pair. The lists fail on any read past the absorbing
+	 * stop.
+	 */
+	@Test
+	void calculateRemainingPickupTimeLossAtDropoff_stopsReadingOnceTheLossIsAbsorbed() {
+		Waypoint.Start start = start(null, 5, link("start"));
+		int n = 1000;
+		ImmutableList.Builder<StopWaypoint> stops = ImmutableList.builder();
+		for (int i = 0; i < n; i++) {
+			stops.add(stop(50 + 100 * i, link("stop" + i)));
+		}
+		// the first stop waits 80 s: its compression absorbs the 70 s loss
+		List<Double> stays = readableUpTo(0, 0.0);
+		List<Double> compressible = readableUpTo(0, 80.0);
+		VehicleEntry entry = new VehicleEntry(null, start, stops.build(), null, stays, compressible, 0);
+		var insertion = new Insertion(drtRequest, entry, 0, n);
+
+		assertThat(InsertionDetourTimeCalculator.calculateRemainingPickupTimeLossAtDropoff(insertion,
+				new PickupDetourInfo(25, 25, 70))).isEqualTo(0);
+	}
+
+	/** The given values at the first indices; any read past {@code lastReadable} fails. */
+	private static List<Double> readableUpTo(int lastReadable, Double... values) {
+		return new java.util.AbstractList<>() {
+			@Override
+			public Double get(int index) {
+				if (index > lastReadable) {
+					throw new AssertionError("read past the absorbing stop: " + index);
+				}
+				return values[index];
+			}
+
+			@Override
+			public int size() {
+				return 1000;
+			}
+		};
+	}
+
 	@Test
 	void calculateRemainingPickupTimeLossAtDropoff_withPrecedingStayTimes() {
 		// Test that preceding stay times between pickup and dropoff correctly reduce the pickup time loss

@@ -14,6 +14,11 @@ updates:
       bag-of-cats:
         patterns: [ "*" ]
         exclude-patterns: [ "org.apache.fory:*" ]
+    ignore:
+      # tech.tablesaw:tablesaw-core:0.44.4 calls ClassGraph 4.x API (enableAllInfo()) at runtime,
+      # which was removed in ClassGraph 5.x/6.x.
+      - dependency-name: "io.github.classgraph:classgraph"
+        versions: [ ">= 5.0.0" ]
 
   # GitHub Actions dependencies bundled into a single daily PR.
   # The group is required to bundle updates — without it, each action gets its own PR.

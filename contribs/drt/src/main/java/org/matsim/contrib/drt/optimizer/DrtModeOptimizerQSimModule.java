@@ -32,6 +32,7 @@ import org.matsim.contrib.drt.optimizer.insertion.repeatedselective.RepeatedSele
 import org.matsim.contrib.drt.optimizer.insertion.repeatedselective.RepeatedSelectiveInsertionSearchQSimModule;
 import org.matsim.contrib.drt.optimizer.insertion.selective.SelectiveInsertionSearchParams;
 import org.matsim.contrib.drt.optimizer.insertion.selective.SelectiveInsertionSearchQSimModule;
+import org.matsim.contrib.drt.optimizer.servicequality.DrtServiceQualityProbeQSimModule;
 import org.matsim.contrib.drt.optimizer.rebalancing.RebalancingStrategy;
 import org.matsim.contrib.drt.passenger.DefaultOfferAcceptor;
 import org.matsim.contrib.drt.passenger.DrtOfferAcceptor;
@@ -119,12 +120,19 @@ public class DrtModeOptimizerQSimModule extends AbstractDvrpModeQSimModule {
 				drtCfg.addOrGetDrtOptimizationConstraintsParams().addOrGetDefaultDrtOptimizationConstraintsSet())));
 
 		install(getInsertionSearchQSimModule(drtCfg));
+		install(new DrtServiceQualityProbeQSimModule(drtCfg));
 
 		boolean scheduleWaitBeforeDrive = drtCfg.getPrebookingParams().map(PrebookingParams::isScheduleWaitBeforeDrive).orElse(false);
 
+		// how the schedule timing updater shifts a task; the vehicle entries use it to tell how much a waiting stop can be compressed
+		bindModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class).toProvider(modalProvider(
+				getter -> new DrtStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)))).in(Singleton.class);
+
 		bindModal(VehicleDataEntryFactoryImpl.class).toProvider(modalProvider(getter -> {
 			DvrpLoadType loadType = getter.getModal(DvrpLoadType.class);
-			return new VehicleDataEntryFactoryImpl(loadType, getter.getModal(StopWaypointFactory.class));
+			// without stop compression the entries get no calculator: no stop is compressible, nothing extra is computed
+			return new VehicleDataEntryFactoryImpl(loadType, getter.getModal(StopWaypointFactory.class),
+					drtCfg.isStopCompression() ? getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class) : null);
 		}));
 
 		bindModal(VehicleEntry.EntryFactory.class).to(modalKey(VehicleDataEntryFactoryImpl.class)).in(Singleton.class);
@@ -177,7 +185,7 @@ public class DrtModeOptimizerQSimModule extends AbstractDvrpModeQSimModule {
 
 		bindModal(ScheduleTimingUpdater.class).toProvider(modalProvider(
 				getter -> new DrtScheduleTimingUpdater(new ScheduleTimingUpdaterImpl(getter.get(MobsimTimer.class),
-						new DrtStayTaskEndTimeCalculator(getter.getModal(StopTimeCalculator.class)),
+						getter.getModal(ScheduleTimingUpdater.StayTaskEndTimeCalculator.class),
 						getter.getModal(DriveTaskUpdater.class)), getter.getModal(PassengerStopDurationProvider.class)))).asEagerSingleton();
 
 		bindModal(VrpLegFactory.class).toProvider(modalProvider(getter -> {

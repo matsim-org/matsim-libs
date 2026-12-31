@@ -13,6 +13,7 @@ import org.matsim.contrib.ev.infrastructure.ChargingInfrastructure;
 import org.matsim.contrib.ev.withinday.ChargingAlternative;
 import org.matsim.contrib.ev.withinday.ChargingAlternativeProvider;
 import org.matsim.contrib.ev.withinday.ChargingSlot;
+import org.matsim.contrib.ev.withinday.DefaultChargingAlternative;
 import org.matsim.core.mobsim.framework.MobsimAgent;
 import org.matsim.core.mobsim.framework.PlanAgent;
 import org.matsim.core.mobsim.qsim.agents.WithinDayAgentUtils;
@@ -59,7 +60,7 @@ public class SpontaneousChargingProvider implements ChargingAlternativeProvider 
 		if (nextActivity != null && nextActivity.getType().equals("work")) {
 			Charger charger = infrastructure.getChargers().values().iterator().next();
 			hasCharged = true;
-			return new ChargingAlternative(charger.getId(), 3600.0);
+			return new DefaultChargingAlternative(charger.getId(), 3600.0);
 		}
 
 		return null;
@@ -85,7 +86,7 @@ public class SpontaneousChargingProvider implements ChargingAlternativeProvider 
 
 		if (nextActivity.isPresent() && nextActivity.get().getType().equals("work")) {
 			var c = infrastructure.getChargers().values().iterator().next();
-			var alternative = new ChargingAlternative(c.getId(), 3600.0);
+			var alternative = new DefaultChargingAlternative(c.getId(), 3600.0);
 			callback.accept(Optional.of(alternative));
 		} else {
 			callback.accept(Optional.empty());

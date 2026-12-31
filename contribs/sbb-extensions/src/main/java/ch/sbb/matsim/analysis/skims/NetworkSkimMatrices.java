@@ -102,8 +102,28 @@ public final class NetworkSkimMatrices {
 
         networkIndicators.travelTimeMatrix.multiply(avgFactor);
         networkIndicators.distanceMatrix.multiply(avgFactor);
+        withoutSelfPairsOnDiagonal(networkIndicators.travelTimeMatrix, coordsPerZone.keySet(), numberOfPointsPerZone);
+        withoutSelfPairsOnDiagonal(networkIndicators.distanceMatrix, coordsPerZone.keySet(), numberOfPointsPerZone);
 
         return networkIndicators;
+    }
+
+    /**
+     * A point paired with itself is no trip within its zone. The intrazonal value is the mean over the pairs of
+     * different points; a zone with a single point keeps its one self pair, the only value there is.
+     */
+    static <T> boolean isSelfPair(T fromZoneId, T toZoneId, int fromIndex, int toIndex, int pointsPerZone) {
+        return pointsPerZone > 1 && fromIndex == toIndex && fromZoneId.equals(toZoneId);
+    }
+
+    /** Turns the diagonal from a sum over n x n pairs, divided by n², into the mean over the n x (n - 1) pairs of different points. */
+    static <T> void withoutSelfPairsOnDiagonal(FloatMatrix<T> matrix, Set<T> zoneIds, int pointsPerZone) {
+        if (pointsPerZone > 1) {
+            float factor = (float) pointsPerZone / (pointsPerZone - 1);
+            for (T zoneId : zoneIds) {
+                matrix.multiply(zoneId, zoneId, factor);
+            }
+        }
     }
 
     private static class RowWorker<T> implements Runnable {
@@ -145,13 +165,18 @@ public final class NetworkSkimMatrices {
                 this.counter.incCounter();
                 Link[] fromLinks = this.linksPerZone.get(fromZoneId);
                 if (fromLinks != null) {
-                    for (Link fromLink : fromLinks) {
+                    for (int i = 0; i < fromLinks.length; i++) {
+                        Link fromLink = fromLinks[i];
                         lcpTree.calculate(fromLink, this.departureTime, PERSON, VEHICLE);
 
                         for (T toZoneId : this.destinationZones) {
                             Link[] toLinks = this.linksPerZone.get(toZoneId);
                             if (toLinks != null) {
-                                for (Link toLink : toLinks) {
+                                for (int j = 0; j < toLinks.length; j++) {
+                                    if (isSelfPair(fromZoneId, toZoneId, i, j, toLinks.length)) {
+                                        continue;
+                                    }
+                                    Link toLink = toLinks[j];
                                     int nodeIndex = lcpTree.getNodeIndex(toLink.getFromNode());
                                     OptionalTime currOptionalTime = lcpTree.getTime(nodeIndex);
                                     double currTime = currOptionalTime.orElseThrow(() -> new RuntimeException("Undefined Time"));

@@ -75,8 +75,7 @@ abstract class AbstractReplannerSelector {
 
 		} else if (ATAPConfigGroup.ReplannerIdentifierType.ATAP_EXACT_DISTANCE
 				.equals(greedoConfig.getReplannerIdentifier())) {
-			return new AtomicUpperBoundReplannerSelector(greedoConfig.newIterationToTargetReplanningRate(),
-					greedoConfig.newDistanceTransformation());
+			return new AtomicUpperBoundReplannerSelector(greedoConfig);
 
 		} else if (ATAPConfigGroup.ReplannerIdentifierType.DO_NOTHING.equals(greedoConfig.getReplannerIdentifier())) {
 			return new AbstractReplannerSelector(null) {

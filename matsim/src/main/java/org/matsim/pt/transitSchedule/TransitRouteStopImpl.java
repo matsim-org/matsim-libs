@@ -40,6 +40,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 	private boolean allowBoarding = true;
 	private boolean allowAlighting = true;
 	private double minimumStopDuration = 0.0;
+	private boolean onDemand = false;
+	private final OptionalTime latestDepartureOffset;
 
 	private TransitRouteStopImpl(Builder builder) {
 		this.stop = builder.stop;
@@ -48,6 +50,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		this.allowBoarding = builder.allowBoarding;
 		this.allowAlighting = builder.allowAlighting;
 		this.minimumStopDuration = builder.minimumStopDuration;
+		this.onDemand = builder.onDemand;
+		this.latestDepartureOffset = builder.latestDepartureOffset;
 		setAwaitDepartureTime(builder.awaitDepartureTime);
 	}
 
@@ -111,6 +115,21 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		this.minimumStopDuration = minimumStopDuration;
 	}
 
+	@Override
+	public boolean isOnDemand() {
+		return this.onDemand;
+	}
+
+	@Override
+	public void setOnDemand(boolean onDemand) {
+		this.onDemand = onDemand;
+	}
+
+	@Override
+	public OptionalTime getLatestDepartureOffset() {
+		return this.latestDepartureOffset;
+	}
+
 	/**
 	 * TransitRouteStops are typical Value Objects, so we consider two stops equal if they are equal field-wise.
 	 *
@@ -147,6 +166,12 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		if (this.minimumStopDuration != other.getMinimumStopDuration()) {
 			return false;
 		}
+		if (this.onDemand != other.isOnDemand()) {
+			return false;
+		}
+		if (!this.latestDepartureOffset.equals(other.getLatestDepartureOffset())) {
+			return false;
+		}
 		return true;
 	}
 
@@ -168,6 +193,8 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 		private boolean allowAlighting = true;
 		private boolean awaitDepartureTime;
 		private double minimumStopDuration = 0.0;
+		private boolean onDemand = false;
+		private OptionalTime latestDepartureOffset = OptionalTime.undefined();
 
 		public Builder() {
 		}
@@ -177,7 +204,11 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			this.departureOffset = copy.getDepartureOffset();
 			this.arrivalOffset = copy.getArrivalOffset();
 			this.awaitDepartureTime = copy.isAwaitDepartureTime();
+			this.allowBoarding = copy.isAllowBoarding();
+			this.allowAlighting = copy.isAllowAlighting();
 			this.minimumStopDuration = copy.getMinimumStopDuration();
+			this.onDemand = copy.isOnDemand();
+			this.latestDepartureOffset = copy.getLatestDepartureOffset();
 		}
 
 		public Builder stop(TransitStopFacility val) {
@@ -225,7 +256,25 @@ public class TransitRouteStopImpl implements TransitRouteStop {
 			return this;
 		}
 
+		public Builder onDemand(boolean val) {
+			this.onDemand = val;
+			return this;
+		}
+
+		public Builder latestDepartureOffset(double val) {
+			this.latestDepartureOffset = OptionalTime.defined(val);
+			return this;
+		}
+
 		public TransitRouteStopImpl build() {
+			if (latestDepartureOffset.isDefined()) {
+				OptionalTime planned = departureOffset.isDefined() ? departureOffset : arrivalOffset;
+				if (planned.isDefined() && latestDepartureOffset.seconds() < planned.seconds()) {
+					throw new IllegalArgumentException("latestDepartureOffset (" + latestDepartureOffset.seconds()
+							+ ") must not be earlier than the planned departure (or, at the last stop, arrival) offset ("
+							+ planned.seconds() + ") at stop " + (stop == null ? null : stop.getId()));
+				}
+			}
 			return new TransitRouteStopImpl(this);
 		}
 	}

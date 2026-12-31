@@ -26,10 +26,14 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Network;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.core.scoring.functions.ScoringParametersForPerson;
+import org.matsim.core.scoring.functions.SubpopulationScoringParameters;
 import org.matsim.contrib.accessibility.AccessibilityConfigGroup.AreaOfAccesssibilityComputation;
 import org.matsim.contrib.accessibility.AccessibilityConfigGroup.MeasurePointGeometryProvision;
 import org.matsim.contrib.accessibility.utils.GeoserverUpdater;
@@ -49,6 +53,7 @@ import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
 import org.matsim.facilities.ActivityFacilities;
 import org.matsim.facilities.ActivityFacilitiesImpl;
 import org.matsim.facilities.ActivityFacility;
+import org.matsim.facilities.FacilitiesUtils;
 import org.matsim.facilities.MatsimFacilitiesReader;
 
 import com.google.inject.Provider;
@@ -62,7 +67,7 @@ public final class AccessibilityModule extends AbstractModule {
 
 	private static final Logger LOG = LogManager.getLogger(AccessibilityModule.class);
 
-	private List<FacilityDataExchangeInterface> facilityDataListeners = new ArrayList<>() ;
+	private final List<DataExchangeInterface> dataListeners = new ArrayList<>() ;
 	private ActivityFacilities measuringPoints;
 	private Map<String, ActivityFacilities> additionalFacs = new TreeMap<>() ;
 	private String activityType;
@@ -86,8 +91,13 @@ public final class AccessibilityModule extends AbstractModule {
 		this.createQGisOutput = createQGisOutput;
 	}
 
-	public final void addFacilityDataExchangeListener(FacilityDataExchangeInterface listener) {
-		this.facilityDataListeners.add(listener) ;
+	/**
+	 * Adds a listener for the computed accessibilities. Despite the name, this also takes a {@link PersonDataExchangeInterface}:
+	 * with {@link AccessibilityConfigGroup#isPersonBased()} all listeners must be {@link PersonDataExchangeInterface}s, otherwise
+	 * all must be {@link FacilityDataExchangeInterface}s.
+	 */
+	public final void addFacilityDataExchangeListener(DataExchangeInterface listener) {
+		this.dataListeners.add(listener) ;
 	}
 
 	/**
@@ -131,6 +141,9 @@ public final class AccessibilityModule extends AbstractModule {
 
 		@Inject Optional<DrtEstimator> drtEstimator;
 
+		// Bound by the scoring module in a controller run; AccessibilityFromEvents binds it, too. Falls back to the default parameters per subpopulation.
+		@Inject(optional = true) ScoringParametersForPerson scoringParametersForPerson;
+
 		@Override
 			public ControllerListener get() {
 			AccessibilityConfigGroup acg = ConfigUtils.addOrGetModule(scenario.getConfig(), AccessibilityConfigGroup.class);
@@ -139,6 +152,26 @@ public final class AccessibilityModule extends AbstractModule {
 
 			int tileSize_m = acg.getTileSize();
 			if (tileSize_m <= 0) { LOG.error("Tile Size must be assigned a value greater than zero."); }
+
+			final boolean measuringPointsFromPopulation = acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromPopulation;
+			if (acg.isPersonBased() && !measuringPointsFromPopulation) {
+				throw new IllegalArgumentException("personBased=true requires areaOfAccessibilityComputation=fromPopulation " +
+					"(found " + acg.getAreaOfAccessibilityComputation() + "), since results are reported per person.");
+			}
+			if ((measuringPointsFromPopulation || acg.isPersonBased()) && (pushing2Geoserver || createQGisOutput || !additionalFacs.isEmpty())) {
+				throw new IllegalArgumentException("Person-based accessibility (personBased=true or areaOfAccessibilityComputation=fromPopulation) " +
+					"does not support Geoserver/QGis output or additional facility data, since there are no measure-point geometries.");
+			}
+			for (DataExchangeInterface listener : dataListeners) {
+				if (acg.isPersonBased() && !(listener instanceof PersonDataExchangeInterface)) {
+					throw new IllegalArgumentException("personBased=true requires all data listeners to implement PersonDataExchangeInterface, but "
+						+ listener.getClass().getName() + " does not.");
+				}
+				if (!acg.isPersonBased() && !(listener instanceof FacilityDataExchangeInterface)) {
+					throw new IllegalArgumentException("personBased=false requires all data listeners to implement FacilityDataExchangeInterface, but "
+						+ listener.getClass().getName() + " does not.");
+				}
+			}
 
 			if (acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromShapeFile) {
 				Geometry boundary = GridUtils.getBoundary(acg.getShapeFileCellBasedAccessibility());
@@ -174,6 +207,55 @@ public final class AccessibilityModule extends AbstractModule {
 				}
 				LOG.info("Using measuring points from facilities object.");
 
+			} else if (acg.getAreaOfAccessibilityComputation() == AreaOfAccesssibilityComputation.fromPopulation) {
+				boundingBox = BoundingBox.createBoundingBox(acg.getBoundingBoxLeft(), acg.getBoundingBoxBottom(), acg.getBoundingBoxRight(), acg.getBoundingBoxTop());
+				measuringPoints = FacilitiesUtils.createActivityFacilities();
+
+				// Person-based accessibility uses each person's scoring parameters. They are looked up here, in one thread, so that the
+				// (usually caching, not thread-safe) ScoringParametersForPerson is not called from the computing threads.
+				ScoringParametersForPerson personParams = null;
+				if (acg.isPersonBased()) {
+					personParams = scoringParametersForPerson != null ? scoringParametersForPerson : new SubpopulationScoringParameters(scenario);
+					LOG.info("Person-based accessibility uses scoring parameters per person from " + personParams.getClass().getName());
+				}
+
+				List<Id<Person>> skippedPersons = new ArrayList<>();
+				for (Person person : scenario.getPopulation().getPersons().values()) {
+					Object homeXAttr = person.getAttributes().getAttribute("home_x");
+					Object homeYAttr = person.getAttributes().getAttribute("home_y");
+					if (homeXAttr == null || homeYAttr == null) {
+						skippedPersons.add(person.getId());
+						continue;
+					}
+					if (!(homeXAttr instanceof Number) || !(homeYAttr instanceof Number)) {
+						throw new IllegalArgumentException("Person " + person.getId() + " needs numeric attributes home_x and home_y " +
+							"when areaOfAccessibilityComputation=fromPopulation (found home_x=" + homeXAttr + ", home_y=" + homeYAttr + ").");
+					}
+					double homeX = ((Number) homeXAttr).doubleValue();
+					double homeY = ((Number) homeYAttr).doubleValue();
+					ActivityFacility facility = scenario.getActivityFacilities().getFactory().createActivityFacility(
+						Id.create(person.getId().toString(), ActivityFacility.class),
+						new Coord(homeX, homeY),
+						null
+					);
+
+					facility.getAttributes().putAttribute("person", person);
+					if (personParams != null) {
+						facility.getAttributes().putAttribute(ModeUtilityParams.SCORING_PARAMETERS_ATTRIBUTE, personParams.getScoringParameters(person));
+					}
+
+					measuringPoints.addActivityFacility(facility);
+				}
+				if (measuringPoints.getFacilities().isEmpty()) {
+					throw new IllegalArgumentException("areaOfAccessibilityComputation=fromPopulation, but none of the "
+						+ skippedPersons.size() + " persons has the attributes home_x and home_y.");
+				}
+				if (!skippedPersons.isEmpty()) {
+					LOG.warn("Skipped " + skippedPersons.size() + " of " + scenario.getPopulation().getPersons().size()
+						+ " persons without attributes home_x and home_y; no accessibility is computed for them. First ids: "
+						+ skippedPersons.subList(0, Math.min(10, skippedPersons.size())));
+				}
+				LOG.info("Using " + measuringPoints.getFacilities().size() + " home locations from the population as measuring points.");
 			} else { // This covers also the "fromNetwork" case
 				LOG.info("Using the boundary of the network file to determine the area for accessibility computation.");
 				LOG.warn("This can lead to memory issues when the network is large and/or the cell size is too fine!");
@@ -182,12 +264,18 @@ public final class AccessibilityModule extends AbstractModule {
 			}
 
 			Map<Id<ActivityFacility>, Geometry> measurePointGeometryMap;
-			if (acg.getMeasurePointGeometryProvision() == MeasurePointGeometryProvision.fromShapeFile) {
-				measurePointGeometryMap = acg.getMeasurePointGeometryMap();
+			if (measuringPointsFromPopulation) {
+				// Measure points are home locations, which can coincide (e.g. households), so no Voronoi polygons can be built.
+				// The geometries are only needed for additional facility data and Geoserver/QGis output, both excluded above.
+				measurePointGeometryMap = null;
 			} else {
-				measurePointGeometryMap = VoronoiGeometryUtils.buildMeasurePointGeometryMap(measuringPoints, boundingBox, tileSize_m);
+				if (acg.getMeasurePointGeometryProvision() == MeasurePointGeometryProvision.fromShapeFile) {
+					measurePointGeometryMap = acg.getMeasurePointGeometryMap();
+				} else {
+					measurePointGeometryMap = VoronoiGeometryUtils.buildMeasurePointGeometryMap(measuringPoints, boundingBox, tileSize_m);
+				}
+				AccessibilityUtils.assignAdditionalFacilitiesDataToMeasurePoint(measuringPoints, measurePointGeometryMap, additionalFacs);
 			}
-			AccessibilityUtils.assignAdditionalFacilitiesDataToMeasurePoint(measuringPoints, measurePointGeometryMap, additionalFacs);
 
 			String outputDirectory = scenario.getConfig().controller().getOutputDirectory() + "/analysis/accessibility/" + activityType;
 			AccessibilityComputationShutdownListener accessibilityShutdownListener = new AccessibilityComputationShutdownListener(scenario, measuringPoints, opportunities, outputDirectory);
@@ -212,7 +300,9 @@ public final class AccessibilityModule extends AbstractModule {
 					if (this.drtEstimator.isEmpty()) {
 						throw new RuntimeException("DrtEstimator is not present. Please check your configuration.");
 					}
-					calculator = new EstimatedDrtAccessibilityContributionCalculator(mode,  scenario, map.get(TransportMode.drt),this.tripRouter, this.drtEstimator.get());
+					calculator = new EstimatedDrtAccessibilityContributionCalculator(mode, scenario, map.get(TransportMode.drt),
+						this.tripRouter, this.drtEstimator.get(), acg.isWriteDrtStopPairs()
+							? java.nio.file.Path.of(outputDirectory, "drt_stop_pairs_queried.csv") : null);
 				} else if ( Modes4Accessibility.matrixBasedPt.name().equals( mode ) ) {
 					throw new RuntimeException("currently not supported because implementation not consistent with guice grapher.  kai, sep'19") ;
 //						calculator = new LeastCostPathCalculatorAccessibilityContributionCalculator(
@@ -222,7 +312,7 @@ public final class AccessibilityModule extends AbstractModule {
 					calculator = new ConstantSpeedAccessibilityExpContributionCalculator(mode, scenario);
 
 				} else if ( Modes4Accessibility.teleportedWalk.name().equals( mode ) ) {
-					calculator = new TeleportedModeContributionCalculator(TransportMode.walk, tripRouter, config.scoring());
+					calculator = new TeleportedModeContributionCalculator(TransportMode.walk, tripRouter, config.scoring(), acg.isIncludeDailyMonetaryConstant());
 				} else {
 
 					// see if we find a trip router for that mode
@@ -262,7 +352,7 @@ public final class AccessibilityModule extends AbstractModule {
 				accessibilityShutdownListener.addAdditionalFacilityData(fac);
 			}
 
-			for (FacilityDataExchangeInterface listener : facilityDataListeners) {
+			for (DataExchangeInterface listener : dataListeners) {
 				accessibilityShutdownListener.addFacilityDataExchangeListener(listener);
 			}
 

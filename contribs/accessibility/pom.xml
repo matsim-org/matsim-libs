@@ -98,6 +98,7 @@
 		<dependency>
 			<groupId>com.google.inject</groupId>
 			<artifactId>guice</artifactId>
+			<classifier>classes</classifier>
 		</dependency>
 <!--		<dependency>-->
 <!--			<groupId>org.junit.jupiter</groupId>-->
@@ -107,7 +108,7 @@
 		<dependency>
 			<groupId>com.google.code.gson</groupId>
 			<artifactId>gson</artifactId>
-			<version>2.14.0</version>
+			<version>2.15.0</version>
 		</dependency>
         <dependency>
             <groupId>org.matsim.contrib</groupId>
