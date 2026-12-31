@@ -1,7 +1,7 @@
 /**
  * PT counterparts of DRT's {@code drt_customer_stats} and {@code drt_vehicle_stats}: {@code pt_customer_stats.csv} and
- * {@code pt_vehicle_stats.csv} in the output directory, one row appended per iteration. Installed by default when transit is
- * simulated; {@code transit.writePtStats=false} switches it off. The {@code pt-stats} command in {@code contribs/application}
+ * {@code pt_vehicle_stats.csv} in the output directory, one row appended per iteration. Opt-in: installed when transit is
+ * simulated and {@code transit.writePtStats=true}. The {@code pt-stats} command in {@code contribs/application}
  * computes the same rows from a finished run's events.
  *
  * <h2>Format</h2>

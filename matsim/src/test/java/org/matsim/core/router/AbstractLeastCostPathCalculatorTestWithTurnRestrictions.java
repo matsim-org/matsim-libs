@@ -19,6 +19,7 @@ import org.xml.sax.SAXException;
 import javax.xml.parsers.ParserConfigurationException;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -86,6 +87,38 @@ public abstract class AbstractLeastCostPathCalculatorTestWithTurnRestrictions ex
 		LeastCostPathCalculator routerAlgo = getLeastCostPathCalculator(network);
 		Path path = routerAlgo.calcLeastCostPath(nodeS, node1, 8.0 * 3600, null, null);
 		Assertions.assertNotNull(path);
+	}
+
+	/**
+	 * The turn from link 01 to the destination link 12 is forbidden, so the route has to make a detour over node 3.
+	 */
+	@Test
+	void testCalcLeastCostPath_TurnRestrictions_ontoDestinationLink() {
+		Network network = NetworkUtils.createNetwork();
+		for (int i = 0; i < 5; i++) {
+			NetworkUtils.createAndAddNode(network, Id.createNodeId(i), new Coord(i, i % 2));
+		}
+		for (String link : List.of("40", "01", "12", "13", "31")) {
+			Node from = network.getNodes().get(Id.createNodeId(link.substring(0, 1)));
+			Node to = network.getNodes().get(Id.createNodeId(link.substring(1)));
+			NetworkUtils.createAndAddLink(network, Id.createLinkId(link), from, to, 1, 1, 1, 1);
+		}
+		Link link01 = network.getLinks().get(Id.createLinkId("01"));
+		Link link12 = network.getLinks().get(Id.createLinkId("12"));
+		Link link13 = network.getLinks().get(Id.createLinkId("13"));
+		Link link31 = network.getLinks().get(Id.createLinkId("31"));
+		NetworkUtils.addDisallowedNextLinks(link01, TransportMode.car, List.of(link12.getId()));
+
+		LeastCostPathCalculator routerAlgo = getLeastCostPathCalculator(network);
+		Path path = routerAlgo.calcLeastCostPath(network.getLinks().get(Id.createLinkId("40")), link12, 0, null, null);
+		assertEquals(List.of(link01, link13, link31), path.links);
+
+		path = routerAlgo.calcLeastCostPath(link01, link12, 0, null, null);
+		assertEquals(List.of(link13, link31), path.links);
+
+		// the turn onto other links at the same node is still allowed
+		path = routerAlgo.calcLeastCostPath(link01, link13, 0, null, null);
+		assertEquals(List.of(), path.links);
 	}
 
 	//@formatter:off

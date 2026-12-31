@@ -157,6 +157,11 @@ public class TransitConfigGroupTest {
 	}
 
 	@Test
+	void writePtStats_isOptIn() {
+		assertFalse(new TransitConfigGroup().isWritePtStats());
+	}
+
+	@Test
 	void ptStatsDirectDistance_routesInTheConfiguredIterations() {
 		assertEquals(TransitConfigGroup.PtStatsDirectDistance.lastIteration, new TransitConfigGroup().getPtStatsDirectDistance());
 		assertFalse(TransitConfigGroup.PtStatsDirectDistance.never.routes(true));
